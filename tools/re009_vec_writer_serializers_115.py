@@ -14,6 +14,16 @@ reconstruction and by the stubs the machine code calls, so heap addresses, capac
 directly.  Negative controls show that wrong reconstructions and corrupted code bytes are caught.
 Role names (state-export writer, compact/pretty serializer) are inferences; the byte behaviour is observed.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_isinstance_int(value):
+    return isinstance(value, int) and not isinstance(value, bool)
 import argparse
 import hashlib
 import json
@@ -293,7 +303,7 @@ def escape_str(env, vec, src, n):
     if "escape_upper_hex" in env.mut:
         hexd = hexd.upper()
     start = 0
-    for i in range(n):
+    for i in strict_range(n):
         b = env.rd(src + i, 1)[0]
         code = esc[b]
         if "escape_slash" in env.mut and b == 0x2f:
@@ -352,7 +362,7 @@ def pretty_indent(env, vec, pser):
         depth = min(depth, 1)
     if ilen == 0:
         return
-    for _ in range(depth):
+    for _ in strict_range(depth):
         push_run(env, vec, iptr, ilen)
 
 
@@ -484,7 +494,7 @@ def model_array(env, p):
     if n == 0:
         push_byte(env, vec, 0x5d)
         return 0
-    for i in range(n):
+    for i in strict_range(n):
         e = ptr + 32 * i
         if i and "array_no_record_comma" not in env.mut:
             push_byte(env, vec, 0x2c)
@@ -766,7 +776,7 @@ def key_bytes(s, n):
     raw = bytearray(s.take(n))
     spec = [0x22, 0x5c, 0x0a, 0x09, 0x0d, 0x08, 0x0c, 0x01, 0x1f, 0x00, 0x2f, 0x7f, 0x80, 0xff, 0x20]
     mode = s.below(5)
-    for j in range(n):
+    for j in strict_range(n):
         if mode == 0:
             raw[j] = 0x61 + raw[j] % 26
         elif mode == 1:
@@ -839,7 +849,7 @@ def make_case(s, fn, i):
     elif fn == "array":
         n = s.pick([0, 1, 2, 3, 4, 2, 3])
         ents = bytearray()
-        for _ in range(n):
+        for _ in strict_range(n):
             bits = s.pick([0, 0x8000000000000000, 0x7fefffffffffffff, 0x7ff0000000000000, 0xfff0000000000000,
                            0x7ff8000000000001, 1, 0x3ff0000000000000, 0xc000000000000000]) if s.below(2) \
                 else int.from_bytes(s.take(8), "little") & 0x7fefffffffffffff | s.below(2) << 63
@@ -854,7 +864,7 @@ def make_case(s, fn, i):
 
 def fn_cases(fn):
     s = Stream("re009-vec-writer-" + fn)
-    for i in range(PER_FN[fn]):
+    for i in strict_range(PER_FN[fn]):
         yield make_case(s, fn, i)
 
 
@@ -948,7 +958,7 @@ def byte_controls(img, tables, extents):
         step = max(1, len(sites) // 9)
         tried = 0
         found = 0
-        for k in range(step // 2, len(sites), step):
+        for k in strict_range(step // 2, len(sites), step):
             va, at = sites[k]
             byte = img.code(at, 1)[0] ^ 1
             _, bad, _ = evaluate(img, tables, override={at: byte}, stop_on_first=True, cases=cs)
@@ -1046,7 +1056,7 @@ def generate(out):
         chain.update(hashlib.sha256(rec).digest())
         if len(lines) % 1 == 0 and (p["i"] % 4 == 0):
             vec = p.get("vec") or {}
-            par = ",".join(f"{k}={p[k]:#x}" if isinstance(p[k], int) else f"{k}={len(p[k])}b"
+            par = ",".join(f"{k}={p[k]:#x}" if strict_isinstance_int(p[k]) else f"{k}={len(p[k])}b"
                            for k in ("v", "add", "align", "elem", "klen", "len") if k in p)
             par += f",cap={vec.get('cap', 0):#x},vlen={vec.get('len', 0):#x},fail={p.get('fail_after')}" if vec else ""
             lines.append(f"{p['fn']}-{p['i']}\t{p['fn']}\t{par}\t{outcome(want, p['fn'])}\t{len(want['log'])}\t"

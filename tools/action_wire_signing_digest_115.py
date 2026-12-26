@@ -10,6 +10,22 @@ the shared offline x86-64 core copied below; the second part (after the marker) 
     python3 tools/action_wire_signing_digest_115.py --out research/work-items/action-wire-signing-digest-115
 """
 
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_bin(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_bin() refuses bool packet integers")
+    return bin(value)
+
+
+def strict_isinstance_int(value):
+    return isinstance(value, int) and not isinstance(value, bool)
+
 import bisect
 import hashlib
 import math
@@ -100,7 +116,7 @@ class Image:
     def relocations(self):
         """Yield (slot, type, addend, symbol index) for .rela.dyn."""
         rela = self.named[".rela.dyn"]
-        for at in range(rela["offset"], rela["offset"] + rela["size"], 24):
+        for at in strict_range(rela["offset"], rela["offset"] + rela["size"], 24):
             slot, info, addend = struct.unpack_from("<QQq", self.blob, at)
             yield slot, info & 0xFFFFFFFF, addend, info >> 32
 
@@ -825,7 +841,7 @@ class Machine:
     def read_code(self, va, count):
         offset = self.image.offset(va)
         data = bytearray(self.image.blob[offset:offset + count])
-        for index in range(count):
+        for index in strict_range(count):
             if va + index in self.patches:
                 data[index] = self.patches[va + index]
         return data
@@ -874,7 +890,7 @@ class Machine:
         self.cf = self.of = False
         self.zf = result & MASK[width] == 0
         self.sf = bool(result & SIGN[width])
-        self.pf = bin(result & 0xFF).count("1") % 2 == 0
+        self.pf = strict_bin(result & 0xFF).count("1") % 2 == 0
 
     def add_sub(self, left, right, carry, width, subtract):
         mask = MASK[width]
@@ -889,7 +905,7 @@ class Machine:
             self.of = bool(~(left ^ right) & (left ^ result) & SIGN[width])
         self.zf = result == 0
         self.sf = bool(result & SIGN[width])
-        self.pf = bin(result & 0xFF).count("1") % 2 == 0
+        self.pf = strict_bin(result & 0xFF).count("1") % 2 == 0
         return result
 
     def push(self, value):
@@ -1092,7 +1108,7 @@ class Machine:
             # extends into an r64 destination.
             crc = self.get(row.a, 4)
             source = self.get(row.b, row.cc)
-            for index in range(row.cc):
+            for index in strict_range(row.cc):
                 crc ^= source >> (8 * index) & 0xFF
                 for _ in range(8):
                     crc = (crc >> 1) ^ (0x82F63B78 if crc & 1 else 0)
@@ -1237,7 +1253,7 @@ class Machine:
                 self.put(row.a, width, value)
                 self.zf = value == 0
                 self.sf = bool(value & SIGN[width])
-                self.pf = bin(value & 0xFF).count("1") % 2 == 0
+                self.pf = strict_bin(value & 0xFF).count("1") % 2 == 0
                 if count == 1:
                     self.of = bool(high & SIGN[width]) != bool(value & SIGN[width])
             else:  # a zero count still clears the upper half of a 32-bit register
@@ -1408,7 +1424,7 @@ class Machine:
                 size = {"punpckhbw": 1, "punpckhwd": 2, "punpckhdq": 4}[op]
                 count = 8 // size
                 lanes = []
-                for index in range(count):
+                for index in strict_range(count):
                     shift = 64 + 8 * size * index
                     lanes.append((left_vec >> shift) & MASK[size])
                     lanes.append((right_vec >> shift) & MASK[size])
@@ -1423,7 +1439,7 @@ class Machine:
                 high = (1 << (8 * dst_size - 1)) - 1 if op != "packuswb" else 255
                 lanes = []
                 for value in (left_vec, right_vec):
-                    for index in range(16 // src_size):
+                    for index in strict_range(16 // src_size):
                         lane = (value >> (8 * src_size * index)) & MASK[src_size]
                         if lane & SIGN[src_size]:
                             lane -= 1 << (8 * src_size)
@@ -1449,7 +1465,7 @@ class Machine:
                          "pcmpgtd": 4}[op]
                 bits = 8 * size
                 lanes = 0
-                for at in range(0, 128, bits):
+                for at in strict_range(0, 128, bits):
                     lv = (left_vec >> at) & MASK[size]
                     rv = (right_vec >> at) & MASK[size]
                     if op == "pcmpeqw":
@@ -1495,7 +1511,7 @@ class Machine:
         elif op in ("pcmpeqb", "pcmpeqd"):
             size = 1 if op == "pcmpeqb" else 4
             left, right = self.xmm[row.a[1]].to_bytes(16, "little"), self.vector(row.b).to_bytes(16, "little")
-            lanes = (b"\xff" * size if left[at:at + size] == right[at:at + size] else bytes(size) for at in range(0, 16, size))
+            lanes = (b"\xff" * size if left[at:at + size] == right[at:at + size] else bytes(size) for at in strict_range(0, 16, size))
             self.xmm[row.a[1]] = int.from_bytes(b"".join(lanes), "little")
         elif op == "pmovmskb":
             data = self.xmm[row.b[1]].to_bytes(16, "little")
@@ -1515,7 +1531,7 @@ class Machine:
             source = self.get(row.b, row.width)
             self.cf = self.of = self.sf = self.pf = self.af = False
             self.zf = source == 0
-            self.put(row.a, row.width, bin(source).count("1"))
+            self.put(row.a, row.width, strict_bin(source).count("1"))
         elif op == "movhps":
             self.xmm[row.a[1]] = (self.xmm[row.a[1]] & MASK[8]) | self.get(row.b, 8) << 64
         elif op == "movlhps":
@@ -1702,7 +1718,7 @@ def keccak256(data):
     while len(msg) % 136:
         msg.append(0)
     msg[-1] |= 0x80
-    for off in range(0, len(msg), 136):
+    for off in strict_range(0, len(msg), 136):
         for i in range(17):
             a[i % 5][i // 5] ^= int.from_bytes(msg[off + 8 * i:off + 8 * i + 8], "little")
         for rc in _RC:
@@ -1912,7 +1928,7 @@ class Rig:
 
     def learn(self, entry, record=bytes(0x200), limit=60):
         """Run once on a zero record; every unmodelled callee that the byte path reaches is promoted to a real body."""
-        for _ in range(limit):
+        for _ in strict_range(limit):
             try:
                 return self.call(entry, record)
             except Halt as err:
@@ -1947,11 +1963,11 @@ def find_triples(image):
     and the wrapper is the single caller of the table slot that holds that hash function."""
     rel, callers = image.relative(), table_calls(image)
     slot_of = {}
-    for slot in range(TABLE_LO, TABLE_HI, 8):
+    for slot in strict_range(TABLE_LO, TABLE_HI, 8):
         if slot in rel:
             slot_of.setdefault(rel[slot], []).append(slot)
     rows = []
-    for slot in range(TABLE_LO, TABLE_HI, 8):
+    for slot in strict_range(TABLE_LO, TABLE_HI, 8):
         users = callers.get(slot, [])
         if len(users) != 1 or slot not in rel:
             continue
@@ -1981,7 +1997,7 @@ def parse_encode_type(text):
 def label_table(image, count=4):
     rel = image.relative()
     out = []
-    for i in range(count):
+    for i in strict_range(count):
         ptr = rel.get(LABEL_PTRS + 8 * i)
         if ptr is None:
             break
@@ -2093,7 +2109,7 @@ def enum_labels(rig, wrapper, offset):
         if previous is not None:
             if len(updates) != len(previous):
                 break
-            changed = [k for k in range(len(updates)) if updates[k] != previous[k]]
+            changed = [k for k in strict_range(len(updates)) if updates[k] != previous[k]]
             if not changed:
                 break
             if not labels:
@@ -2202,10 +2218,10 @@ class Lcg:
         return self.next() % n
 
     def bytes(self, n):
-        return bytes(self.below(256) for _ in range(n))
+        return bytes(self.below(256) for _ in strict_range(n))
 
     def text(self, n):
-        return bytes(32 + self.below(95) for _ in range(n))
+        return bytes(32 + self.below(95) for _ in strict_range(n))
 
 
 def make_case(spec, rng, labels, index):
@@ -2294,7 +2310,7 @@ def run_cases(rig, labels, specs, writer, stats):
         rng = Lcg(spec["wrapper"])
         spec["matched"] = spec["total"] = 0
         rig.set_mode(True)
-        for index in range(CASES_PER_ACTION):
+        for index in strict_range(CASES_PER_ACTION):
             case = make_case(spec, rng, labels, index)
             ok, out, steps = case_matches(rig, spec, labels, case)
             spec["total"] += 1
@@ -2326,7 +2342,7 @@ def detect_mutants(rig, labels, specs, image):
 
     def cases_for(spec, n=3):
         rng = Lcg(spec["wrapper"] ^ 0xBAD)
-        return [make_case(spec, rng, labels, i) for i in range(n)]
+        return [make_case(spec, rng, labels, i) for i in strict_range(n)]
 
     for mutant in ("domain-name", "domain-version", "chain-id-plus-one", "domain-type", "prefix-0x1900", "prefix-swapped",
                    "drop-last-field", "swap-first-two", "string-not-hashed", "uint-little-endian", "type-string-no-prefix",
@@ -2379,7 +2395,7 @@ def detect_mutants(rig, labels, specs, image):
     inverted = []
     for case in cases_for(flag, 4):
         record, strings, values, chain_id, chain_idx = case
-        inverted.append((record, strings, [(1 - v) if isinstance(v, int) and v in (0, 1) else v for v in values], chain_id, chain_idx))
+        inverted.append((record, strings, [(1 - v) if strict_isinstance_int(v) and v in (0, 1) else v for v in values], chain_id, chain_idx))
     rows.append(("bool-inverted", flag["name"], any(not case_matches(rig, flag, labels, c)[0] for c in inverted)))
     rotated = dict(enum, enums=dict((k, v[1:] + v[:1]) for k, v in enum["enums"].items()))
     rows.append(("selector-labels-rotated", enum["name"], wrong_spec_found(rig, rotated, enum, labels)))
@@ -2481,7 +2497,7 @@ def byte_edits(image, spec):
         at = data.find(pattern)
         if at >= 0:
             edits.append((label, entry + at + delta_at, 1, mode))
-    for at in range(len(wrapper) - 7):
+    for at in strict_range(len(wrapper) - 7):
         if wrapper[at:at + 3] == b"\x48\x8d\x05":
             target = spec["wrapper"] + at + 7 + struct.unpack_from("<i", wrapper, at + 3)[0]
             try:
@@ -2491,7 +2507,7 @@ def byte_edits(image, spec):
             if data == b"\x19\x01":
                 edits.append(("prefix-literal-byte0", target, 1, "fast"))
                 edits.append(("prefix-literal-byte1", target + 1, 1, "fast"))
-    for at in range(len(wrapper) - 8):
+    for at in strict_range(len(wrapper) - 8):
         if wrapper[at:at + 3] == b"\x0f\x10\x05":
             edits.append(("domain-name-literal-byte", spec["wrapper"] + at + 8 + struct.unpack_from("<i", wrapper, at + 3)[0], 1, "fast"))
             break

@@ -66,6 +66,18 @@ No binary is executed by this tool; the models below are checked
 against each other and against the binary's bytes.
 """
 
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_chr(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_chr() refuses bool packet integers")
+    return chr(value)
+
 import argparse
 import hashlib
 import json
@@ -125,7 +137,7 @@ def to_hex(v):
         raise TypeError("nibble must be an int")
     if not 0 <= v <= 15:
         raise ValueError("nibble must fit in 4 bits")
-    return chr(0x30 + v) if v <= 9 else chr(0x37 + v)
+    return strict_chr(0x30 + v) if v <= 9 else strict_chr(0x37 + v)
 
 
 def slice_to_string(data, hex_flag):
@@ -183,7 +195,7 @@ def unique_id_to_human_string_model(id_bytes):
     hx = id_bytes.hex().upper()
     if not hx:
         return ""
-    return "-".join(hx[i:i + 16] for i in range(0, len(hx), 16))
+    return "-".join(hx[i:i + 16] for i in strict_range(0, len(hx), 16))
 
 
 def _decimal_digit_count(n):
@@ -340,7 +352,7 @@ def generate_cases():
     lengths = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15,
                16, 17, 18, 20, 23, 24, 25, 30, 31, 32, 33, 40, 47, 48]
     while index < 1200:
-        data = bytes(rng.randrange(256) for _ in range(rng.choice(lengths)))
+        data = bytes(rng.randrange(256) for _ in strict_range(rng.choice(lengths)))
         add("human_hex", id_hex=data.hex(),
             out=unique_id_to_human_string_model(data))
 
@@ -401,7 +413,7 @@ def find_callers(binary_path, target):
     text_va, text_off, text_size = 0x1419300, 0x1418300, 0x4FD88A0
     text = data[text_off:text_off + text_size]
     sites = []
-    for i in range(len(text) - 5):
+    for i in strict_range(len(text) - 5):
         if text[i] != 0xE8:
             continue
         rel = struct.unpack_from("<i", text, i + 1)[0]

@@ -1,5 +1,11 @@
 #!/usr/bin/env python3
 """Authenticate and bind a #115 32-byte reverse-and-append leaf; never execute it."""
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
 import argparse
 import hashlib
 import json
@@ -113,7 +119,7 @@ def relocations(data, secs):
     if rela['size'] % 24:
         raise ValueError('invalid Rela size')
     rows = []
-    for pos in range(rela['offset'], rela['offset'] + rela['size'], 24):
+    for pos in strict_range(rela['offset'], rela['offset'] + rela['size'], 24):
         slot, info, addend = struct.unpack_from('<QQq', data, pos)
         if addend == START:
             if info != 8:

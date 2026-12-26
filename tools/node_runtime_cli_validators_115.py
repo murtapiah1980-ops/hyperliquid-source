@@ -8,6 +8,24 @@ Pure Python models of the observed behaviour are then compared with the replay
 on generated inputs.  The target binary is never executed; every callee outside
 the four bodies is a documented stub (see HOOKS).
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
+
+
+def strict_bin(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_bin() refuses bool packet integers")
+    return bin(value)
 import argparse
 import hashlib
 import json
@@ -59,7 +77,7 @@ class Image:
         self.relative = {}
         for s in elf_index.sections(data):
             if s['name'] == '.rela.dyn':
-                for i in range(s['size'] // 24):
+                for i in strict_range(s['size'] // 24):
                     off, info, add = struct.unpack_from('<QQq', data, s['offset'] + 24 * i)
                     if info & 0xffffffff == 8:
                         self.relative[off] = add
@@ -125,15 +143,15 @@ class Emu:
         return self.img.read(a, 1)[0]
 
     def rd(self, a, n):
-        return int.from_bytes(bytes(self.rb(a + i) for i in range(n)), 'little')
+        return int.from_bytes(bytes(self.rb(a + i) for i in strict_range(n)), 'little')
 
     def wr(self, a, n, v):
         v &= (1 << (8 * n)) - 1
-        for i in range(n):
+        for i in strict_range(n):
             self.mem[a + i] = (v >> (8 * i)) & 255
 
     def fetch(self, a, n):
-        return bytes(self.patches.get(a + i, None) if (a + i) in self.patches else self.img.read(a + i, 1)[0] for i in range(n))
+        return bytes(self.patches.get(a + i, None) if (a + i) in self.patches else self.img.read(a + i, 1)[0] for i in strict_range(n))
 
     def alloc(self, n):
         a = self.heap
@@ -170,7 +188,7 @@ class Emu:
         r &= m
         self.zf = int(r == 0)
         self.sf = (r >> (8 * size - 1)) & 1
-        self.pf = int(bin(r & 255).count('1') % 2 == 0)
+        self.pf = int(strict_bin(r & 255).count('1') % 2 == 0)
 
     def alu(self, op, a, b, size):
         m = (1 << (8 * size)) - 1
@@ -303,7 +321,7 @@ class Emu:
         if target == HOOK_PAD:
             fmt = self.rd(r[7], 8)
             ptr, ln = r[6], r[2]
-            body = bytes(self.rb(ptr + i) for i in range(ln)) if ln < 4096 else b''
+            body = bytes(self.rb(ptr + i) for i in strict_range(ln)) if ln < 4096 else b''
             self.pads.append(body)
             p = self.put(body)
             self.wr(fmt, 8, ln)
@@ -700,7 +718,7 @@ def call_callback(img, name, text, cap=0, patches=None, max_steps=20000, cov=Non
     if first == MIN64:
         res = ('ok',)
     else:
-        res = ('err', first, e.rd(out + 16, 8), bytes(e.rb(e.rd(out + 8, 8) + i) for i in range(e.rd(out + 16, 8))))
+        res = ('err', first, e.rd(out + 16, 8), bytes(e.rb(e.rd(out + 8, 8) + i) for i in strict_range(e.rd(out + 16, 8))))
     frees = e.frees
     return res, frees, p, e.steps
 
@@ -727,7 +745,7 @@ def call_wrapper(img, name, text, cap, parse_err, fmt_text, fmt_fail, patches=No
         res = ('ok',)
     else:
         n = e.rd(out + 16, 8)
-        res = ('err', e.rd(out, 8) == n, bytes(e.rb(e.rd(out + 8, 8) + i) for i in range(n)))
+        res = ('err', e.rd(out, 8) == n, bytes(e.rb(e.rd(out + 8, 8) + i) for i in strict_range(n)))
     return res, e.events, e.frees, p
 
 
@@ -756,8 +774,8 @@ def model_wrapper(name, text, cap, parse_err, fmt_text, fmt_fail):
 def wrapper_cases(rng, count):
     texts = [b'', b'a', b'0x' + b'ab' * 20, b'\xff\x00', b'x' * 70]
     fmts = [b'', b'bad address', b'y' * 300, b'\x00\xff']
-    for i in range(count):
-        t = rng.choice(texts) if i % 2 else bytes(rng.randrange(256) for _ in range(rng.randrange(0, 90)))
+    for i in strict_range(count):
+        t = rng.choice(texts) if i % 2 else bytes(rng.randrange(256) for _ in strict_range(rng.randrange(0, 90)))
         yield (t, rng.choice([0, 0, 24, 48]), rng.random() < 0.6, rng.choice(fmts), int(rng.random() < 0.1))
 
 
@@ -859,17 +877,17 @@ def u64_cases(rng, count):
              b'184467440737095516150a', b'a18446744073709551615']
     for s in fixed:
         yield s
-    for i in range(count - len(fixed)):
+    for i in strict_range(count - len(fixed)):
         k = i % 8
         if k == 0:
             n = rng.randrange(1, 40)
-            yield bytes(rng.choice(b'0123456789') for _ in range(n))
+            yield bytes(rng.choice(b'0123456789') for _ in strict_range(n))
         elif k == 1:
             n = rng.randrange(1, 40)
-            yield b'+' + bytes(rng.choice(b'0123456789') for _ in range(n))
+            yield b'+' + bytes(rng.choice(b'0123456789') for _ in strict_range(n))
         elif k == 2:
             n = rng.randrange(0, 24)
-            yield bytes(rng.choice(b'0123456789+-a. x\xff') for _ in range(n))
+            yield bytes(rng.choice(b'0123456789+-a. x\xff') for _ in strict_range(n))
         elif k == 3:
             v = rng.choice([M64, M64 - 1, M64 + 1, M64 * 10 // 9, 10 ** 19, 2 ** 63, 2 ** 64 - rng.randrange(1, 100),
                             2 ** 64 + rng.randrange(0, 100), rng.randrange(0, 2 ** 70)])
@@ -880,13 +898,13 @@ def u64_cases(rng, count):
             yield bytes(s)
         elif k == 5:
             n = rng.randrange(14, 20)
-            yield bytes(rng.choice(b'0123456789') for _ in range(n)) + rng.choice([b'', b'x', b'-', b'+', b'0'])
+            yield bytes(rng.choice(b'0123456789') for _ in strict_range(n)) + rng.choice([b'', b'x', b'-', b'+', b'0'])
         elif k == 6:
             n = rng.randrange(16, 22)
-            yield b'1' * rng.randrange(0, 3) + bytes(rng.choice(b'9876') for _ in range(n))
+            yield b'1' * rng.randrange(0, 3) + bytes(rng.choice(b'9876') for _ in strict_range(n))
         else:
             n = rng.randrange(1, 5)
-            yield bytes(rng.choice(b'0123456789+') for _ in range(n))
+            yield bytes(rng.choice(b'0123456789+') for _ in strict_range(n))
 
 
 def bool_cases(rng, count):
@@ -895,7 +913,7 @@ def bool_cases(rng, count):
              b'faLse', b'fa\x00se', b'tru\x00', b'\x00rue', b'on', b'off']
     for s in fixed:
         yield s
-    for i in range(count - len(fixed)):
+    for i in strict_range(count - len(fixed)):
         base = rng.choice([b'true', b'false'])
         k = i % 4
         if k == 0:
@@ -905,9 +923,9 @@ def bool_cases(rng, count):
         elif k == 1:
             yield base[:rng.randrange(len(base))] + base[rng.randrange(len(base)):][:rng.randrange(3)]
         elif k == 2:
-            yield bytes(rng.randrange(256) for _ in range(rng.choice([4, 5, 4, 5, rng.randrange(0, 9)])))
+            yield bytes(rng.randrange(256) for _ in strict_range(rng.choice([4, 5, 4, 5, rng.randrange(0, 9)])))
         else:
-            yield base + bytes(rng.choice(b' \n\x00a') for _ in range(rng.randrange(0, 3)))
+            yield base + bytes(rng.choice(b' \n\x00a') for _ in strict_range(rng.randrange(0, 3)))
 
 
 def ip_cases(rng, count):
@@ -918,7 +936,7 @@ def ip_cases(rng, count):
              b'1.2.3.4.', b'....', b'.', b'1', b'12345678901234567', b'255.255.255.255.', b'::1', b'1.2.3.4/32']
     for s in fixed:
         yield s
-    for i in range(count - len(fixed)):
+    for i in strict_range(count - len(fixed)):
         k = i % 8
         if k == 0:
             yield '.'.join(str(rng.randrange(0, 256)) for _ in range(4)).encode()
@@ -928,19 +946,19 @@ def ip_cases(rng, count):
         elif k == 2:
             yield '.'.join(rng.choice(['0', '00', '01', '001', '010', '1', '0255', '000', '10']) for _ in range(4)).encode()
         elif k == 3:
-            yield bytes(rng.choice(b'0123456789.') for _ in range(rng.randrange(0, 18)))
+            yield bytes(rng.choice(b'0123456789.') for _ in strict_range(rng.randrange(0, 18)))
         elif k == 4:
             s = bytearray('.'.join(str(rng.randrange(0, 256)) for _ in range(4)).encode())
             s[rng.randrange(len(s))] = rng.choice(b'.0a- +:\xff9')
             yield bytes(s)
         elif k == 5:
             n = rng.randrange(1, 6)
-            yield '.'.join(str(rng.randrange(0, 256)) for _ in range(n)).encode()
+            yield '.'.join(str(rng.randrange(0, 256)) for _ in strict_range(n)).encode()
         elif k == 6:
             s = '.'.join(str(rng.randrange(0, 256)) for _ in range(4)).encode()
             yield s + rng.choice([b'', b'.', b'0', b'.0', b' ', b'\x00'])
         else:
-            yield bytes(rng.choice(b'0123456789....') for _ in range(rng.randrange(7, 17)))
+            yield bytes(rng.choice(b'0123456789....') for _ in strict_range(rng.randrange(7, 17)))
 
 
 GENS = {'u64': u64_cases, 'bool': bool_cases, 'ip': ip_cases}
@@ -1243,7 +1261,7 @@ def main():
     (out / 'negative-controls.tsv').write_text('\n'.join(rows) + '\n')
     fde = fde_checks(img)
     (out / 'function-extents.tsv').write_text('# name\tstart\tfde_end\n' + ''.join('%s\t%#x\t%#x\n' % r for r in fde))
-    summary['functions'] = {n: {'start': hex(s), 'end': hex(e)} for n, s, e in fde}
+    summary['functions'] = {n: {'start': strict_hex(s), 'end': strict_hex(e)} for n, s, e in fde}
     measure = {'cases': cases, 'negative_controls': neg, 'negative_detected': det, 'mismatches': bad}
     (out / 'measure.json').write_text(json.dumps(measure, indent=1, sort_keys=True) + '\n')
     (out / 'summary.json').write_text(json.dumps(summary, indent=1, sort_keys=True) + '\n')

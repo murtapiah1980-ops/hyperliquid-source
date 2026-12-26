@@ -45,6 +45,12 @@ The Python model below implements the name gate twice independently
 check) and cross-checks them on 2400 deterministic cases. The node
 binary is never executed.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
 import argparse
 import hashlib
 import json
@@ -295,7 +301,7 @@ def generate_cases(count=CASE_COUNT, seed=CASE_SEED):
         if choice == 0:
             length = rng.choice((0, 1, 2, 17, 18, 19, 32, 40,
                                  rng.randrange(0, 41)))
-            name = bytes(rng.randrange(256) for _ in range(length))
+            name = bytes(rng.randrange(256) for _ in strict_range(length))
         elif choice == 1:
             name = bytearray(EXPECTED_NAME)
             pos = rng.randrange(18)
@@ -307,7 +313,7 @@ def generate_cases(count=CASE_COUNT, seed=CASE_SEED):
         else:
             length = rng.randrange(18, 41)
             name = EXPECTED_NAME + bytes(rng.randrange(256)
-                                         for _ in range(length - 18))
+                                         for _ in strict_range(length - 18))
         cases.append(name)
     return cases[:count]
 

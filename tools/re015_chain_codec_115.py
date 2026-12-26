@@ -12,6 +12,12 @@ reconstructions are run through the same comparison and must be caught.
 Only the standard library and the repository's shared ELF/unwind parsers are
 used.  The capture is never executed; no external program is invoked.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
 import argparse
 import hashlib
 import json
@@ -87,7 +93,7 @@ class Image:
     def relative_addends(self, wanted):
         out = {}
         base, size = self.rela['offset'], self.rela['size']
-        for pos in range(base, base + size - size % 24, 24):
+        for pos in strict_range(base, base + size - size % 24, 24):
             r_off, r_info, r_add = struct.unpack_from('<QQq', self.data, pos)
             if r_off in wanted and (r_info & 0xffffffff) == 8:
                 if r_off in out:
@@ -280,7 +286,7 @@ class Machine:
 
     def load(self, addr, n):
         out = bytearray()
-        for k in range(n):
+        for k in strict_range(n):
             a = addr + k
             if a in self.mem:
                 out.append(self.mem[a])
@@ -334,7 +340,7 @@ class Machine:
         self.regs[4] -= 8
         self.store(self.regs[4], RETURN_SENTINEL, 8)
         pc = entry
-        for _ in range(limit):
+        for _ in strict_range(limit):
             ins = decode(self.image, pc)
             self.trace.append(pc)
             nxt = pc + ins.length
@@ -575,7 +581,7 @@ def run_serializer(image, entry, stubs, tag, cap, length):
     m.regs[7], m.regs[6], m.regs[2] = OUT_BASE, IN_BASE, VEC_BASE
     m.run(entry)
     end = m.load(VEC_BASE + 16, 8)
-    data = bytes(m.load(DATA_BASE + k, 1) for k in range(length, end))
+    data = bytes(m.load(DATA_BASE + k, 1) for k in strict_range(length, end))
     grows = [(a[1], a[2]) for (_, t, a) in m.calls]
     return data, grows, end, m.load(OUT_BASE, 8), m
 
@@ -621,13 +627,13 @@ def visitor_inputs():
     add(b'')
     for n in NAMES:
         add(n)
-        for k in range(len(n) + 1):
+        for k in strict_range(len(n) + 1):
             add(n[:k])
         add(n + b'x')
         add(n + n[-1:])
         add(n.lower())
         add(n.upper())
-        for pos in range(len(n)):
+        for pos in strict_range(len(n)):
             for v in range(256):
                 add(n[:pos] + bytes([v]) + n[pos + 1:])
     for a in NAMES:

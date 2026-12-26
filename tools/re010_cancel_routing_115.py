@@ -5,6 +5,10 @@ This is a deliberately bounded extractor, not a disassembler or a node emulator.
 It never executes the target. Instruction sites were selected by static inspection;
 the file, FDE bodies, opcodes, transfers and selected constants are checked again.
 """
+
+
+def _strict_zip(*iterables):
+    return zip(*iterables, strict=True)
 import argparse
 import csv
 import hashlib
@@ -645,7 +649,7 @@ def build(data):
     table_target(data, secs, nested_table, 0, 0x2c4d909)
     table_target(data, secs, nested_table, 3, 0x2c4dd6b)
     expected_arms = (0x2c479ad, 0x2c48325, 0x2c492d1)
-    for table, expected in zip(dispatch_tables, expected_arms):
+    for table, expected in _strict_zip(dispatch_tables, expected_arms):
         table_target(data, secs, table, 17, expected)
     first_limit = at(data, secs, 0x2c479be, 1)[0]
     second_limit = at(data, secs, 0x2c49344, 1)[0]
@@ -713,7 +717,7 @@ def build(data):
                               whole.hex(), str(signed).lower(), value))
 
     table_rows = []
-    for label, table in zip(('entry', 'validation', 'resume'), dispatch_tables):
+    for label, table in _strict_zip(('entry', 'validation', 'resume'), dispatch_tables):
         ordinal = 17
         entry = table + 4 * ordinal
         target = table_target(data, secs, table, ordinal)

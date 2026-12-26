@@ -7,6 +7,12 @@ research/work-items/RE-015-node115-literal-inventory is derived again from
 those bytes and compared field by field. Corruption controls alter a derived
 record in memory and assert that the comparator rejects it.
 '''
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
 import argparse
 import copy
 import hashlib
@@ -134,7 +140,7 @@ def parse_sections(handle):
     require(0 < count <= (size_bytes - shoff) // shentsize,
             'section table does not fit the file')
     table = read_at(handle, shoff, shentsize * count)
-    headers = [section_header(index, table) for index in range(count)]
+    headers = [section_header(index, table) for index in strict_range(count)]
     null = headers[0]
     require(null['name_off'] == 0 and null['type'] == _SHT_NULL
             and null['flags'] == 0 and null['addr'] == 0
@@ -218,7 +224,7 @@ def _rela_counts(handle, sections):
     entries = len(blob) // 24
     addend_counts = {}
     slots = set()
-    for index in range(entries):
+    for index in strict_range(entries):
         slot, info, addend = struct.unpack_from('<QQq', blob, index * 24)
         require(slot > 0 and slot % 8 == 0,
                 'relocation slot is not a cell address')

@@ -14,6 +14,10 @@ range it consumes).  Every case is compared with the pure-Python reconstruction 
 symbolic call trace; negative controls show that wrong reconstructions and corrupted code bytes are caught.
 Role names (state value, hash block, materializer, composer) are inferences, not proven by any string.
 """
+
+
+def _strict_zip(*iterables):
+    return zip(*iterables, strict=True)
 import argparse
 import hashlib
 import json
@@ -1228,7 +1232,7 @@ def run_case(m, c, pad_drops):
     m.regions[0][2][:] = bytes([STACK_FILL]) * len(m.regions[0][2])
     inb = m.add_region(IN_AT, IN_SIZE, c["in"])
     out = m.add_region(OUT_AT, OUT_SIZE + OUT_SLACK, c["out"])
-    for k, v in zip(SAVED_REGS, SAVED):
+    for k, v in _strict_zip(SAVED_REGS, SAVED):
         m.regs[k] = v
     m.regs[7], m.regs[6], m.regs[2], m.regs[1] = OUT_AT, IN_AT, c["a"], c["b"]
     m.run(BODY, limit=5000)

@@ -9,6 +9,10 @@ the AL-immediate ALU forms added) so the tool needs no disassembler.
 
 Usage: python3 tools/order_value_gate_115.py --out <folder>
 """
+
+
+def _strict_zip(*iterables):
+    return zip(*iterables, strict=True)
 import argparse
 import bisect
 import collections
@@ -1246,7 +1250,7 @@ def build_world(image, case, start):
     def drop_tag(m):
         seen.append("drop_tag")
 
-    by_pc = {va + (6 if kind == "slot" else 5): role for (va, _, kind), role in zip(sites, ROLES)}
+    by_pc = {va + (6 if kind == "slot" else 5): role for (va, _, kind), role in _strict_zip(sites, ROLES)}
 
     def text_of(m):
         name = by_pc[m.pc]
@@ -1280,7 +1284,7 @@ def build_world(image, case, start):
              "copy_min": copy, "text_of_max": text_of,
              "panic_negative": panic_site, "reject_kind": reject_kind, "alloc_max": alloc,
              "copy_max": copy, "panic_alloc": panic_site}
-    for (address, target, _), role in zip(sites, ROLES):
+    for (address, target, _), role in _strict_zip(sites, ROLES):
         machine.stubs[target] = table[role]
     return machine, seen
 
@@ -1684,7 +1688,7 @@ def diff_rows(image):
     rows = []
     sweeps = [sweep(image, start, start + GATE_SIZE) for start in GATES]
     for copy in (1, 2):
-        for first, other in zip(sweeps[0], sweeps[copy]):
+        for first, other in _strict_zip(sweeps[0], sweeps[copy]):
             a = bytes(data[first.off:first.off + first.size])
             b = bytes(data[other.off:other.off + other.size])
             if a == b:

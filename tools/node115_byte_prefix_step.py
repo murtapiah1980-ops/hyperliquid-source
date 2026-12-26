@@ -1,5 +1,11 @@
 #!/usr/bin/env python3
 """Bind one byte-prefix step from node #115 without executing the capture."""
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
 import argparse
 import hashlib
 import json
@@ -53,7 +59,7 @@ def decode(body):
         va = START + pos
         if code[0] in (0x72, 0x73, 0x74, 0x75, 0x76, 0x78, 0xeb):
             dest = va + 2 + struct.unpack('b', code[1:])[0]
-            if instruction.split()[-1] != hex(dest):
+            if instruction.split()[-1] != strict_hex(dest):
                 raise ValueError('branch target changed')
             branch_targets.append(dest)
         if code[:3] == b'\x48\x8d\x05':

@@ -12,6 +12,18 @@ all caller-saved registers).  Every case is compared with the pure-Python layout
 the exact symbolic call trace; negative controls show that wrong reconstructions and corrupted code bytes are caught.
 Role names (state value, hash block, materializer) are inferences, not proven by any string.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_bin(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_bin() refuses bool packet integers")
+    return bin(value)
 import argparse
 import hashlib
 import json
@@ -78,7 +90,7 @@ class Image:
                        if s["type"] != 8 and s["address"] and s["size"]]
         rela = next(s for s in self.secs if s["name"] == ".rela.dyn")
         self.relative, self.imports = {}, {}
-        for pos in range(rela["offset"], rela["offset"] + rela["size"], 24):
+        for pos in strict_range(rela["offset"], rela["offset"] + rela["size"], 24):
             where, info, addend = struct.unpack_from("<QQq", data, pos)
             if info & 0xffffffff == 8:
                 self.relative[where] = addend & M64
@@ -428,7 +440,7 @@ class Machine:
     def flags_logic(self, res, size):
         res &= (1 << size) - 1
         self.zf, self.sf, self.cf, self.of = res == 0, bool(res >> (size - 1)), False, False  # and/or/xor/test clear CF and OF
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
         return res
 
     def flags_add(self, a, b, size):
@@ -438,7 +450,7 @@ class Machine:
         hb = size - 1
         self.of = (a >> hb) == (b >> hb) and (res >> hb) != (a >> hb)
         self.zf, self.sf = res == 0, bool(res >> (size - 1))
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
         return res
 
     def flags_adc(self, a, b, size):
@@ -448,7 +460,7 @@ class Machine:
         hb = size - 1
         self.of = ((a >> hb) & 1) == ((b >> hb) & 1) and (res >> hb) != ((a >> hb) & 1)
         self.zf, self.sf = res == 0, bool(res >> hb)
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
         return res
 
     def flags_sbb(self, a, b, size):
@@ -458,7 +470,7 @@ class Machine:
         hb = size - 1
         self.of = ((a >> hb) & 1) != ((b >> hb) & 1) and (res >> hb) != ((a >> hb) & 1)
         self.zf, self.sf = res == 0, bool(res >> hb)
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
         return res
 
     def flags_sub(self, a, b, size):
@@ -467,7 +479,7 @@ class Machine:
         hb = size - 1
         self.of = (a >> hb) != (b >> hb) and (res >> hb) != (a >> hb)
         self.zf, self.sf = res == 0, bool(res >> (size - 1))
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
         return res
 
     def cond(self, code, va):
@@ -1311,7 +1323,7 @@ def make_case(s, idx):
     if mode == "block-zero":
         block = bytearray(BLOCK)
     if mode == "byte-ramp":  # every input byte names its own offset (low byte), so a misplaced field is visible
-        inb = bytearray((i ^ (i >> 8) * 0x3b) & 0xff for i in range(IN_SIZE))
+        inb = bytearray((i ^ (i >> 8) * 0x3b) & 0xff for i in strict_range(IN_SIZE))
     if mode == "h-zero":
         h = 0
     if mode == "h-max":
@@ -1323,7 +1335,7 @@ def make_case(s, idx):
 
 def all_cases():
     s = Stream("re16-state-compose-115")
-    return [make_case(s, k) for k in range(CASES)]
+    return [make_case(s, k) for k in strict_range(CASES)]
 
 
 # ---------------------------------------------------------------- static evidence

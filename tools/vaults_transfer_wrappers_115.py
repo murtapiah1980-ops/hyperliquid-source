@@ -9,6 +9,24 @@ be refused.
     python3 tools/vaults_transfer_wrappers_115.py --out research/work-items/vaults-transfer-wrappers-115
 """
 
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_bin(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_bin() refuses bool packet integers")
+    return bin(value)
+
+
+def strict_abs(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_abs() refuses bool packet integers")
+    return abs(value)
+
 import bisect
 import hashlib
 import math
@@ -99,7 +117,7 @@ class Image:
     def relocations(self):
         """Yield (slot, type, addend, symbol index) for .rela.dyn."""
         rela = self.named[".rela.dyn"]
-        for at in range(rela["offset"], rela["offset"] + rela["size"], 24):
+        for at in strict_range(rela["offset"], rela["offset"] + rela["size"], 24):
             slot, info, addend = struct.unpack_from("<QQq", self.blob, at)
             yield slot, info & 0xFFFFFFFF, addend, info >> 32
 
@@ -779,7 +797,7 @@ class Machine:
     def read_code(self, va, count):
         offset = self.image.offset(va)
         data = bytearray(self.image.blob[offset:offset + count])
-        for index in range(count):
+        for index in strict_range(count):
             if va + index in self.patches:
                 data[index] = self.patches[va + index]
         return data
@@ -830,7 +848,7 @@ class Machine:
         self.cf = self.of = False
         self.zf = result & MASK[width] == 0
         self.sf = bool(result & SIGN[width])
-        self.pf = bin(result & 0xFF).count("1") % 2 == 0
+        self.pf = strict_bin(result & 0xFF).count("1") % 2 == 0
 
     def add_sub(self, left, right, carry, width, subtract):
         mask = MASK[width]
@@ -845,7 +863,7 @@ class Machine:
             self.of = bool(~(left ^ right) & (left ^ result) & SIGN[width])
         self.zf = result == 0
         self.sf = bool(result & SIGN[width])
-        self.pf = bin(result & 0xFF).count("1") % 2 == 0
+        self.pf = strict_bin(result & 0xFF).count("1") % 2 == 0
         return result
 
     def push(self, value):
@@ -1191,7 +1209,7 @@ class Machine:
                 self.put(row.a, width, value)
                 self.zf = value == 0
                 self.sf = bool(value & SIGN[width])
-                self.pf = bin(value & 0xFF).count("1") % 2 == 0
+                self.pf = strict_bin(value & 0xFF).count("1") % 2 == 0
                 if count == 1:
                     self.of = bool(high & SIGN[width]) != bool(value & SIGN[width])
             else:  # a zero count still clears the upper half of a 32-bit register
@@ -1362,7 +1380,7 @@ class Machine:
                 size = {"punpckhbw": 1, "punpckhwd": 2, "punpckhdq": 4}[op]
                 count = 8 // size
                 lanes = []
-                for index in range(count):
+                for index in strict_range(count):
                     shift = 64 + 8 * size * index
                     lanes.append((left_vec >> shift) & MASK[size])
                     lanes.append((right_vec >> shift) & MASK[size])
@@ -1377,7 +1395,7 @@ class Machine:
                 high = (1 << (8 * dst_size - 1)) - 1 if op != "packuswb" else 255
                 lanes = []
                 for value in (left_vec, right_vec):
-                    for index in range(16 // src_size):
+                    for index in strict_range(16 // src_size):
                         lane = (value >> (8 * src_size * index)) & MASK[src_size]
                         if lane & SIGN[src_size]:
                             lane -= 1 << (8 * src_size)
@@ -1403,7 +1421,7 @@ class Machine:
                          "pcmpgtd": 4}[op]
                 bits = 8 * size
                 lanes = 0
-                for at in range(0, 128, bits):
+                for at in strict_range(0, 128, bits):
                     lv = (left_vec >> at) & MASK[size]
                     rv = (right_vec >> at) & MASK[size]
                     if op == "pcmpeqw":
@@ -1449,7 +1467,7 @@ class Machine:
         elif op in ("pcmpeqb", "pcmpeqd"):
             size = 1 if op == "pcmpeqb" else 4
             left, right = self.xmm[row.a[1]].to_bytes(16, "little"), self.vector(row.b).to_bytes(16, "little")
-            lanes = (b"\xff" * size if left[at:at + size] == right[at:at + size] else bytes(size) for at in range(0, 16, size))
+            lanes = (b"\xff" * size if left[at:at + size] == right[at:at + size] else bytes(size) for at in strict_range(0, 16, size))
             self.xmm[row.a[1]] = int.from_bytes(b"".join(lanes), "little")
         elif op == "pmovmskb":
             data = self.xmm[row.b[1]].to_bytes(16, "little")
@@ -1469,7 +1487,7 @@ class Machine:
             source = self.get(row.b, row.width)
             self.cf = self.of = self.sf = self.pf = self.af = False
             self.zf = source == 0
-            self.put(row.a, row.width, bin(source).count("1"))
+            self.put(row.a, row.width, strict_bin(source).count("1"))
         elif op == "movhps":
             self.xmm[row.a[1]] = (self.xmm[row.a[1]] & MASK[8]) | self.get(row.b, 8) << 64
         elif op == "movlhps":
@@ -1677,7 +1695,7 @@ USED = 0x8000
 FILL = 0xEE
 SUCCESS = 0x1A2
 M64 = MASK[8]
-PATTERN = bytes((index * 29 + 5) & 0xFF for index in range(USED))
+PATTERN = bytes((index * 29 + 5) & 0xFF for index in strict_range(USED))
 SLOT_NAMES = {SLOT_C1: "slot-c1", SLOT_D_CHECK: "d-check", SLOT_D_RECORD: "d-record", SLOT_ALLOC: "alloc", SLOT_ALLOC_FAIL: "alloc-fail",
               SLOT_PANIC: "panic", SLOT_LAYOUT: "layout-error", SLOT_COPY: "memcpy"}
 
@@ -1707,7 +1725,7 @@ class Draw:
         return items[self.u(len(items))]
 
     def data(self, count):
-        return bytes(self.u(256) for _ in range(count))
+        return bytes(self.u(256) for _ in strict_range(count))
 
 
 def read_u64(image, va):
@@ -1884,7 +1902,7 @@ class Harness:
         self.expect(regs[RDI] == CTX + 0x7C0, "recorder receiver")
         cap, ptr, count = (mem.read(regs[RSI] + 8 * i, 8) for i in range(3))
         self.expect(ptr == ALLOC, "recorder key vector buffer")
-        keys = [mem.bytes_at(ptr + 20 * i, 20).hex() for i in range(count)]
+        keys = [mem.bytes_at(ptr + 20 * i, 20).hex() for i in strict_range(count)]
         event = tuple(mem.read(regs[R8] + 8 * i, 8) for i in range(4))
         self.log.append(("record", cap, count, tuple(keys), mem.bytes_at(regs[RDX], 12).hex(), mem.bytes_at(regs[RCX], 32).hex(), event))
 
@@ -2333,7 +2351,7 @@ def named_cases(k):
         Case(G_I, "i-wrap-to-zero", count=1 << 60, rec=ok), Case(G_I, "i-over-limit", count=1 << 59, rec=ok),
         Case(G_I, "i-at-limit", count=(1 << 59) - 1, rec=ok, alloc_fail=True),
         Case(G_I, "i-alloc-fail", count=2, elems=bytes(range(32)), rec=ok, alloc_fail=True),
-        Case(G_J, "j-both", x=5, y=6, len1=4, len2=3, byte=9, elems=bytes(range(0x40)), elems2=bytes(range(100, 0x40 + 100)), tail=bytes(range(17)), rec=ok),
+        Case(G_J, "j-both", x=5, y=6, len1=4, len2=3, byte=9, elems=bytes(range(0x40)), elems2=bytes(strict_range(100, 0x40 + 100)), tail=bytes(range(17)), rec=ok),
         Case(G_J, "j-empty", x=5, y=6, len1=0, len2=0, byte=9, tail=bytes(range(17)), rec=bad),
         Case(G_J, "j-a-niche", x=NICHE, y=6, len1=2, len2=2, elems2=bytes(range(0x40)), tail=bytes(range(17)), rec=ok),
         Case(G_J, "j-all-niche", x=NICHE + 1, y=6, len1=2, len2=2, tail=bytes(range(17)), rec=ok),
@@ -2351,7 +2369,7 @@ def draw_stream(count, k):
     d = Draw(0x5EED5A17)
     weights = ((G_A, draw_a, False), (G_B, draw_b, True), (G_C, draw_c, True), (G_D, draw_d, True), (G_E, draw_e, False),
                (G_F, draw_f, False), (G_G, draw_g, False), (G_H, draw_h, False), (G_I, draw_i, False), (G_J, draw_j, False))
-    for index in range(count):
+    for index in strict_range(count):
         sub, fn, needs_k = weights[index % len(weights)]
         yield fn(d, index, k) if needs_k else fn(d, index)
 
@@ -2423,9 +2441,9 @@ def mutants_of(image, reached):
             if row.imm_at is not None and row.imm_size in (1, 4) and row.op not in ("call", "jmp"):
                 out.append((row.va, "immediate", row.va + row.imm_at, data[row.imm_at], data[row.imm_at] ^ 1))
             for operand in (row.a, row.b):
-                if operand and operand[0] == "m" and operand[1] is not None and 0x8 <= abs(operand[4]) < 0x5000:
+                if operand and operand[0] == "m" and operand[1] is not None and 0x8 <= strict_abs(operand[4]) < 0x5000:
                     disp = operand[4]
-                    packed = struct.pack("<i", disp) if abs(disp) >= 128 else struct.pack("<b", disp)
+                    packed = struct.pack("<i", disp) if strict_abs(disp) >= 128 else struct.pack("<b", disp)
                     spot = bytes(data).find(packed)
                     if spot >= 0 and bytes(data).count(packed) == 1:
                         out.append((row.va, "displacement", row.va + spot, data[spot], data[spot] ^ 8))

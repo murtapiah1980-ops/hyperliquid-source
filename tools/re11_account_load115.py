@@ -28,6 +28,18 @@ reconstruction.  Callees are stubbed with explicit contracts shared by the evalu
 reconstruction.  Negative controls show that wrong reconstructions and corrupted code bytes are
 detected.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_bin(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_bin() refuses bool packet integers")
+    return bin(value)
 import argparse
 import hashlib
 import json
@@ -112,7 +124,7 @@ class Mach(al.Machine):
         hb = size - 1
         self.of = (a >> hb) == (b >> hb) and (res >> hb) != (a >> hb)
         self.zf, self.sf = res == 0, bool(res >> hb)
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
         return res
 
     def flags_sub(self, a, b, size):
@@ -121,7 +133,7 @@ class Mach(al.Machine):
         hb = size - 1
         self.of = (a >> hb) != (b >> hb) and (res >> hb) != (a >> hb)
         self.zf, self.sf = res == 0, bool(res >> hb)
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
         return res
 
     def cond(self, code, va):
@@ -255,7 +267,7 @@ class Contracts:
         key = v.ld(keyp, 20)
         ctrl, mask = map_slots(v, hdr)
         self.ev.append(("lookup", hdr - STATE_AT, key.hex()))
-        for i in range(mask + 1):
+        for i in strict_range(mask + 1):
             if v.ld(ctrl + i, 1)[0] < 0x80 and v.ld(ctrl - (i + 1) * 0xa8, 20) == key:
                 v.st(out, struct.pack("<QQ", 0, ctrl - i * 0xa8))
                 return None
@@ -411,7 +423,7 @@ def regions_for(c):
 
 def stack_fill():
     lo = ENTRY_FRAME - 0x800
-    return lo, bytes(((a * 0x9d) ^ (a >> 5) ^ 0x3c) & 0xff for a in range(lo, ENTRY_FRAME))
+    return lo, bytes(((a * 0x9d) ^ (a >> 5) ^ 0x3c) & 0xff for a in strict_range(lo, ENTRY_FRAME))
 
 
 STACK_LO, STACK_PATTERN = stack_fill()
@@ -806,7 +818,7 @@ def make_prep_case(image, i):
 
 
 def prep_cases(image, n=2600):
-    return (make_prep_case(image, i) for i in range(n))
+    return (make_prep_case(image, i) for i in strict_range(n))
 
 
 # ---------------------------------------------------------------- cases
@@ -828,7 +840,7 @@ def build_table(s, nb, fill):
     data = bytearray(nb * 0xa8)
     keys = []
     target = min(fill, nb - 1)
-    for _ in range(target):
+    for _ in strict_range(target):
         key = rand_addr(s)
         idx = insert_slot(ctrl, mask, key_hash(key))
         set_ctrl(ctrl, mask, idx, key_hash(key) >> 57)
@@ -861,11 +873,11 @@ def make_case(image, spec, i):
         pre_key = rand_addr(s)
         pos = key_hash(pre_key) & mask
         ctrl = bytearray(b"\xff" * (nb + 16))
-        for k in range(nb):
+        for k in strict_range(nb):
             set_ctrl(ctrl, mask, k, s.below(0x80))
         data, keys = bytearray(s.take(nb * 0xa8)), []
         stride, pos2 = 0, pos
-        for _ in range(s.pick([1, 1, 2])):  # which later group holds the holes
+        for _ in strict_range(s.pick([1, 1, 2])):  # which later group holds the holes
             stride += 16
             pos2 = (pos2 + stride) & mask
         first = s.below(3)
@@ -881,7 +893,7 @@ def make_case(image, spec, i):
         if s.below(6) == 0 and not kind.startswith("occ") and kind not in ("vac_dense", "vac_probe"):
             set_ctrl(ctrl, mask, idx, 0x80)
             tomb += 1
-    items = sum(1 for k in range(nb) if ctrl[k] < 0x80)
+    items = sum(1 for k in strict_range(nb) if ctrl[k] < 0x80)
     growth = max(0, cap - items - tomb)
     if s.below(8) == 0:
         growth = s.pick([0, 1, 5, cap])
@@ -893,7 +905,7 @@ def make_case(image, spec, i):
     jcap = s.pick([0, 1, 2, 3, 4, 8])
     jlen = jcap if s.below(2) else s.below(jcap + 1)
     c["jcap"], c["jlen"] = jcap, jlen
-    c["jbytes"] = b"".join(b"\0" + s.take(20) + s.take(0x58 - 21) for _ in range(jlen))
+    c["jbytes"] = b"".join(b"\0" + s.take(20) + s.take(0x58 - 21) for _ in strict_range(jlen))
     occupied = [(idx, key) for idx, key in keys if ctrl[idx] < 0x80]
     flag = s.pick(FLAGS_OK)
     warm = s.pick(WARM_VALUES)
@@ -948,7 +960,7 @@ def make_case(image, spec, i):
 
 
 def all_cases(image, per_variant=6000):
-    for i in range(per_variant):
+    for i in strict_range(per_variant):
         for spec in (False, True):
             yield make_case(image, spec, i)
 
@@ -1172,8 +1184,8 @@ def code_candidates(image, decoded):
 
 def controls(image, decoded, seen, n_probe=800):
     rows = []
-    sample = {sp: [make_case(image, sp, i) for i in range(n_probe)] for sp in (False, True)}
-    sample["prep"] = [make_prep_case(image, i) for i in range(n_probe)]
+    sample = {sp: [make_case(image, sp, i) for i in strict_range(n_probe)] for sp in (False, True)}
+    sample["prep"] = [make_prep_case(image, i) for i in strict_range(n_probe)]
     for name in MODEL_MUTANTS:
         cases = [x for pair in zip(sample[False], sample[True]) for x in pair]
         rows.append(("model", name, 1 if detects(image, None, frozenset([name]), cases) else 0, "-"))
@@ -1189,7 +1201,7 @@ def controls(image, decoded, seen, n_probe=800):
         if not hit:
             hit = detects(image, {at: newb}, frozenset(),
                           (make_case(image, spec, i) if spec != "prep" else make_prep_case(image, i)
-                           for i in range(n_probe, 6000 if spec != "prep" else 2600)))
+                           for i in strict_range(n_probe, 6000 if spec != "prep" else 2600)))
         rows.append(("code", f"{start:#x}+{va - start:#x}/{kind}", 1 if hit else 0, "-"))
     # bytes that must not be accepted: wrong binary, address outside .text, wrong variant entry
     try:

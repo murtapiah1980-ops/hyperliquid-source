@@ -54,6 +54,12 @@ executed; byte values are recorded exactly as decoded.
 
 from __future__ import annotations
 
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
+
 import bisect
 import hashlib
 import json
@@ -479,7 +485,7 @@ def read(va, data, size=None):
                 raise ValueError(
                     'read overruns section at %#x' % va)
             return offset, bytes(data[offset:end])
-    raise ValueError(hex(va))
+    raise ValueError(strict_hex(va))
 
 
 def check(condition, message):
@@ -514,8 +520,8 @@ def owners(data):
                   read(fva, data, size)[1].hex() == want['bytes_hex'],
                   f'frame mismatch {role} {kind}')
         records[role] = {
-            'start': hex(start), 'end': hex(end),
-            'file_offset': hex(offset), 'bytes': end - start,
+            'start': strict_hex(start), 'end': strict_hex(end),
+            'file_offset': strict_hex(offset), 'bytes': end - start,
             'sha256': digest}
     return records
 
@@ -530,7 +536,7 @@ def check_pins(data):
             check(got.hex() == expected,
                   f'byte pin mismatch {role} at +{rel:#x}')
         if role in EXPORTED:
-            records[role] = {hex(int(OWNERS[role][0], 16) + rel): expected
+            records[role] = {strict_hex(int(OWNERS[role][0], 16) + rel): expected
                              for rel, expected, _ in rows}
     return records
 
@@ -633,7 +639,7 @@ def caller_census(data):
         target = va + 5 + struct.unpack_from('<i', body, i + 1)[0]
         if target in CENSUS_SUBJECTS:
             calls[CENSUS_SUBJECTS[target]].append(
-                {'site': hex(va), 'containing_fde': containing(va)})
+                {'site': strict_hex(va), 'containing_fde': containing(va)})
         i = body.find(b'\xe8', i + 1)
     lea_refs = {name: [] for name in CENSUS_SUBJECTS.values()}
     for prefix in (b'\x48\x8d', b'\x4c\x8d'):
@@ -643,7 +649,7 @@ def caller_census(data):
                 target = (base + j + 7 +
                           struct.unpack_from('<i', body, j + 3)[0])
                 if target in CENSUS_SUBJECTS:
-                    lea_refs[CENSUS_SUBJECTS[target]].append(hex(base + j))
+                    lea_refs[CENSUS_SUBJECTS[target]].append(strict_hex(base + j))
             j = body.find(prefix, j + 1)
     lea_refs = {k: sorted(set(v)) for k, v in lea_refs.items()}
     for name, sites in calls.items():
@@ -666,7 +672,7 @@ def analyze(data=None):
             'sha256': TARGET_SHA256},
         'packet': WORK_ITEM,
         'captured_code_executed': False,
-        'copy_slot': hex(COPY_SLOT),
+        'copy_slot': strict_hex(COPY_SLOT),
         'owners': owner_records,
         'pins': pin_records,
         'call_census': census,

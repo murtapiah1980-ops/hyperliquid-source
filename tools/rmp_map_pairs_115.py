@@ -13,6 +13,24 @@ runs the real bytes of the collect bodies, the B-tree iterators, the key/value s
 rmp leaf writers on generated cases, with faults injected at any leaf call, and compares written bytes, result
 record, the ordered leaf/stub call list, the deferred-state records and frees.  The binary is never executed.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_bin(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_bin() refuses bool packet integers")
+    return bin(value)
+
+
+def strict_abs(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_abs() refuses bool packet integers")
+    return abs(value)
 import argparse
 import hashlib
 import json
@@ -79,7 +97,7 @@ class Image:
                        if s["type"] != 8 and s["address"] and s["size"]]
         rela = next(s for s in self.secs if s["name"] == ".rela.dyn")
         self.relative, self.imports = {}, {}
-        for pos in range(rela["offset"], rela["offset"] + rela["size"], 24):
+        for pos in strict_range(rela["offset"], rela["offset"] + rela["size"], 24):
             where, info, addend = struct.unpack_from("<QQq", data, pos)
             if info & 0xffffffff == 8:
                 self.relative[where] = addend & M64
@@ -425,7 +443,7 @@ class Machine:
     def flags_logic(self, res, size):
         res &= (1 << size) - 1
         self.zf, self.sf, self.cf, self.of = res == 0, bool(res >> (size - 1)), False, False  # and/or/xor/test clear OF
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
         return res
 
     def flags_add(self, a, b, size):
@@ -435,7 +453,7 @@ class Machine:
         hb = size - 1
         self.of = (a >> hb) == (b >> hb) and (res >> hb) != (a >> hb)
         self.zf, self.sf = res == 0, bool(res >> (size - 1))
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
         return res
 
     def flags_adc(self, a, b, size):
@@ -445,7 +463,7 @@ class Machine:
         hb = size - 1
         self.of = ((a >> hb) & 1) == ((b >> hb) & 1) and (res >> hb) != ((a >> hb) & 1)
         self.zf, self.sf = res == 0, bool(res >> hb)
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
         return res
 
     def flags_sbb(self, a, b, size):
@@ -455,7 +473,7 @@ class Machine:
         hb = size - 1
         self.of = ((a >> hb) & 1) != ((b >> hb) & 1) and (res >> hb) != ((a >> hb) & 1)
         self.zf, self.sf = res == 0, bool(res >> hb)
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
         return res
 
     def flags_sub(self, a, b, size):
@@ -464,7 +482,7 @@ class Machine:
         hb = size - 1
         self.of = (a >> hb) != (b >> hb) and (res >> hb) != (a >> hb)
         self.zf, self.sf = res == 0, bool(res >> (size - 1))
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
         return res
 
     def cond(self, code, va):
@@ -674,7 +692,7 @@ class Machine:
                     ax = self.regs[0] & 0xffff
                     num = ax - 65536 if ax >> 15 else ax
                     den = a - 256 if a >> 7 else a
-                    q = abs(num) // abs(den)
+                    q = strict_abs(num) // strict_abs(den)
                     if (num < 0) != (den < 0):
                         q = -q
                     r = num - q * den
@@ -712,7 +730,7 @@ class Machine:
                         self.of = bool(res >> (size - 1)) != bool((res >> (size - 2)) & 1) if count == 1 else None
                 elif kind in (2, 3):  # rcl/rcr rotate through CF (period size+1)
                     res, carry = a, bool(self.cf)
-                    for _ in range(count % (size + 1)):
+                    for _ in strict_range(count % (size + 1)):
                         if kind == 2:
                             res, carry = ((res << 1) | carry) & mask, bool(res >> (size - 1))
                         else:
@@ -776,7 +794,7 @@ class Machine:
                 else:
                     snum = num - (1 << (2 * size)) if num >> (2 * size - 1) else num
                     den = a - (1 << size) if a >> (size - 1) else a
-                    q = abs(snum) // abs(den)
+                    q = strict_abs(snum) // strict_abs(den)
                     if (snum < 0) != (den < 0):
                         q = -q
                     r = snum - q * den
@@ -1237,7 +1255,7 @@ def tree_iter(rec, nodes, mut=frozenset()):
             raise IterPanic("unwrap-none")
         if node == 0:
             node, height = a, b
-            for _ in range(height):
+            for _ in strict_range(height):
                 node = nodes[node]["edges"][0]
             idx, height = 0, 0
         else:
@@ -1256,7 +1274,7 @@ def tree_iter(rec, nodes, mut=frozenset()):
             nxt, nidx = node, idx + 1
         else:
             nxt = nodes[node]["edges"][idx + 1]
-            for _ in range(height - 1):
+            for _ in strict_range(height - 1):
                 nxt = nodes[nxt]["edges"][0]
             nidx = 0
         if "preorder" in mut and height:
@@ -1477,7 +1495,7 @@ def install(m, image, copy):
 
     def memcpy(m):
         dst, src, n = m.regs[7], m.regs[6], m.regs[2]
-        for i in range(n):
+        for i in strict_range(n):
             m.store(dst + i, 1, m.load(src + i, 1))
         m.regs[0] = dst
 
@@ -1620,7 +1638,7 @@ def value(stream):
 
 def key(stream):
     k = bytearray(stream.take(KEY_BYTES))
-    for i in range(stream.below(4) * stream.below(3)):
+    for i in strict_range(stream.below(4) * stream.below(3)):
         k[i] = 0
     return bytes(k)
 
@@ -1636,11 +1654,11 @@ def tree(stream, height):
             n = stream.pick((0, 1, 1, 2, 3, 5, 11)) if len(order) < 40 else 0
         else:
             n = stream.pick((0, 1, 1, 2)) if len(order) < 24 else 0
-        nd = {"parent": parent, "pidx": pidx, "keys": [key(stream) for _ in range(n)],
-              "vals": [value(stream) for _ in range(n)], "edges": []}
+        nd = {"parent": parent, "pidx": pidx, "keys": [key(stream) for _ in strict_range(n)],
+              "vals": [value(stream) for _ in strict_range(n)], "edges": []}
         nodes[at] = nd
         if level:
-            nd["edges"] = [build(level - 1, at, i) for i in range(n + 1)]
+            nd["edges"] = [build(level - 1, at, i) for i in strict_range(n + 1)]
         return at
 
     root = build(height, 0, stream.below(0x10000))
@@ -1665,7 +1683,7 @@ def make_case(stream, k):
     junk = [int.from_bytes(stream.take(8), "little") for _ in range(9)]
     if mode == "slices":
         n = stream.below(9)
-        c["elems"] = b"".join(key(stream) + stream.take(4) + value(stream).to_bytes(8, "little") for _ in range(n))
+        c["elems"] = b"".join(key(stream) + stream.take(4) + value(stream).to_bytes(8, "little") for _ in strict_range(n))
         at = lambda i: ELEM_AT + ELEM * i  # noqa: E731
         i0 = stream.below(n + 1)
         i1 = i0 + stream.below(n - i0 + 1)
@@ -1712,7 +1730,7 @@ def make_case(stream, k):
 
 def all_cases(n=CASES):
     stream = Stream("serialization-rmp-map-pairs-115")
-    return [make_case(stream, k) for k in range(n)]
+    return [make_case(stream, k) for k in strict_range(n)]
 
 
 # ---------------------------------------------------------------- static rows

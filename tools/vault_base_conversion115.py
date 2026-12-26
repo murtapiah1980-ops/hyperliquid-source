@@ -12,6 +12,24 @@ displacement of the three bodies is edited. No objdump or readelf output is pars
     python3 tools/vault_base_conversion115.py --out <dir>
 """
 
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_bin(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_bin() refuses bool packet integers")
+    return bin(value)
+
+
+def strict_abs(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_abs() refuses bool packet integers")
+    return abs(value)
+
 import argparse
 import bisect
 import collections
@@ -110,7 +128,7 @@ class Image:
         rela = self.named[".rela.dyn"]
         if rela["size"] % 24:
             raise EvidenceError("truncated RELA section")
-        for at in range(rela["offset"], rela["offset"] + rela["size"], 24):
+        for at in strict_range(rela["offset"], rela["offset"] + rela["size"], 24):
             slot, info, addend = struct.unpack_from("<QQq", self.blob, at)
             yield slot, info & 0xFFFFFFFF, addend, info >> 32
 
@@ -700,7 +718,7 @@ class Machine:
     def read_code(self, va, count):
         offset = self.image.offset(va)
         data = bytearray(self.image.blob[offset:offset + count])
-        for index in range(count):
+        for index in strict_range(count):
             if va + index in self.patches:
                 data[index] = self.patches[va + index]
         return data
@@ -744,7 +762,7 @@ class Machine:
         self.cf = self.of = False
         self.zf = result & MASK[width] == 0
         self.sf = bool(result & SIGN[width])
-        self.pf = bin(result & 0xFF).count("1") % 2 == 0
+        self.pf = strict_bin(result & 0xFF).count("1") % 2 == 0
 
     def add_sub(self, left, right, carry, width, subtract):
         mask = MASK[width]
@@ -759,7 +777,7 @@ class Machine:
             self.of = bool(~(left ^ right) & (left ^ result) & SIGN[width])
         self.zf = result == 0
         self.sf = bool(result & SIGN[width])
-        self.pf = bin(result & 0xFF).count("1") % 2 == 0
+        self.pf = strict_bin(result & 0xFF).count("1") % 2 == 0
         return result
 
     def push(self, value):
@@ -908,10 +926,10 @@ class Machine:
             left, right = self.xmm[row.a[1]], self.vector(row.b)
             if op == "paddw":
                 self.xmm[row.a[1]] = sum(((((left >> shift) & MASK[size]) + ((right >> shift) & MASK[size])) & MASK[size]) << shift
-                                         for shift in range(0, 128, 8 * size))
+                                         for shift in strict_range(0, 128, 8 * size))
             else:
                 self.xmm[row.a[1]] = sum(((((left >> shift) & MASK[size]) - ((right >> shift) & MASK[size])) & MASK[size]) << shift
-                                         for shift in range(0, 128, 8 * size))
+                                         for shift in strict_range(0, 128, 8 * size))
         elif op == "movzx":
             self.put(row.a, width, self.get(row.b, row.cc))
         elif op == "set":
@@ -1062,7 +1080,7 @@ class Machine:
                 self.put(row.a, width, value)
                 self.zf = value == 0
                 self.sf = bool(value & SIGN[width])
-                self.pf = bin(value & 0xFF).count("1") % 2 == 0
+                self.pf = strict_bin(value & 0xFF).count("1") % 2 == 0
                 if count == 1:
                     self.of = bool(high & SIGN[width]) != bool(value & SIGN[width])
             else:  # a zero count still clears the upper half of a 32-bit register
@@ -1287,7 +1305,7 @@ class Machine:
                          "pcmpgtd": 4}[op]
                 bits = 8 * size
                 lanes = 0
-                for at in range(0, 128, bits):
+                for at in strict_range(0, 128, bits):
                     lv = (left_vec >> at) & MASK[size]
                     rv = (right_vec >> at) & MASK[size]
                     if op == "pcmpeqw":
@@ -1315,7 +1333,7 @@ class Machine:
                 size = {"punpckhbw": 1, "punpckhwd": 2, "punpckhdq": 4}[op]
                 count = 8 // size
                 lanes = []
-                for index in range(count):
+                for index in strict_range(count):
                     shift = 64 + 8 * size * index
                     lanes.append((left_vec >> shift) & MASK[size])
                     lanes.append((right_vec >> shift) & MASK[size])
@@ -1330,7 +1348,7 @@ class Machine:
                 high = (1 << (8 * dst_size - 1)) - 1 if op != "packuswb" else 255
                 lanes = []
                 for value in (left_vec, right_vec):
-                    for index in range(16 // src_size):
+                    for index in strict_range(16 // src_size):
                         lane = (value >> (8 * src_size * index)) & MASK[src_size]
                         if lane & SIGN[src_size]:
                             lane -= 1 << (8 * src_size)
@@ -1375,7 +1393,7 @@ class Machine:
         elif op in ("pcmpeqb", "pcmpeqd"):
             size = 1 if op == "pcmpeqb" else 4
             left, right = self.xmm[row.a[1]].to_bytes(16, "little"), self.vector(row.b).to_bytes(16, "little")
-            lanes = (b"\xff" * size if left[at:at + size] == right[at:at + size] else bytes(size) for at in range(0, 16, size))
+            lanes = (b"\xff" * size if left[at:at + size] == right[at:at + size] else bytes(size) for at in strict_range(0, 16, size))
             self.xmm[row.a[1]] = int.from_bytes(b"".join(lanes), "little")
         elif op == "pmovmskb":
             data = self.xmm[row.b[1]].to_bytes(16, "little")
@@ -1565,7 +1583,7 @@ def amount_spec(row, value, mode, capb, ctx, log, flags=frozenset()):
         if "multiplier_wraps" not in flags:
             return ("panic", "unwrap")
         product = (product + (1 << 63)) % (1 << 64) - (1 << 63)
-    magnitude = product if "abs_not_taken" in flags and product >= 0 else abs(product)
+    magnitude = product if "abs_not_taken" in flags and product >= 0 else strict_abs(product)
     if "abs_not_taken" in flags and product < 0:
         magnitude = product & U64
     if mode == 0:
@@ -1670,7 +1688,7 @@ def split_tree(sorted_items, height, chunks):
     parts = max(2, min(len(sorted_items) + 1, chunks.pop(0) if chunks else 3))
     size = max(1, (len(sorted_items) - (parts - 1)) // parts)
     children, seps, at = [], [], 0
-    for index in range(parts):
+    for index in strict_range(parts):
         last = index == parts - 1
         take = len(sorted_items) - at if last else min(size, max(0, len(sorted_items) - at - (parts - 1 - index)))
         children.append(split_tree(sorted_items[at:at + take], height - 1, chunks))
@@ -1792,7 +1810,7 @@ class Harness:
         keys, children = shape
         size = LEAF_SIZE if children is None else NODE_SIZE
         node = arena.alloc(size + 16)
-        memory.put_bytes(node, bytes(0xC3 for _ in range(size)) + bytes(16))
+        memory.put_bytes(node, bytes(0xC3 for _ in strict_range(size)) + bytes(16))
         memory.write(node + 0x2C0, 8, parent)
         memory.write(node + 0x320, 2, slot)
         memory.write(node + 0x322, 2, len(keys))
@@ -1811,7 +1829,7 @@ class Harness:
             slots = [None] * cap
             for index, item in enumerate(case.items):
                 slots[(case.head + index) % cap] = item
-            for physical in range(cap):
+            for physical in strict_range(cap):
                 at = RING + 72 * physical
                 if slots[physical] is None:
                     memory.put_bytes(at, bytes(72 * [0x9D]))
@@ -1835,7 +1853,7 @@ class Harness:
         memory.reset(USED)
         machine.xmm = [POISON | POISON << 64] * 16
         memory.put_bytes(HEAP_BASE, bytes((index * 29 + 5) & 0xFF for index in range(0x1000)))
-        memory.put_bytes(SELF, bytes((0xA7 + 3 * index) & 0xFF for index in range(SELF_SIZE)))
+        memory.put_bytes(SELF, bytes((0xA7 + 3 * index) & 0xFF for index in strict_range(SELF_SIZE)))
         self.case, self.log = case, []
         for index, value in enumerate(case.rows):
             memory.put_bytes(ARR + 96 * index, bytes(96 * [0x3C]))
@@ -1947,7 +1965,7 @@ def draw_pick(stream, small, big):
 
 def draw_keys(stream, count, rows):
     keys = set()
-    for _ in range(4 * count):
+    for _ in strict_range(4 * count):
         if len(keys) >= count:
             break
         index = next(stream) % (len(rows) + (1 if next(stream) % 40 == 0 else 0))
@@ -1958,7 +1976,7 @@ def draw_keys(stream, count, rows):
 
 def make_case(stream, index, forced=None):
     store = "deque" if next(stream) % 2 else "btree"
-    rows = [draw_pick(stream, SMALL_VALUE, BIG_VALUE) for _ in range(1 + next(stream) % 8)]
+    rows = [draw_pick(stream, SMALL_VALUE, BIG_VALUE) for _ in strict_range(1 + next(stream) % 8)]
     total = (1, 2, 3, 4, 5, 8, 11, 12, 14, 23)[next(stream) % 10]
     keys = draw_keys(stream, total, rows)
     items = [(key, draw_row(stream)) for key in keys]
@@ -2046,7 +2064,7 @@ def grid_cases():
 
 def random_cases(count, seed=0xB0A71E55):
     stream = lcg(seed)
-    return (make_case(stream, index) for index in range(count))
+    return (make_case(stream, index) for index in strict_range(count))
 
 
 # --- streaming comparison --------------------------------------------------------------------------------------------------------
@@ -2130,9 +2148,9 @@ def mutants_of(image, reached):
             if row.imm_at is not None and row.imm_size in (1, 4) and row.op not in ("call", "jmp"):
                 out.append((row.va, "immediate", row.va + row.imm_at, data[row.imm_at], data[row.imm_at] ^ 1))
             for operand in (row.a, row.b):
-                if operand and operand[0] == "m" and operand[1] is not None and 0x8 <= abs(operand[4]) < 0x400 and operand[1] != RSP:
+                if operand and operand[0] == "m" and operand[1] is not None and 0x8 <= strict_abs(operand[4]) < 0x400 and operand[1] != RSP:
                     disp = operand[4]
-                    packed = struct.pack("<i", disp) if abs(disp) >= 128 else struct.pack("<b", disp)
+                    packed = struct.pack("<i", disp) if strict_abs(disp) >= 128 else struct.pack("<b", disp)
                     spot = bytes(data).find(packed)
                     if spot >= 0 and bytes(data).count(packed) == 1:
                         out.append((row.va, "displacement", row.va + spot, data[spot], data[spot] ^ 8))
@@ -2183,7 +2201,7 @@ def structural_controls(image, cases):
     raises("tree walker not run as real code", lambda: walker.run(pick("tree 5 entries height 1 flag 1")), Halt)
     trapped = Harness(image, {LOOP: 0xCC})
     raises("entry byte replaced by int3", lambda: trapped.run(saturating), Halt)
-    magic = [at for at in range(LOOP, LOOP + 994) if bytes(image.blob[image.offset(at):image.offset(at) + 8]) == MAGIC.to_bytes(8, "little")]
+    magic = [at for at in strict_range(LOOP, LOOP + 994) if bytes(image.blob[image.offset(at):image.offset(at) + 8]) == MAGIC.to_bytes(8, "little")]
     out.append(("reciprocal constant located in the body", len(magic) == 1, "%d hits" % len(magic)))
     if len(magic) == 1:
         broken = Harness(image, {magic[0]: image.blob[image.offset(magic[0])] ^ 1})

@@ -16,6 +16,30 @@ the family's `Iter::next` on generated trees, then compares written bytes, the r
 ordered writer-call list (which is also the fault-injection order) and the panic locations. The binary is never executed.
 """
 
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
+
+
+def strict_bin(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_bin() refuses bool packet integers")
+    return bin(value)
+
+
+def strict_abs(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_abs() refuses bool packet integers")
+    return abs(value)
+
 import itertools
 import argparse
 import hashlib
@@ -72,7 +96,7 @@ class Image:
                        if s["type"] != 8 and s["address"] and s["size"]]
         rela = next(s for s in self.secs if s["name"] == ".rela.dyn")
         self.relative, self.imports = {}, {}
-        for pos in range(rela["offset"], rela["offset"] + rela["size"], 24):
+        for pos in strict_range(rela["offset"], rela["offset"] + rela["size"], 24):
             where, info, addend = struct.unpack_from("<QQq", data, pos)
             if info & 0xffffffff == 8:
                 self.relative[where] = addend & M64
@@ -434,7 +458,7 @@ class Machine:
     def flags_logic(self, res, size):
         res &= (1 << size) - 1
         self.zf, self.sf, self.cf, self.of = res == 0, bool(res >> (size - 1)), False, False
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
         return res
 
     def flags_add(self, a, b, size):
@@ -444,7 +468,7 @@ class Machine:
         hb = size - 1
         self.of = (a >> hb) == (b >> hb) and (res >> hb) != (a >> hb)
         self.zf, self.sf = res == 0, bool(res >> (size - 1))
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
         return res
 
     def flags_adc(self, a, b, size):
@@ -454,7 +478,7 @@ class Machine:
         hb = size - 1
         self.of = ((a >> hb) & 1) == ((b >> hb) & 1) and (res >> hb) != ((a >> hb) & 1)
         self.zf, self.sf = res == 0, bool(res >> hb)
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
         return res
 
     def flags_sbb(self, a, b, size):
@@ -464,7 +488,7 @@ class Machine:
         hb = size - 1
         self.of = ((a >> hb) & 1) != ((b >> hb) & 1) and (res >> hb) != ((a >> hb) & 1)
         self.zf, self.sf = res == 0, bool(res >> hb)
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
         return res
 
     def flags_sub(self, a, b, size):
@@ -473,7 +497,7 @@ class Machine:
         hb = size - 1
         self.of = (a >> hb) != (b >> hb) and (res >> hb) != (a >> hb)
         self.zf, self.sf = res == 0, bool(res >> (size - 1))
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
         return res
 
     def cond(self, code, va):
@@ -694,7 +718,7 @@ class Machine:
                     ax = self.regs[0] & 0xffff
                     num = ax - 65536 if ax >> 15 else ax
                     den = a - 256 if a >> 7 else a
-                    q = abs(num) // abs(den)
+                    q = strict_abs(num) // strict_abs(den)
                     if (num < 0) != (den < 0):
                         q = -q
                     r = num - q * den
@@ -732,7 +756,7 @@ class Machine:
                         self.of = bool(res >> (size - 1)) != bool((res >> (size - 2)) & 1) if count == 1 else None
                 elif kind in (2, 3):  # rcl/rcr rotate through CF (period size+1)
                     res, carry = a, bool(self.cf)
-                    for _ in range(count % (size + 1)):
+                    for _ in strict_range(count % (size + 1)):
                         if kind == 2:
                             res, carry = ((res << 1) | carry) & mask, bool(res >> (size - 1))
                         else:
@@ -796,7 +820,7 @@ class Machine:
                 else:
                     snum = num - (1 << (2 * size)) if num >> (2 * size - 1) else num
                     den = a - (1 << size) if a >> (size - 1) else a
-                    q = abs(snum) // abs(den)
+                    q = strict_abs(snum) // strict_abs(den)
                     if (snum < 0) != (den < 0):
                         q = -q
                     r = snum - q * den
@@ -1364,7 +1388,7 @@ def next_model(w, tree, mut=frozenset(), locs=(0, 0)):
     node = w[1]
     if node == 0:
         a = w[2]
-        for _ in range(w[3] - (1 if "lazy-short" in mut else 0)):
+        for _ in strict_range(w[3] - (1 if "lazy-short" in mut else 0)):
             a = first_edge(tree, a)
         w[0], w[1], w[2], w[3] = 1, a, 0, 0
         node, height, idx = a, 0, 0
@@ -1389,7 +1413,7 @@ def next_model(w, tree, mut=frozenset(), locs=(0, 0)):
         if n["edges"] is None:
             raise Wild
         child = addr(n["edges"][idx + (0 if "edge-idx" in mut else 1)])
-        for _ in range(height - 1 - (1 if "desc-short" in mut else 0)):
+        for _ in strict_range(height - 1 - (1 if "desc-short" in mut else 0)):
             child = first_edge(tree, child)
         w[1], w[2], w[3] = child, 0, 0
     return key
@@ -1653,7 +1677,7 @@ class CaseMachine(Machine):
             n = r[2]
             if n > 0x400:
                 fail("string length out of range")
-            return ("ws", bytes(self.load(r[6] + i, 1) for i in range(n)))
+            return ("ws", bytes(self.load(r[6] + i, 1) for i in strict_range(n)))
         if role == "tend":
             return ("tend", self.load(r[6] + 0x20, 4))
         if role in ("nd", "nt"):
@@ -1714,7 +1738,7 @@ def install(m, image, c, fam):
 
     def memcpy(m):
         dst, src, n = m.regs[7], m.regs[6], m.regs[2]
-        for i in range(n):
+        for i in strict_range(n):
             m.store(dst + i, 1, m.load(src + i, 1))
         m.regs[0] = dst
 
@@ -1902,9 +1926,9 @@ def make_tree(stream, shape, big=False):
                 cnt = 5
         else:
             cnt = stream.pick((1, 1, 2, 3)) if h > 1 else stream.pick((1, 1, 2, 3, 5))
-        nodes[i]["keys"] = [rand_rec(stream, big and stream.below(4) == 0) for _ in range(cnt)]
+        nodes[i]["keys"] = [rand_rec(stream, big and stream.below(4) == 0) for _ in strict_range(cnt)]
         if h > 0:
-            nodes[i]["edges"] = [build(h - 1, i, e, False) for e in range(cnt + 1)]
+            nodes[i]["edges"] = [build(h - 1, i, e, False) for e in strict_range(cnt + 1)]
         return i
 
     for _ in range(30):
@@ -1922,7 +1946,7 @@ def inorder_keys(tree):
 
     def visit(i):
         n = tree.nodes[i]
-        for j in range(len(n["keys"])):
+        for j in strict_range(len(n["keys"])):
             if n["edges"] is not None:
                 visit(n["edges"][j])
             out.append((addr(i), j))
@@ -2003,7 +2027,7 @@ def next_states(stream, tree):
     w = iter_words(tree, tree.count() + 2 if tree.root is not None else 0)
     out = [list(w)]
     try:
-        for _ in range(tree.count() + 1):
+        for _ in strict_range(tree.count() + 1):
             if next_model(w, tree) is None:
                 break
             out.append(list(w))
@@ -2055,7 +2079,7 @@ def all_cases(per_body=PER_BODY, per_rec=PER_REC, per_next=PER_NEXT):
             k += 1
     for fam in sorted(FAMS):
         stream = Stream(f"outcome-record/{fam}")
-        cases.extend(make_rec_case(stream, fam, k) for k in range(per_rec))
+        cases.extend(make_rec_case(stream, fam, k) for k in strict_range(per_rec))
     for fn in sorted(NEXT_LOCS):
         stream = Stream(f"outcome-next/{fn:#x}")
         cases.extend(make_next_cases(stream, fn, per_next))
@@ -2106,10 +2130,10 @@ def facts(image, ext, va):
     calls = [f["target"] for _, f in insns if f["op"] == 0xe8 and f["target"] != UNWIND]
     want = [F["hdr"], F["rec"], F["nxt"], F["rec"], b["end"]]
     if calls != want:
-        fail(f"body {va:#x} direct calls {[hex(x) for x in calls]}, expected {[hex(x) for x in want]}")
+        fail(f"body {va:#x} direct calls {[strict_hex(x) for x in calls]}, expected {[strict_hex(x) for x in want]}")
     gots = sorted({rip_target(v, f) for v, f in insns if f["op"] == 0xff and f["reg"] & 7 == 2 and f["rm"][0] == "m" and f["rm"][1] == "rip"})
     if gots != [MALLOC_GOT, ALLOC_ERROR_GOT, FREE_GOT, COUNT_PANIC_GOT]:
-        fail(f"body {va:#x} .got calls {[hex(g) for g in gots]}")
+        fail(f"body {va:#x} .got calls {[strict_hex(g) for g in gots]}")
     imms = [f.get("imm") for _, f in insns if f.get("imm") is not None]
     if CFG_MASK not in imms or BUF_CAP not in imms or (1 << 63) not in [i & M64 for i in imms]:
         fail(f"body {va:#x} lacks the compound constants")
@@ -2138,7 +2162,7 @@ def rec_facts(image, ext, fam):
     else:
         want = [F["wu"], F["ws"], F["ws"], F["ws"], F["hdr"], F["ws"], F["ws"], F["ws"], F["nt"]]
     if calls != want:
-        fail(f"record writer {va:#x} calls {[hex(x) for x in calls]}, expected {[hex(x) for x in want]}")
+        fail(f"record writer {va:#x} calls {[strict_hex(x) for x in calls]}, expected {[strict_hex(x) for x in want]}")
     imms = {f.get("imm") & M64 for _, f in insns if f.get("imm") is not None}
     for name in KEY_NAMES:
         for pos in (0, len(name) - (8 if len(name) > 8 else 4)):
@@ -2166,10 +2190,10 @@ def next_facts(image, ext, va):
     insns = sweep(image, va, ext[va])
     gots = sorted({rip_target(v, f) for v, f in insns if f["op"] == 0xff and f["reg"] & 7 == 2 and f["rm"][0] == "m" and f["rm"][1] == "rip"})
     if gots != [PANIC_GOT]:
-        fail(f"next {va:#x} .got calls {[hex(g) for g in gots]}")
+        fail(f"next {va:#x} .got calls {[strict_hex(g) for g in gots]}")
     locs = lea_targets(insns)
     if len(locs) != 2:
-        fail(f"next {va:#x} panic locations {[hex(x) for x in locs]}")
+        fail(f"next {va:#x} panic locations {[strict_hex(x) for x in locs]}")
     disps = sorted({f["rm"][4] for _, f in insns if f.get("rm") and f["rm"][0] == "m" and f["rm"][1] not in ("rip", 4)})
     if not {EDGE_AT, PIDX_AT, LEN_AT, 0x40} <= set(disps):
         fail(f"next {va:#x} node displacements {disps}")
@@ -2295,7 +2319,7 @@ def byte_sites(image, ext, seen, per_body=5, per_rec=8, per_next=5, per_callee=2
                 cand.append(("imm64" if f["rex"] & 8 else "imm32", v + f["len"] - (8 if f["rex"] & 8 else 4), 0x01))
             elif f.get("rm") and f["rm"][0] == "m" and f["rm"][1] not in ("rip", None) and f["rm"][4] and -128 <= f["rm"][4] < 128 \
                     and op not in (0x8d,):
-                pos = next((i for i in range(len(b) - 1, 0, -1) if b[i] == f["rm"][4] & 0xff), None)
+                pos = next((i for i in strict_range(len(b) - 1, 0, -1) if b[i] == f["rm"][4] & 0xff), None)
                 if pos is not None and ("imm" not in f or pos < f["len"] - 1):
                     cand.append(("disp8", v + pos, 0x02))
         step = max(1, len(cand) // quota)
@@ -2487,7 +2511,7 @@ def generate(out, per_body=PER_BODY, per_rec=PER_REC, per_next=PER_NEXT):
 
     lines = ["iter_next\tfde_end\tinstructions\tcopy_family\tascend_panic_location\ttag_panic_location\tnode_displacements"]
     for va, r in sorted(nrows.items()):
-        lines.append(f"{va:#x}\t{r['end']:#x}\t{r['insns']}\t{NEXTS[va]}\t{r['locs'][0]:#x}\t{r['locs'][1]:#x}\t{','.join(hex(d) for d in r['disps'])}")
+        lines.append(f"{va:#x}\t{r['end']:#x}\t{r['insns']}\t{NEXTS[va]}\t{r['locs'][0]:#x}\t{r['locs'][1]:#x}\t{','.join(strict_hex(d) for d in r['disps'])}")
     (out / "iter-next.tsv").write_text("\n".join(lines) + "\n")
 
     lines = ["unit\tcase\tkind\tname_hex\tnodes\trecords\trecord_len\tconfig\tfault_event\toom\troom\tprefix\tout_len\tout_sha256\tresult\tevents"]

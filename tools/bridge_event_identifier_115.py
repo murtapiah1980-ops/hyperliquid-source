@@ -33,6 +33,16 @@ used (the interpreter and decoder come from the merged margin identifier and
 bridge event name packets).  The capture is never executed; no external program
 is invoked.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_isinstance_int(value):
+    return isinstance(value, int) and not isinstance(value, bool)
 import argparse
 import hashlib
 import json
@@ -149,7 +159,7 @@ class Recorder:
     # visitor callees ----------------------------------------------------
     def vlossy(self, m, args):
         out, ptr, ln = args[0], args[1], args[2]
-        self.events.append(('lossy', bytes(m.load(ptr + k, 1) for k in range(ln))))
+        self.events.append(('lossy', bytes(m.load(ptr + k, 1) for k in strict_range(ln))))
         return ev.lossy_stub(m, args)
 
     def vfree(self, m, args):
@@ -162,7 +172,7 @@ class Recorder:
                 ptr, ln, pool, count = args[0], args[1], args[2], args[3]
             else:
                 ptr, ln, pool, count = args[1], args[2], args[3], args[4]
-            self.events.append(('uv', bytes(m.load(ptr + k, 1) for k in range(ln)), pool, count))
+            self.events.append(('uv', bytes(m.load(ptr + k, 1) for k in strict_range(ln)), pool, count))
             return ev.unknown_ptr_stub(m, args) if form == 'result' else ev.unknown_fill_stub(m, args)
         return run
 
@@ -253,7 +263,7 @@ def tables_of(image, rows):
         cmp_ = next(q for q in reversed(rows[:idx]) if q.op == 'cmp' and q.ext == 'imm' and q.rm[0] == 'reg')
         n = cmp_.imm + 1
         table = lea.rm[4]
-        targets = [table + mi.sx(struct.unpack('<I', image.read(table + 4 * k, 4))[0], 32) for k in range(n)]
+        targets = [table + mi.sx(struct.unpack('<I', image.read(table + 4 * k, 4))[0], 32) for k in strict_range(n)]
         out.append((table, n, targets))
     return out
 
@@ -484,7 +494,7 @@ def event_text(events):
         if e[0] in ('uv', 'lossy'):
             parts.append('%s(%s%s)' % (e[0], esc(e[1]), ''.join(',%x' % x for x in e[2:])))
         else:
-            parts.append('%s(%s)' % (e[0], ','.join('%x' % x if isinstance(x, int) else str(x) for x in e[1:])))
+            parts.append('%s(%s)' % (e[0], ','.join('%x' % x if strict_isinstance_int(x) else str(x) for x in e[1:])))
     return ';'.join(parts) or '-'
 
 

@@ -11,6 +11,18 @@ field offset is flipped to show the run can tell. No objdump or readelf output i
 Standard library only.
 """
 
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_bin(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_bin() refuses bool packet integers")
+    return bin(value)
+
 import argparse
 import bisect
 import hashlib
@@ -156,7 +168,7 @@ class Image:
     def relocations(self):
         """Yield (slot, type, addend, symbol index) for .rela.dyn."""
         rela = self.named[".rela.dyn"]
-        for at in range(rela["offset"], rela["offset"] + rela["size"], 24):
+        for at in strict_range(rela["offset"], rela["offset"] + rela["size"], 24):
             slot, info, addend = struct.unpack_from("<QQq", self.blob, at)
             yield slot, info & 0xFFFFFFFF, addend, info >> 32
 
@@ -769,7 +781,7 @@ class Machine:
     def read_code(self, va, count):
         offset = self.image.offset(va)
         data = bytearray(self.image.blob[offset:offset + count])
-        for index in range(count):
+        for index in strict_range(count):
             if va + index in self.patches:
                 data[index] = self.patches[va + index]
         return data
@@ -813,7 +825,7 @@ class Machine:
         self.cf = self.of = False
         self.zf = result & MASK[width] == 0
         self.sf = bool(result & SIGN[width])
-        self.pf = bin(result & 0xFF).count("1") % 2 == 0
+        self.pf = strict_bin(result & 0xFF).count("1") % 2 == 0
 
     def add_sub(self, left, right, carry, width, subtract):
         mask = MASK[width]
@@ -828,7 +840,7 @@ class Machine:
             self.of = bool(~(left ^ right) & (left ^ result) & SIGN[width])
         self.zf = result == 0
         self.sf = bool(result & SIGN[width])
-        self.pf = bin(result & 0xFF).count("1") % 2 == 0
+        self.pf = strict_bin(result & 0xFF).count("1") % 2 == 0
         return result
 
     def push(self, value, width=8):
@@ -1015,10 +1027,10 @@ class Machine:
             left, right = self.xmm[row.a[1]], self.vector(row.b)
             if op == "paddw":
                 self.xmm[row.a[1]] = sum(((((left >> shift) & MASK[size]) + ((right >> shift) & MASK[size])) & MASK[size]) << shift
-                                         for shift in range(0, 128, 8 * size))
+                                         for shift in strict_range(0, 128, 8 * size))
             else:
                 self.xmm[row.a[1]] = sum(((((left >> shift) & MASK[size]) - ((right >> shift) & MASK[size])) & MASK[size]) << shift
-                                         for shift in range(0, 128, 8 * size))
+                                         for shift in strict_range(0, 128, 8 * size))
         elif op == "movzx":
             self.put(row.a, width, self.get(row.b, row.cc))
         elif op == "set":
@@ -1172,7 +1184,7 @@ class Machine:
                 self.put(row.a, width, value)
                 self.zf = value == 0
                 self.sf = bool(value & SIGN[width])
-                self.pf = bin(value & 0xFF).count("1") % 2 == 0
+                self.pf = strict_bin(value & 0xFF).count("1") % 2 == 0
                 if count == 1:
                     self.of = bool(high & SIGN[width]) != bool(value & SIGN[width])
             else:  # a zero count still clears the upper half of a 32-bit register
@@ -1454,7 +1466,7 @@ class Machine:
                 size = {"punpckhbw": 1, "punpckhwd": 2, "punpckhdq": 4}[op]
                 count = 8 // size
                 lanes = []
-                for index in range(count):
+                for index in strict_range(count):
                     shift = 64 + 8 * size * index
                     lanes.append((left_vec >> shift) & MASK[size])
                     lanes.append((right_vec >> shift) & MASK[size])
@@ -1469,7 +1481,7 @@ class Machine:
                 high = (1 << (8 * dst_size - 1)) - 1 if op != "packuswb" else 255
                 lanes = []
                 for value in (left_vec, right_vec):
-                    for index in range(16 // src_size):
+                    for index in strict_range(16 // src_size):
                         lane = (value >> (8 * src_size * index)) & MASK[src_size]
                         if lane & SIGN[src_size]:
                             lane -= 1 << (8 * src_size)
@@ -1495,7 +1507,7 @@ class Machine:
                          "pcmpgtd": 4}[op]
                 bits = 8 * size
                 lanes = 0
-                for at in range(0, 128, bits):
+                for at in strict_range(0, 128, bits):
                     lv = (left_vec >> at) & MASK[size]
                     rv = (right_vec >> at) & MASK[size]
                     if op == "pcmpeqw":
@@ -1542,7 +1554,7 @@ class Machine:
             size = 1 if op == "pcmpeqb" else 4
             left, right = self.xmm[row.a[1]], self.vector(row.b)
             bits = 8 * size
-            self.xmm[row.a[1]] = sum((MASK[size] if (left >> at) & MASK[size] == (right >> at) & MASK[size] else 0) << at for at in range(0, 128, bits))
+            self.xmm[row.a[1]] = sum((MASK[size] if (left >> at) & MASK[size] == (right >> at) & MASK[size] else 0) << at for at in strict_range(0, 128, bits))
         elif op == "pmovmskb":
             source = self.xmm[row.b[1]]
             self.put(row.a, 4, sum(((source >> (8 * at + 7)) & 1) << at for at in range(16)))
@@ -1858,7 +1870,7 @@ TEMPTING = (1 << 63) - 3
 
 
 def ramp(count, start):
-    return bytes((start + index * 7) & 0xFF or 1 for index in range(count))
+    return bytes((start + index * 7) & 0xFF or 1 for index in strict_range(count))
 
 
 OWNER_IMAGE = ramp(0x500, 0x2B)
@@ -1929,7 +1941,7 @@ class Harness:
         if count is None:
             raise Halt("template %#x" % template)
         args = []
-        for index in range(count):
+        for index in strict_range(count):
             at = memory.read(m.regs[RDX] + index * 16, 8)
             show = memory.read(m.regs[RDX] + index * 16 + 8, 8)
             kind = self.show.get(show)
@@ -1949,7 +1961,7 @@ class Harness:
         if count > 64:
             raise Halt("row count")
         memory = self.machine.memory
-        return [(memory.read(at + index * 16, 8), memory.read(at + index * 16 + 8, 8)) for index in range(count)]
+        return [(memory.read(at + index * 16, 8), memory.read(at + index * 16 + 8, 8)) for index in strict_range(count)]
 
     def on_clone(self, m):
         """0x3dc86b0 copies a slice of 16 byte rows into a fresh vector."""
@@ -1988,14 +2000,14 @@ class Harness:
 
         def node(where, rows, edges):
             memory.put_bytes(where, ramp(NODE_SIZE, 0x19))
-            for index in range(NODE_CAPACITY):
+            for index in strict_range(NODE_CAPACITY):
                 memory.write(where + NODE_KEYS + index * 8, 8, rows[index][0] if index < len(rows) else TEMPTING)
                 if index < len(rows):
                     memory.write(where + NODE_VALUES + index * 8, 8, rows[index][1])
             memory.write(where + NODE_LENGTH, 2, len(rows))
-            for index in range(NODE_CAPACITY + 1):
+            for index in strict_range(NODE_CAPACITY + 1):
                 memory.write(where + NODE_EDGES + index * 8, 8, edges[index] if index < len(edges) else UNMAPPED + index * 8)
-        edges = [at + (index + 1) * NODE_SIZE for index in range(len(leaves))]
+        edges = [at + (index + 1) * NODE_SIZE for index in strict_range(len(leaves))]
         node(at, keys, edges)
         for where, leaf in zip(edges, leaves):
             node(where, leaf, [])
@@ -2006,7 +2018,7 @@ class Harness:
         memory = self.machine.memory
         pairs = sorted(pairs)
         capacity = len(pairs) + extra
-        for index in range(capacity):
+        for index in strict_range(capacity):
             memory.write(RING_ROWS + index * 16, 8, TEMPTING - index)
             memory.write(RING_ROWS + index * 16 + 8, 8, 0xBAD0 + index)
         if capacity:
@@ -2079,7 +2091,7 @@ class Harness:
         if count > 64:
             raise Halt("error count")
         at = memory.read(base + 8, 8)
-        return [tuple(memory.read(at + index * 24 + part * 8, 8) for part in range(3)) for index in range(count)]
+        return [tuple(memory.read(at + index * 24 + part * 8, 8) for part in range(3)) for index in strict_range(count)]
 
     def read_lists(self, base):
         memory = self.machine.memory
@@ -2197,7 +2209,7 @@ def world(**changes):
 
 def spread(count, start=2, step=3, value=11):
     """A sized map with a key every `step`, values unique per key."""
-    return {start + index * step: value + index * 13 for index in range(count)}
+    return {start + index * step: value + index * 13 for index in strict_range(count)}
 
 
 def check_cases():
@@ -2281,7 +2293,7 @@ def row_cases():
     for asset in (123456, 99900000, 99899999, 10000, 9999):
         rows.append(("wire asset %d" % asset, world(asset=asset, books=None, sizes={asset: LIMIT_HIGH}, price=1)))
     for full in (0, 1, 2):
-        rows.append(("error list room for %d" % full, world(asset=2, sizes={2: LIMIT_HIGH}, price=1, error_cap=2, errors=[text_word(90 + at) for at in range(2 - full)])))
+        rows.append(("error list room for %d" % full, world(asset=2, sizes={2: LIMIT_HIGH}, price=1, error_cap=2, errors=[text_word(90 + at) for at in strict_range(2 - full)])))
     rows.append(("error list starts empty with no room", world(asset=2, sizes={2: LIMIT_HIGH}, price=1, error_cap=0)))
     rows.append(("error list one short", world(asset=2, sizes={2: LIMIT_HIGH}, price=1, error_cap=3, errors=[text_word(91), text_word(92)])))
     rows.append(("negative price row", world(asset=2, price=MASK[8] - 3)))
@@ -2318,7 +2330,7 @@ def clear_cases():
     rows = []
     for count in (0, 1, 3):
         for cap in (0, 6):
-            rows.append(("rows %d cap %d" % (count, cap), world(lists=([], [(index + 1, 9) for index in range(count)], []), caps=(6, cap, 6))))
+            rows.append(("rows %d cap %d" % (count, cap), world(lists=([], [(index + 1, 9) for index in strict_range(count)], []), caps=(6, cap, 6))))
     rows.append(("source 1", world(lists=([], [(1, 9)], []), source=1)))
     rows.append(("other lists stay", world(lists=([(3, 4)], [(1, 9)], [(5, 6), (7, 8)]))))
     rows.append(("grow on first", world(lists=([], [(1, 9), (2, 9)], []), error_cap=0)))
@@ -2384,7 +2396,7 @@ def random_cases(count, seed=115):
     rng = random.Random(seed)
     cases = []
     plan = ("check",) * 30 + ("row",) * 35 + ("retain",) * 15 + ("host",) * 15 + ("clear",) * 5
-    for index in range(count):
+    for index in strict_range(count):
         kind = plan[index % len(plan)]
         changes, keys = random_world(rng, kind)
         if kind == "check":
@@ -2408,13 +2420,13 @@ def random_cases(count, seed=115):
             for _ in range(3):
                 n = rng.choice((0, 1, 2, 3, 4, 6))
                 pool = (keys or [1, 2, 3]) + [8, 9]
-                rows.append([(rng.choice(pool) % 8 if changes["books"] is not None else rng.choice(pool), rng.choice((1, 2, changes["price"], LIMIT_HIGH, 5))) for _ in range(n)])
+                rows.append([(rng.choice(pool) % 8 if changes["books"] is not None else rng.choice(pool), rng.choice((1, 2, changes["price"], LIMIT_HIGH, 5))) for _ in strict_range(n)])
             w = world(**changes)
             w.update(lists=tuple(rows), caps=(rng.choice((6, 8)), rng.choice((0, 6, 8)), 6))
             if not rows[1]:
                 w["caps"] = (w["caps"][0], rng.choice((0, 6)), 6)
             if kind == "host":
-                w["errors"] = [text_word(80 + at) for at in range(rng.randrange(3))]
+                w["errors"] = [text_word(80 + at) for at in strict_range(rng.randrange(3))]
                 w["error_cap"] = max(w["error_cap"], len(w["errors"]))
             else:
                 w["errors"] = []

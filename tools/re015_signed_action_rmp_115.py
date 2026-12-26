@@ -17,6 +17,30 @@ evidence files (prefixed with the layer name). `--out DIR` regenerates every evi
 """
 
 
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_bin(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_bin() refuses bool packet integers")
+    return bin(value)
+
+
+def strict_abs(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_abs() refuses bool packet integers")
+    return abs(value)
+
+
+def strict_chr(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_chr() refuses bool packet integers")
+    return chr(value)
+
+
 import argparse
 
 import hashlib
@@ -99,7 +123,7 @@ class Image:
                        if s["type"] != 8 and s["address"] and s["size"]]
         rela = next(s for s in self.secs if s["name"] == ".rela.dyn")
         self.relative, self.imports = {}, {}
-        for pos in range(rela["offset"], rela["offset"] + rela["size"], 24):
+        for pos in strict_range(rela["offset"], rela["offset"] + rela["size"], 24):
             where, info, addend = struct.unpack_from("<QQq", data, pos)
             if info & 0xffffffff == 8:
                 self.relative[where] = addend & M64
@@ -439,7 +463,7 @@ class Machine:
     def flags_logic(self, res, size):
         res &= (1 << size) - 1
         self.zf, self.sf, self.cf, self.of = res == 0, bool(res >> (size - 1)), False, False
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
         return res
 
     def flags_add(self, a, b, size):
@@ -449,7 +473,7 @@ class Machine:
         hb = size - 1
         self.of = (a >> hb) == (b >> hb) and (res >> hb) != (a >> hb)
         self.zf, self.sf = res == 0, bool(res >> (size - 1))
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
         return res
 
     def flags_adc(self, a, b, size):
@@ -459,7 +483,7 @@ class Machine:
         hb = size - 1
         self.of = ((a >> hb) & 1) == ((b >> hb) & 1) and (res >> hb) != ((a >> hb) & 1)
         self.zf, self.sf = res == 0, bool(res >> hb)
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
         return res
 
     def flags_sbb(self, a, b, size):
@@ -469,7 +493,7 @@ class Machine:
         hb = size - 1
         self.of = ((a >> hb) & 1) != ((b >> hb) & 1) and (res >> hb) != ((a >> hb) & 1)
         self.zf, self.sf = res == 0, bool(res >> hb)
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
         return res
 
     def flags_sub(self, a, b, size):
@@ -478,7 +502,7 @@ class Machine:
         hb = size - 1
         self.of = (a >> hb) != (b >> hb) and (res >> hb) != (a >> hb)
         self.zf, self.sf = res == 0, bool(res >> (size - 1))
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
         return res
 
     def cond(self, code, va):
@@ -702,7 +726,7 @@ class Machine:
                 num = self.regs[0] & 0xFFFF
                 num -= (num >> 15) << 16
                 den = a - ((a >> 7) << 8)
-                q = abs(num) // abs(den)
+                q = strict_abs(num) // strict_abs(den)
                 if (num < 0) != (den < 0):
                     q = -q
                 if not (-128 <= q < 128):
@@ -1457,7 +1481,7 @@ def sa_install(m, image):
 
     def memcpy(m):
         dst, src, n = m.regs[7], m.regs[6], m.regs[2]
-        for i in range(n):
+        for i in strict_range(n):
             m.store(dst + i, 1, m.load(src + i, 1))
         m.regs[0] = dst
 
@@ -1590,7 +1614,7 @@ def sa_all_cases(per_body=sa_PER_BODY):
     out = []
     for va in sorted(sa_BODIES):
         stream = Stream(f"re015-signed-action-{va:x}")
-        out.extend(sa_make_case(stream, va, k) for k in range(per_body))
+        out.extend(sa_make_case(stream, va, k) for k in strict_range(per_body))
     return out
 
 def sa_extents(image):
@@ -1950,7 +1974,7 @@ def fh_install(m, image):
 
     def memcpy(m):
         dst, src, n = m.regs[7], m.regs[6], m.regs[2]
-        for i in range(n):
+        for i in strict_range(n):
             m.store(dst + i, 1, m.load(src + i, 1))
         m.regs[0] = dst
 
@@ -2080,7 +2104,7 @@ def fh_all_cases(per_helper=fh_PER_HELPER):
     out = []
     for va in sorted(fh_HELPERS):
         stream = Stream(f"re015-field-helpers/{va:#x}")
-        for k in range(per_helper):
+        for k in strict_range(per_helper):
             out.append(fh_make_case(stream, va, k))
     return out
 
@@ -2223,7 +2247,7 @@ def fh_generate(out, per_helper=fh_PER_HELPER):
 
     lines = ["discriminant\tarm\tstored_byte\tname"]
     for i, tgt, s in table:
-        lines.append(f"{i}\t{tgt:#x}\t{s:#04x}\t{chr(s)}")
+        lines.append(f"{i}\t{tgt:#x}\t{s:#04x}\t{strict_chr(s)}")
     (out / "field-helpers-abstraction-table.tsv").write_text("\n".join(lines) + "\n")
 
     lines = ["helper\tcase\tflag\tfault_call\troom\tprefix\targ_rdx\targ_rcx\targ_r8\tout_len\tout_sha256\tresult\t"
@@ -2461,7 +2485,7 @@ def nt_install(m, image):
 
     def memcpy(m):
         dst, src, n = m.regs[7], m.regs[6], m.regs[2]
-        for i in range(n):
+        for i in strict_range(n):
             m.store(dst + i, 1, m.load(src + i, 1))
         m.regs[0] = dst
 
@@ -2634,7 +2658,7 @@ def nt_all_cases(per_body=nt_PER_BODY):
     out = []
     for va in sorted(nt_BODIES):
         stream = Stream(f"rmp-newtype-tuples/{va:#x}")
-        for k in range(per_body):
+        for k in strict_range(per_body):
             out.append(nt_make_case(stream, va, k))
     return out
 
@@ -2919,7 +2943,7 @@ def fl_all_cases(per_body=FL_PER_BODY):
     out = []
     for va in FL_BODIES:
         stream = Stream(f"re015-signed-action-flow-{va:x}")
-        out.extend(fl_make_case(stream, va, k) for k in range(per_body))
+        out.extend(fl_make_case(stream, va, k) for k in strict_range(per_body))
     return out
 
 

@@ -21,6 +21,10 @@ This tool:
    free-iff-owned rule and that wrong reconstructions and corrupted images are
    rejected.
 """
+
+
+def _strict_zip(*iterables):
+    return zip(*iterables, strict=True)
 import argparse
 import hashlib
 import json
@@ -884,7 +888,7 @@ def generate(out_dir):
     base = per_copy['A1']
     for mname in sorted(MUTANTS):
         fn = MUTANTS[mname]
-        bad = [(k, s) for (k, s), got in zip(cases, base) if fn(s, names_ref) != got]
+        bad = [(k, s) for (k, s), got in _strict_zip(cases, base) if fn(s, names_ref) != got]
         killed = bool(bad)
         kill_total += killed
         first = f'{bad[0][0]}:{bad[0][1].hex()}' if bad else '-'

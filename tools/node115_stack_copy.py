@@ -1,5 +1,17 @@
 #!/usr/bin/env python3
 """Static, digest-bound RE-001 packet producer; no target code is executed."""
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
 import argparse
 import hashlib
 import json
@@ -51,7 +63,7 @@ def sections(data):
     entsize, count, names = struct.unpack_from('<HHH', data, 58)
     if entsize != 64 or not 0 < names < count or shoff + count * entsize > len(data):
         raise ValueError('invalid section table')
-    entries = [struct.unpack_from('<IIQQQQIIQQ', data, shoff + i * entsize) for i in range(count)]
+    entries = [struct.unpack_from('<IIQQQQIIQQ', data, shoff + i * entsize) for i in strict_range(count)]
     strings = entries[names]
     if strings[4] + strings[5] > len(data):
         raise ValueError('invalid section strings')
@@ -89,7 +101,7 @@ def decode(body):
             target = START + pos + 2 + struct.unpack('<b', raw[1:])[0]
             if target != START + 55:
                 raise ValueError('unexpected conditional target')
-        out.append({'va': hex(START + pos), 'bytes': raw.hex(), 'instruction': operation})
+        out.append({'va': strict_hex(START + pos), 'bytes': raw.hex(), 'instruction': operation})
         pos += len(raw)
     if pos != len(body):
         raise ValueError('instruction coverage mismatch')
@@ -107,8 +119,8 @@ def unwind(data):
     size, delta, rel, extent = struct.unpack_from('<IIii', raw)
     if (size, FDE + 4 - delta, FDE + 8 + rel, extent, raw[16:]) != (16, CIE, START, END-START, b'\0\0\0\0'):
         raise ValueError('unexpected FDE or CIE reference')
-    return {'fde_file_offset': hex(FDE), 'fde_section_offset': hex(FDE-CIE),
-            'cie_file_offset': hex(CIE), 'cie_section_offset': '0x0',
+    return {'fde_file_offset': strict_hex(FDE), 'fde_section_offset': strict_hex(FDE-CIE),
+            'cie_file_offset': strict_hex(CIE), 'cie_section_offset': '0x0',
             'fde_bytes': raw.hex(), 'cie_bytes': cie.hex(), 'lsda': None}
 
 
@@ -117,10 +129,10 @@ def relocations(data, sec):
     if (typ, va, off, size) != (4, 0x6be8, 0x6be8, 0x163cc8) or size % 24:
         raise ValueError('unexpected relocation section')
     found = []
-    for pos in range(off, off + size, 24):
+    for pos in strict_range(off, off + size, 24):
         slot, info, addend = struct.unpack_from('<QQq', data, pos)
         if addend == START and info == 8:
-            found.append({'record_file_offset': hex(pos), 'slot_va': hex(slot), 'type': 'R_X86_64_RELATIVE', 'addend': hex(addend)})
+            found.append({'record_file_offset': strict_hex(pos), 'slot_va': strict_hex(slot), 'type': 'R_X86_64_RELATIVE', 'addend': strict_hex(addend)})
     if [x['slot_va'] for x in found] != ['0x6441618', '0x6442308']:
         raise ValueError('unexpected relocation references')
     return found
@@ -138,7 +150,7 @@ def direct_transfers(data, sec):
                 break
             destination = va + pos - off + 5 + struct.unpack_from('<i', data, pos + 1)[0]
             if destination == START:
-                found.append({'site': hex(va + pos - off), 'kind': name})
+                found.append({'site': strict_hex(va + pos - off), 'kind': name})
             pos += 1
     return sorted(found, key=lambda x: int(x['site'], 16))
 
@@ -164,7 +176,7 @@ def analyze(data, authenticate=True):
     relocs = relocations(data, sec['.rela.dyn'])
     calls = direct_transfers(data, sec['.text'])
     return {'target_sha256': TARGET_HASH,
-            'window': {'start_va': hex(START), 'end_va': hex(END), 'file_offset': hex(offset),
+            'window': {'start_va': strict_hex(START), 'end_va': strict_hex(END), 'file_offset': strict_hex(offset),
                        'size': len(body), 'body_sha256': hashlib.sha256(body).hexdigest(),
                        'padding_hex': padding.hex()},
             'unwind': frame, 'instructions': instructions,

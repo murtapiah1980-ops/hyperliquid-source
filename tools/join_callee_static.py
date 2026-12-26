@@ -36,6 +36,12 @@ flip fails the specific check); generate() authenticates first and
 regenerates records.json, frames.txt and the callee full-body export
 byte-for-byte.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
 import hashlib
 import json
 import re
@@ -179,7 +185,7 @@ def _rela_entries(data, secs):
             continue
         blob = _section_bytes(data, secs, sec['address'],
                               sec['address'] + sec['size'])
-        for off in range(0, len(blob) - 23, 24):
+        for off in strict_range(0, len(blob) - 23, 24):
             r_offset, r_info, r_addend = struct.unpack_from('<QQq', blob, off)
             entries.append((r_offset, r_info & 0xFFFFFFFF, r_info >> 32,
                             r_addend))

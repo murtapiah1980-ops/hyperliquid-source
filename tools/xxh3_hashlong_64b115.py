@@ -80,6 +80,12 @@ these exact helpers through their tail-jump dispatch, and the
 committed cross-check is the Python reference.
 """
 
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
 import argparse
 import hashlib
 import json
@@ -235,14 +241,14 @@ def _hashlong_64b(data, secret):
         raise ValueError("len out of scope >240")
     acc = list(INIT_ACC)
     nb_blocks = (n - 1) >> 10
-    for b in range(nb_blocks):
+    for b in strict_range(nb_blocks):
         for s in range(16):
             _accumulate_512(acc, data[b * 1024 + s * 64: b * 1024 + s * 64 + 64],
                             secret[s * 8: s * 8 + 64])
         _scramble_acc(acc, secret[SECRET_LIMIT:SECRET_LIMIT + 64])
     rem = ((n - 1) & 0x3FF) >> 6
     base = nb_blocks * 1024
-    for s in range(rem):
+    for s in strict_range(rem):
         _accumulate_512(acc, data[base + s * 64: base + s * 64 + 64],
                         secret[s * 8: s * 8 + 64])
     _accumulate_512(acc, data[n - 64:],
@@ -304,7 +310,7 @@ def _ref_hashlong_64b(data, secret):
                       * PRIME32_1) & M64
         pos += 1024
         nb -= 16
-    for s in range(nb):
+    for s in strict_range(nb):
         _ref_accumulate(acc, data[pos + s * 64: pos + s * 64 + 64],
                         secret[s * 8: s * 8 + 64])
     _ref_accumulate(acc, data[n - 64:],
@@ -385,13 +391,13 @@ def generate_cases():
             elif i % 5 == 1:
                 data = b"\xff" * length
             elif i % 5 == 2:
-                data = bytes((j * 7 + 3) & 0xFF for j in range(length))
+                data = bytes((j * 7 + 3) & 0xFF for j in strict_range(length))
             elif i % 5 == 3:
-                data = bytes(j & 0xFF for j in range(length))
+                data = bytes(j & 0xFF for j in strict_range(length))
             else:
-                data = bytes(rng.randrange(256) for _ in range(length))
+                data = bytes(rng.randrange(256) for _ in strict_range(length))
         else:
-            data = bytes(rng.randrange(256) for _ in range(length))
+            data = bytes(rng.randrange(256) for _ in strict_range(length))
         value = (hashlong_64b_default(data) if seed == 0
                  else hashlong_64b_with_seed(data, seed))
         cases.append({"function": "hashlong_64b_default"

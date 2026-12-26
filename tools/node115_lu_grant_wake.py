@@ -16,6 +16,59 @@ objdump-boundary census exactly).
 Usage: python3 tools/node115_lu_grant_wake.py [binary-path]
 """
 
+
+def _exact_json_loads(value):
+    if isinstance(value, (bytes, bytearray)):
+        text = bytes(value).decode("utf-8")
+    elif isinstance(value, str):
+        text = value
+    else:
+        raise TypeError(
+            f"exact JSON requires str or UTF-8 bytes, "
+            f"not {type(value).__name__}")
+    if text.startswith("\ufeff"):
+        raise ValueError("exact JSON refuses a byte-order mark")
+
+    def unique_object(pairs):
+        obj = {}
+        for key, item in pairs:
+            if key in obj:
+                raise ValueError(f"duplicate JSON object key: {key!r}")
+            obj[key] = item
+        return obj
+
+    def refuse_constant(name):
+        raise ValueError(f"non-finite JSON constant refused: {name}")
+
+    def finite_float(text_value):
+        number = float(text_value)
+        if number != number or abs(number) == float("inf"):
+            raise ValueError(
+                f"non-finite JSON number refused: {text_value}")
+        return number
+
+    parsed = json.loads(
+        text, object_pairs_hook=unique_object,
+        parse_constant=refuse_constant, parse_float=finite_float)
+
+    def refuse_surrogates(node):
+        if isinstance(node, str):
+            try:
+                node.encode("utf-8")
+            except UnicodeEncodeError:
+                raise ValueError(
+                    "exact JSON refuses lone-surrogate text") from None
+        elif isinstance(node, dict):
+            for key, item in node.items():
+                refuse_surrogates(key)
+                refuse_surrogates(item)
+        elif isinstance(node, list):
+            for item in node:
+                refuse_surrogates(item)
+
+    refuse_surrogates(parsed)
+    return parsed
+
 import hashlib
 import json
 import struct
@@ -251,7 +304,7 @@ def verify(data=None):
     hex_text = (PACKET / "fde35f0.hex").read_text()
     if bytes.fromhex("".join(hex_text.split())) != fde:
         raise ValueError("Body reference changed")
-    record = json.loads((PACKET / "records.json").read_text())
+    record = _exact_json_loads((PACKET / "records.json").read_text())
     fde_rec = record["fde"]
     if (fde_rec["start"] != "0x5bb35f0" or fde_rec["end"] != "0x5bb3c94"
             or fde_rec["bytes"] != FDE_BYTES or fde_rec["body_sha256"] != BODY_SHA256

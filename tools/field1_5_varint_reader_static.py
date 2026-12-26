@@ -16,6 +16,18 @@ family of open PR #2300; the error field1 bytes (5 on both routes,
 against 2 fast / 3 slow there) and the slow-reader wiring are what
 separate the families in these bytes.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
 import argparse
 import hashlib
 import json
@@ -91,7 +103,7 @@ def relocations(data):
     require(sec is not None, 'missing.rela.dyn section')
     require(sec['size'] % 24 == 0, 'truncated.rela.dyn section')
     by_offset = {}
-    for off in range(sec['offset'], sec['offset'] + sec['size'], 24):
+    for off in strict_range(sec['offset'], sec['offset'] + sec['size'], 24):
         r_offset, r_info, r_addend = struct.unpack_from('<QQq', data, off)
         by_offset.setdefault(r_offset, []).append((r_info & 0xffffffff, r_addend))
     return by_offset
@@ -175,14 +187,14 @@ def copy_semantics(data, role, base, table_va):
     targets = [table_va + e for e in entries]
     require(targets == [base + 0x66, base + 0x7e, base + 0x72, base + 0xb5],
             f'{role} dispatch table targets changed')
-    return {'dispatch_table': {'va': hex(table_va),
-                               'entries': [hex(e) for e in entries],
-                               'targets': {'251': hex(targets[0]),
-                                           '252': hex(targets[1]),
-                                           '253': hex(targets[2]),
-                                           '254': hex(targets[3])}},
-            'slow_slot': hex(SLOW_SLOT),
-            'error_slot': hex(COPY_CTOR_SLOTS[role])}
+    return {'dispatch_table': {'va': strict_hex(table_va),
+                               'entries': [strict_hex(e) for e in entries],
+                               'targets': {'251': strict_hex(targets[0]),
+                                           '252': strict_hex(targets[1]),
+                                           '253': strict_hex(targets[2]),
+                                           '254': strict_hex(targets[3])}},
+            'slow_slot': strict_hex(SLOW_SLOT),
+            'error_slot': strict_hex(COPY_CTOR_SLOTS[role])}
 
 
 def slow_semantics(data):
@@ -248,12 +260,12 @@ def slow_semantics(data):
     targets = [SLOW_TABLE + e for e in entries]
     require(targets == [0x5822777, 0x5822791, 0x5822784, 0x582281c],
             'slow dispatch table targets changed')
-    return {'dispatch_table': {'va': hex(SLOW_TABLE),
-                               'targets': {'251': hex(targets[0]),
-                                           '252': hex(targets[1]),
-                                           '253': hex(targets[2]),
-                                           '254': hex(targets[3])}},
-            'error_slot': hex(CTOR_SLOT)}
+    return {'dispatch_table': {'va': strict_hex(SLOW_TABLE),
+                               'targets': {'251': strict_hex(targets[0]),
+                                           '252': strict_hex(targets[1]),
+                                           '253': strict_hex(targets[2]),
+                                           '254': strict_hex(targets[3])}},
+            'error_slot': strict_hex(CTOR_SLOT)}
 
 
 def fast_marker_outcome(marker):
@@ -321,7 +333,7 @@ def census(data):
         if va + 5 + struct.unpack_from('<i', body, i + 1)[0] in targets:
             role = targets[va + 5 + struct.unpack_from('<i', body, i + 1)[0]]
             c = containing(va)
-            calls[role].append({'site': hex(va),
+            calls[role].append({'site': strict_hex(va),
                                 'containing_fde': (f'{c[0]:#x}..{c[1]:#x}'
                                                    if c else None)})
         i = body.find(b'\xe8', i + 1)
@@ -331,7 +343,7 @@ def census(data):
         while j != -1:
             slot = base + j + 6 + struct.unpack_from('<i', body, j + 2)[0]
             if slot == SLOW_SLOT:
-                slot_refs.append(hex(base + j))
+                slot_refs.append(strict_hex(base + j))
             j = body.find(opcode, j + 1)
     return calls, sorted(slot_refs)
 
@@ -408,11 +420,11 @@ def analyze(data):
         for kind in ('fde', 'cie'):
             va = fdes[(a, b)][kind]
             n = struct.unpack('<I', read(data, va, 4)[1])[0] + 4
-            records[kind] = {'va': hex(va),
+            records[kind] = {'va': strict_hex(va),
                              'bytes_hex': read(data, va, n)[1].hex()}
         require(records == FRAMES[role], f'{role} frame records changed')
-        entry = {'role': role, 'start': hex(a), 'end': hex(b),
-                 'file_offset': hex(offset), 'bytes': b - a,
+        entry = {'role': role, 'start': strict_hex(a), 'end': strict_hex(b),
+                 'file_offset': strict_hex(offset), 'bytes': b - a,
                  'sha256': sha, 'frames': records}
         if role in copies:
             entry['dispatch_table'] = copies[role]['dispatch_table']
@@ -508,11 +520,11 @@ def analyze(data):
                     'PR #2257; disjoint role'},
      'call_sites': calls,
      'slow_slot_references': slot_refs,
-     'relocations': {hex(SLOW_SLOT): hex(SLOW),
-                     hex(CTOR_SLOT): hex(CTOR),
-                     hex(CTOR_SLOT_A): hex(CTOR),
-                     hex(U32_SLOW_SLOT): hex(U32_SLOW),
-                     hex(U64_SLOW_SLOT): hex(U64_SLOW)},
+     'relocations': {strict_hex(SLOW_SLOT): strict_hex(SLOW),
+                     strict_hex(CTOR_SLOT): strict_hex(CTOR),
+                     strict_hex(CTOR_SLOT_A): strict_hex(CTOR),
+                     strict_hex(U32_SLOW_SLOT): strict_hex(U32_SLOW),
+                     strict_hex(U64_SLOW_SLOT): strict_hex(U64_SLOW)},
      'captured_code_executed': False,
      'limits': LIMITS}
 

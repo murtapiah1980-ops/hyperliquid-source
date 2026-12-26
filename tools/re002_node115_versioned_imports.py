@@ -1,5 +1,11 @@
 #!/usr/bin/env python3
 """Static named binding/version joins for three node115 imports; never executes it."""
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
 import argparse
 import json
 from pathlib import Path
@@ -33,10 +39,10 @@ def derive(data):
     version_records = {}
     vr = section(".gnu.version_r")
     cursor = vr["offset"] + dynamic["values"][elf.DT_VERNEED] - vr["addr"]
-    for position in range(needs["count"]):
+    for position in strict_range(needs["count"]):
         revision, count, file_name, aux, nxt = elf.VERNEED.unpack_from(data, cursor)
         entry = cursor + aux
-        for number in range(count):
+        for number in strict_range(count):
             name_hash, flags, index, name, following = elf.VERNAUX.unpack_from(data, entry)
             version_records[index & 0x7fff] = {
                 "library": text(file_name), "version": text(name),
@@ -51,7 +57,7 @@ def derive(data):
             cursor += nxt
     symbols, versions = section(".dynsym"), section(".gnu.version")
     result = []
-    for index in range(census["symbols"]):
+    for index in strict_range(census["symbols"]):
         so = symbols["offset"] + index * elf.SYM.size
         vo = versions["offset"] + index * 2
         raw, = struct.unpack_from("<H", data, vo)

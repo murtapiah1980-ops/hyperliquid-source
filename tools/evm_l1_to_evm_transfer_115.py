@@ -26,6 +26,22 @@ with the rmp writers, value serializers, RawVec::reserve, finish_grow and the pa
 stubs, and compares the ordered calls, every byte appended to the Vec, the final capacity and length, the iterator
 and counter state, the 24-byte result record and the callee-saved registers. The binary is never executed.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_bin(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_bin() refuses bool packet integers")
+    return bin(value)
+
+
+def strict_isinstance_int(value):
+    return isinstance(value, int) and not isinstance(value, bool)
 import argparse
 import hashlib
 import json
@@ -80,7 +96,7 @@ class Image:
                        if s["type"] != 8 and s["address"] and s["size"]]
         rela = next(s for s in self.secs if s["name"] == ".rela.dyn")
         self.relative, self.imports = {}, {}
-        for pos in range(rela["offset"], rela["offset"] + rela["size"], 24):
+        for pos in strict_range(rela["offset"], rela["offset"] + rela["size"], 24):
             where, info, addend = struct.unpack_from("<QQq", data, pos)
             if info & 0xffffffff == 8:
                 self.relative[where] = addend & M64
@@ -440,7 +456,7 @@ class Machine:
     def flags_logic(self, res, size):
         res &= (1 << size) - 1
         self.zf, self.sf, self.cf, self.of = res == 0, bool(res >> (size - 1)), False, False
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0
         return res
 
     def flags_add(self, a, b, size):
@@ -450,7 +466,7 @@ class Machine:
         hb = size - 1
         self.of = (a >> hb) == (b >> hb) and (res >> hb) != (a >> hb)
         self.zf, self.sf = res == 0, bool(res >> (size - 1))
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0
         return res
 
     def flags_adc(self, a, b, size):
@@ -460,7 +476,7 @@ class Machine:
         hb = size - 1
         self.of = ((a >> hb) & 1) == ((b >> hb) & 1) and (res >> hb) != ((a >> hb) & 1)
         self.zf, self.sf = res == 0, bool(res >> hb)
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0
         return res
 
     def flags_sbb(self, a, b, size):
@@ -470,7 +486,7 @@ class Machine:
         hb = size - 1
         self.of = ((a >> hb) & 1) != ((b >> hb) & 1) and (res >> hb) != ((a >> hb) & 1)
         self.zf, self.sf = res == 0, bool(res >> hb)
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0
         return res
 
     def flags_sub(self, a, b, size):
@@ -479,7 +495,7 @@ class Machine:
         hb = size - 1
         self.of = (a >> hb) != (b >> hb) and (res >> hb) != (a >> hb)
         self.zf, self.sf = res == 0, bool(res >> (size - 1))
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0
         return res
 
     def cond(self, code, va):
@@ -1229,7 +1245,7 @@ def _check_case(c):
         raise ValueError("case plan and okplan must carry one entry per stubbed call")
     _check_int("fault", c["fault"], -1, len(c["plan"]) - 1)
     if "off" in c and (type(c["off"]) is not int
-                       or c["off"] not in {0x28 + RECORD * j for j in range(NREC)}):
+                       or c["off"] not in {0x28 + RECORD * j for j in strict_range(NREC)}):
         raise ValueError("case off is not a send_to_evm_data field offset")
     if kind == "seq":
         _check_int("comp_w0", c["comp_w0"], 0, M64)
@@ -1481,7 +1497,7 @@ def text_at(m, ptr, n):
     if n > 64:
         return ("long", ptr, n)
     try:
-        return bytes(m.load(ptr + i, 1) for i in range(n))
+        return bytes(m.load(ptr + i, 1) for i in strict_range(n))
     except ToolError:
         return ("bad", ptr, n)
 
@@ -1720,7 +1736,7 @@ def fill_plan(stream, c):
 
 def base_case(stream, body, k):
     st = bytearray(stream.take(ST_SIZE))
-    for i in range(NREC):
+    for i in strict_range(NREC):
         put(st, i * RECORD + 0x28, 8, tag_word(stream))
     flag = FLAGS[k % len(FLAGS)] if k % 17 else stream.below(256)
     prefix = stream.take(stream.below(24))
@@ -1760,7 +1776,7 @@ def all_cases(scale=1.0):
     out = []
     for body in BODIES:
         s = Stream(f"evm-l1-to-evm-transfer-115/{body:#x}")
-        for k in range(int(CASES[KIND_OF[body]] * scale)):
+        for k in strict_range(int(CASES[KIND_OF[body]] * scale)):
             out.append(seq_case(s, body, k) if KIND_OF[body] == "seq" else body_case(s, body, k))
     return out
 
@@ -1976,7 +1992,7 @@ def call_text(rec):
             parts.append(f"S+{a[1]:#x}")
         elif isinstance(a, tuple) and a[0] == "stack":
             parts.append("stack:" + a[1][:8].hex())
-        elif isinstance(a, int):
+        elif strict_isinstance_int(a):
             parts.append(f"{a:#x}")
         else:
             parts.append(str(a))

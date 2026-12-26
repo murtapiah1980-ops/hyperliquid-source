@@ -22,6 +22,28 @@ with RawVec::reserve, the rmp header / str writers and the value serializers rep
 and compares the ordered calls, every byte appended to the Vec, the final capacity and length, the serializer
 bytes, the 24-byte result record and the callee-saved registers. The binary is never executed.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
+
+
+def strict_bin(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_bin() refuses bool packet integers")
+    return bin(value)
+
+
+def strict_isinstance_int(value):
+    return isinstance(value, int) and not isinstance(value, bool)
 import argparse
 import hashlib
 import json
@@ -76,7 +98,7 @@ class Image:
                        if s["type"] != 8 and s["address"] and s["size"]]
         rela = next(s for s in self.secs if s["name"] == ".rela.dyn")
         self.relative, self.imports = {}, {}
-        for pos in range(rela["offset"], rela["offset"] + rela["size"], 24):
+        for pos in strict_range(rela["offset"], rela["offset"] + rela["size"], 24):
             where, info, addend = struct.unpack_from("<QQq", data, pos)
             if info & 0xffffffff == 8:
                 self.relative[where] = addend & M64
@@ -418,7 +440,7 @@ class Machine:
     def flags_logic(self, res, size):
         res &= (1 << size) - 1
         self.zf, self.sf, self.cf, self.of = res == 0, bool(res >> (size - 1)), False, False
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0
         return res
 
     def flags_add(self, a, b, size):
@@ -428,7 +450,7 @@ class Machine:
         hb = size - 1
         self.of = (a >> hb) == (b >> hb) and (res >> hb) != (a >> hb)
         self.zf, self.sf = res == 0, bool(res >> (size - 1))
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0
         return res
 
     def flags_adc(self, a, b, size):
@@ -438,7 +460,7 @@ class Machine:
         hb = size - 1
         self.of = ((a >> hb) & 1) == ((b >> hb) & 1) and (res >> hb) != ((a >> hb) & 1)
         self.zf, self.sf = res == 0, bool(res >> hb)
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0
         return res
 
     def flags_sbb(self, a, b, size):
@@ -448,7 +470,7 @@ class Machine:
         hb = size - 1
         self.of = ((a >> hb) & 1) != ((b >> hb) & 1) and (res >> hb) != ((a >> hb) & 1)
         self.zf, self.sf = res == 0, bool(res >> hb)
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0
         return res
 
     def flags_sub(self, a, b, size):
@@ -457,7 +479,7 @@ class Machine:
         hb = size - 1
         self.of = (a >> hb) != (b >> hb) and (res >> hb) != (a >> hb)
         self.zf, self.sf = res == 0, bool(res >> (size - 1))
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0
         return res
 
     def cond(self, code, va):
@@ -1327,7 +1349,7 @@ class JsonFlow(Flow):
         text = self.c["indent"]
         if n == 0 or not text:
             return
-        for _ in range(n + 1 if "indent-one-more" in self.mut else n):
+        for _ in strict_range(n + 1 if "indent-one-more" in self.mut else n):
             if len(text) > self.cap - self.ln:
                 self.reserve(len(text))
             self.push(text)
@@ -1416,7 +1438,7 @@ def text_at(m, ptr, n):
     if n > 64:
         return ("long", ptr, n)
     try:
-        return bytes(m.load(ptr + i, 1) for i in range(n))
+        return bytes(m.load(ptr + i, 1) for i in strict_range(n))
     except ToolError:
         return ("bad", ptr, n)
 
@@ -1484,7 +1506,7 @@ def install(m, c, vec_at):
         r = m.regs
         if r[2] > BUF_SIZE:
             fail("memcpy length outside the case buffers")
-        for i in range(r[2]):
+        for i in strict_range(r[2]):
             m.store(r[7] + i, 1, m.load(r[6] + i, 1))
         r[0] = r[7]
         for x in (1, 2, 6, 7, 8, 9, 10, 11):
@@ -1718,7 +1740,7 @@ def all_cases(scale=1.0):
     out = []
     for body in BODIES:
         s = Stream(f"evm-wei-user-record-115/{body:#x}")
-        for k in range(int(CASES[KIND_OF[body]] * scale)):
+        for k in strict_range(int(CASES[KIND_OF[body]] * scale)):
             out.append(body_case(s, body, k))
     return out
 
@@ -1825,9 +1847,9 @@ def check_json(rows):
         hr = rows[va]
         tails = [x[2] for x in hr["calls"] if x[1] == "call"]
         if name == "key" and sorted(tails) != sorted([HELPERS["escape"]] + [0x231e050] * 5):
-            fail(f"key writer callees changed: {[hex(x) for x in tails]}")
+            fail(f"key writer callees changed: {[strict_hex(x) for x in tails]}")
         if name in ("escape", "end") and set(tails) != {0x231e050}:
-            fail(f"{name} helper callees changed: {[hex(x) for x in tails]}")
+            fail(f"{name} helper callees changed: {[strict_hex(x) for x in tails]}")
 
 
 def check_family(name, rows):
@@ -1970,7 +1992,7 @@ def call_text(rec):
             parts.append(f"S+{a[1]:#x}")
         elif isinstance(a, tuple) and a[0] == "stack":
             parts.append("stack:" + a[1][:8].hex())
-        elif isinstance(a, int):
+        elif strict_isinstance_int(a):
             parts.append(f"{a:#x}")
         else:
             parts.append(str(a))

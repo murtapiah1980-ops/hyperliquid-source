@@ -112,6 +112,12 @@ No binary is executed by this tool; the models below are checked
 against each other and against the binary's bytes.
 """
 
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
 import argparse
 import hashlib
 import json
@@ -277,7 +283,7 @@ def compare(a, b):
     b = _checked_ts_key(b, "b")
     ua, ub = a[:-TS_SIZE], b[:-TS_SIZE]
     n = min(len(ua), len(ub))
-    for i in range(n):
+    for i in strict_range(n):
         if ua[i] != ub[i]:
             return ua[i] - ub[i]
     if len(ua) < len(ub):
@@ -299,7 +305,7 @@ def compare_model(a, b):
     ua, ub = a[:-TS_SIZE], b[:-TS_SIZE]
     if ua != ub:
         n = min(len(ua), len(ub))
-        for i in range(n):
+        for i in strict_range(n):
             if ua[i] != ub[i]:
                 return ua[i] - ub[i]
         return (len(ua) > len(ub)) - (len(ua) < len(ub))
@@ -324,7 +330,7 @@ def compare_without_timestamp(a, a_has_ts, b, b_has_ts):
     if b_has_ts:
         b = b[:-TS_SIZE]
     n = min(len(a), len(b))
-    for i in range(n):
+    for i in strict_range(n):
         if a[i] != b[i]:
             return a[i] - b[i]
     return (len(a) > len(b)) - (len(a) < len(b))
@@ -336,7 +342,7 @@ def compare_without_timestamp_model(a, a_has_ts, b, b_has_ts):
     ub = b[:-TS_SIZE] if b_has_ts else b
     if ua != ub:
         n = min(len(ua), len(ub))
-        for i in range(n):
+        for i in strict_range(n):
             if ua[i] != ub[i]:
                 return ua[i] - ub[i]
         return (len(ua) > len(ub)) - (len(ua) < len(ub))
@@ -344,7 +350,7 @@ def compare_without_timestamp_model(a, a_has_ts, b, b_has_ts):
 
 
 def _key_with_ts(rng, user_len, ts=None):
-    user = bytes(rng.randrange(256) for _ in range(user_len))
+    user = bytes(rng.randrange(256) for _ in strict_range(user_len))
     if ts is None:
         ts = rng.randrange(1 << 64)
     return user + struct.pack("<Q", ts)
@@ -378,7 +384,7 @@ def generate_cases():
         style = rng.randrange(6)
         if style == 0:
             # Equal user keys, timestamps decide.
-            user = bytes(rng.randrange(256) for _ in range(la))
+            user = bytes(rng.randrange(256) for _ in strict_range(la))
             ta = rng.choice(ts_pool + [rng.randrange(1 << 64)])
             tb = rng.choice(ts_pool + [rng.randrange(1 << 64)])
             a = user + struct.pack("<Q", ta)
@@ -386,7 +392,7 @@ def generate_cases():
         elif style == 1:
             # Shared prefix, differ at one byte.
             n = min(la, lb)
-            base = bytearray(rng.randrange(256) for _ in range(n))
+            base = bytearray(rng.randrange(256) for _ in strict_range(n))
             a_user = bytes(base)
             b_user = bytes(base)
             if n:
@@ -395,19 +401,19 @@ def generate_cases():
                 b_list[i] = rng.randrange(256)
                 b_user = bytes(b_list)
             a = a_user + bytes(
-                rng.randrange(256) for _ in range(max(0, la - n)))
+                rng.randrange(256) for _ in strict_range(max(0, la - n)))
             b = b_user + bytes(
-                rng.randrange(256) for _ in range(max(0, lb - n)))
+                rng.randrange(256) for _ in strict_range(max(0, lb - n)))
             a += struct.pack("<Q", rng.randrange(1 << 64))
             b += struct.pack("<Q", rng.randrange(1 << 64))
         elif style == 2:
             # One user key a prefix of the other.
             n = min(la, lb)
-            base = bytes(rng.randrange(256) for _ in range(n))
+            base = bytes(rng.randrange(256) for _ in strict_range(n))
             a = base + bytes(rng.randrange(256)
-                             for _ in range(la - n))
+                             for _ in strict_range(la - n))
             b = base + bytes(rng.randrange(256)
-                             for _ in range(lb - n))
+                             for _ in strict_range(lb - n))
             a += struct.pack("<Q", rng.randrange(1 << 64))
             b += struct.pack("<Q", rng.randrange(1 << 64))
         elif style == 3:
@@ -416,8 +422,8 @@ def generate_cases():
             b = a
         elif style == 4:
             # Extreme user bytes.
-            a = bytes([rng.choice([0, 0xFF]) for _ in range(la)])
-            b = bytes([rng.choice([0, 0xFF]) for _ in range(lb)])
+            a = bytes([rng.choice([0, 0xFF]) for _ in strict_range(la)])
+            b = bytes([rng.choice([0, 0xFF]) for _ in strict_range(lb)])
             a += struct.pack("<Q", rng.choice(ts_pool))
             b += struct.pack("<Q", rng.choice(ts_pool))
         else:
@@ -461,12 +467,11 @@ def generate_cases():
         if style == 0:
             # Same user key, different timestamps: must compare 0
             # when both flags strip, else the raw tail decides.
-            user = bytes(rng.randrange(256) for _ in range(
-                min(la if fa else la, lb if fb else lb)))
+            user = bytes(rng.randrange(256) for _ in strict_range(min(la if fa else la, lb if fb else lb)))
             a = user + bytes(rng.randrange(256)
-                             for _ in range(la - len(user)))
+                             for _ in strict_range(la - len(user)))
             b = user + bytes(rng.randrange(256)
-                             for _ in range(lb - len(user)))
+                             for _ in strict_range(lb - len(user)))
             if fa:
                 a += struct.pack("<Q", rng.randrange(1 << 64))
             if fb:
@@ -478,9 +483,9 @@ def generate_cases():
                 # Pad the shorter user part to the same bytes.
                 m = min(len(ua), len(ub))
                 ua = ua[:m] + bytes(rng.randrange(256)
-                                    for _ in range(len(ua) - m))
+                                    for _ in strict_range(len(ua) - m))
                 ub = ub[:m] + bytes(rng.randrange(256)
-                                    for _ in range(len(ub) - m))
+                                    for _ in strict_range(len(ub) - m))
                 a = ua + (a[len(ua):] if fa else b"")
                 b = ub + (b[len(ub):] if fb else b"")
                 if fa and len(a) < 8:
@@ -488,22 +493,22 @@ def generate_cases():
                 if fb and len(b) < 8:
                     b += struct.pack("<Q", 0)
         elif style == 1:
-            a = bytes(rng.randrange(256) for _ in range(la))
-            b = bytes(rng.randrange(256) for _ in range(lb))
+            a = bytes(rng.randrange(256) for _ in strict_range(la))
+            b = bytes(rng.randrange(256) for _ in strict_range(lb))
         elif style == 2:
-            a = b = bytes(rng.randrange(256) for _ in range(la))
+            a = b = bytes(rng.randrange(256) for _ in strict_range(la))
             if fb and lb != la:
-                b = bytes(rng.randrange(256) for _ in range(lb))
+                b = bytes(rng.randrange(256) for _ in strict_range(lb))
         elif style == 3:
-            a = bytes([rng.choice([0, 0xFF]) for _ in range(la)])
-            b = bytes([rng.choice([0, 0xFF]) for _ in range(lb)])
+            a = bytes([rng.choice([0, 0xFF]) for _ in strict_range(la)])
+            b = bytes([rng.choice([0, 0xFF]) for _ in strict_range(lb)])
         else:
             n = min(la, lb)
-            base = bytes(rng.randrange(256) for _ in range(n))
+            base = bytes(rng.randrange(256) for _ in strict_range(n))
             a = base + bytes(rng.randrange(256)
-                             for _ in range(la - n))
+                             for _ in strict_range(la - n))
             b = base + bytes(rng.randrange(256)
-                             for _ in range(lb - n))
+                             for _ in strict_range(lb - n))
         add("compare_without_timestamp", a_hex=a.hex(),
             b_hex=b.hex(), flag_a=fa, flag_b=fb,
             out=compare_without_timestamp_model(a, fa, b, fb))
@@ -514,11 +519,11 @@ def generate_cases():
         la = rng.choice([0, 1, 2, 3, 5, 8, 12, 16])
         lb = rng.choice([0, 1, 2, 3, 5, 8, 12, 16])
         if rng.randrange(2):
-            user = bytes(rng.randrange(256) for _ in range(la))
+            user = bytes(rng.randrange(256) for _ in strict_range(la))
             a = user + struct.pack("<Q", rng.randrange(1 << 64))
             b = user + struct.pack("<Q", rng.randrange(1 << 64))
             if lb != la:
-                b = (bytes(rng.randrange(256) for _ in range(lb))
+                b = (bytes(rng.randrange(256) for _ in strict_range(lb))
                      + struct.pack("<Q", rng.randrange(1 << 64)))
         else:
             a = _key_with_ts(rng, la)

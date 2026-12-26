@@ -10,6 +10,24 @@ result copy and the callee-saved registers against the model.  Nothing from
 the binary is executed natively and no other program is invoked.
 """
 
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
+
+
+def strict_bin(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_bin() refuses bool packet integers")
+    return bin(value)
+
 import argparse
 import hashlib
 import json
@@ -95,7 +113,7 @@ class Image:
         _require_fields(self, "parts", "patches")
         if type(va) is not int or type(n) is not int:
             raise ValueError('image read requires exact int va and n')
-        return bytes(self.byte(va + i) for i in range(n))
+        return bytes(self.byte(va + i) for i in strict_range(n))
 
 
 def payload_word(k):
@@ -153,7 +171,7 @@ class Emu:
         return self.img.byte(a)
 
     def rn(self, a, n):
-        return int.from_bytes(bytes(self.r8(a + i) for i in range(n)), 'little')
+        return int.from_bytes(bytes(self.r8(a + i) for i in strict_range(n)), 'little')
 
     def wn(self, a, v, n):
         for i, b in enumerate((v & ((1 << (8 * n)) - 1)).to_bytes(n, 'little')):
@@ -227,7 +245,7 @@ class Emu:
         self.sf = bool((total & mask) >> (8 * size - 1) & 1)
         res = total & mask
         self.of = bool((((a & mask) ^ res) & ((b & mask) ^ res)) >> (8 * size - 1) & 1)
-        self.pf = bin(total & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
+        self.pf = strict_bin(total & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
 
     def cmpflags(self, a, b, size):
         mask = (1 << (8 * size)) - 1
@@ -237,7 +255,7 @@ class Emu:
         self.zf = a == b
         self.sf = bool(((a - b) & mask) >> (8 * size - 1) & 1)
         self.of = bool(((a ^ b) & (a ^ ((a - b) & mask))) >> (8 * size - 1) & 1)
-        self.pf = bin((a - b) & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
+        self.pf = strict_bin((a - b) & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
 
     def cond(self, cc):
         v = [self.of, self.cf, self.zf, self.cf or self.zf, self.sf, self.pf,
@@ -290,7 +308,7 @@ class Emu:
             self.of = bool(((a ^ b) & (a ^ total)) >> (8 * size - 1) & 1)
         else:  # logic ops clear OF (and CF, above)
             self.of = False
-        self.pf = bin(total & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
+        self.pf = strict_bin(total & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
         return total
 
     def call(self, target, ret):
@@ -398,7 +416,7 @@ class Emu:
                 self.cf = False
                 self.sf = bool(res8 >> 7)
                 self.of = False
-                self.pf = bin(res8).count("1") % 2 == 0
+                self.pf = strict_bin(res8).count("1") % 2 == 0
         elif b in (0x05, 0x0d, 0x15, 0x1d, 0x25, 0x2d, 0x35, 0x3d):
             imm = self.s32(p)
             p += 4
@@ -724,12 +742,12 @@ PTRS = (
 
 
 def valid_tags():
-    return list(range(0, 0x86)) + list(range(0x86, 0x86 + 92))
+    return list(range(0, 0x86)) + list(strict_range(0x86, 0x86 + 92))
 
 
 def case_inputs(per_tag):
     for tag in valid_tags():
-        for v in range(per_tag):
+        for v in strict_range(per_tag):
             yield tag, v & 1, NOWS[(v // 2 + tag) % len(NOWS)], PTRS[(v * 3 + tag) % len(PTRS)]
 
 
@@ -967,7 +985,7 @@ def main(argv=None):
     (out / 'cases-sample.tsv').write_text(''.join(lines))
     (out / 'controls.tsv').write_text('kind\tname\tdetected\n' + ''.join('%s\t%s\t%d\n' % (k, n, d) for k, n, d in controls))
     (out / 'summary.json').write_text(json.dumps({
-        'router_start': hex(ROUTER), 'router_end': hex(ROUTER_END), 'join': hex(JOIN), 'table': hex(TABLE),
+        'router_start': strict_hex(ROUTER), 'router_end': strict_hex(ROUTER_END), 'join': strict_hex(JOIN), 'table': strict_hex(TABLE),
         'binary_sha256': DIGEST, 'arms': 92, 'instructions_reached': len(visited),
         'plus8_argument_arms': 92 - len(NO_EXTRA) - len(TAG_POINTER), 'tag_pointer_arms': len(TAG_POINTER), 'no_argument_arms': len(NO_EXTRA) - len(ARG_LOADS), 'loaded_argument_arms': len(ARG_LOADS), 'flag_gated_indices': [0, 2, 3, 4, 12, 14],
         'sentinel': REAL['sentinel'], 'flag_argument': REAL['flag_arg'], 'cases': cases,

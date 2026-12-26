@@ -11,6 +11,12 @@ handshake verdict rests on, so a mistyped record fails closed with a
 named RuntimeError instead of passing a gate or leaking a raw
 KeyError/TypeError/StopIteration traceback.
 """
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
 import argparse
 import json
 import math
@@ -216,7 +222,7 @@ def main(argv=None):
                         'Native smoke failed; inspect work/rea-smoke/visor-native-call.json'),
                     target_info['sha256'])
                 (work / 'visor-native-evidence.json').write_text(json.dumps(record, indent=2) + '\n', encoding='utf-8', newline='\n')
-                report['entry_file_offset'] = hex(entry_offset)
+                report['entry_file_offset'] = strict_hex(entry_offset)
                 report['native_evidence_id'] = record['evidence_id']
                 report['native_profile'] = 'native-smoke (reduced analysis)'
             (work / 'mcp-handshake.json').write_text(json.dumps(report, indent=2) + '\n', encoding='utf-8', newline='\n')

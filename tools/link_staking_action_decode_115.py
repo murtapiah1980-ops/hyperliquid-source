@@ -1,5 +1,17 @@
 #!/usr/bin/env python3
 """Bind the LinkStakingUser Action enum decoder arm in node #115."""
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
 import argparse
 import csv
 import hashlib
@@ -55,7 +67,7 @@ def _relative_relocations(data, secs):
             or offset + size > len(data)):
         raise ValueError('unsupported .rela.dyn')
     relocations = {}
-    for off in range(rela['offset'], rela['offset'] + rela['size'], 24):
+    for off in strict_range(rela['offset'], rela['offset'] + rela['size'], 24):
         where, info, addend = struct.unpack_from('<QQq', data, off)
         if (info & 0xffffffff) == 8:
             addend &= (1 << 64) - 1
@@ -127,7 +139,7 @@ def parse(binary):
         if not name or b'\0' in raw_name:
             raise ValueError(f'invalid descriptor bytes at {slot:#x}')
         consumed = i < 5
-        descriptor_rows.append([i, hex(slot), hex(relocations[slot]), length,
+        descriptor_rows.append([i, strict_hex(slot), strict_hex(relocations[slot]), length,
                                 name, str(consumed).lower()])
         if consumed:
             field_names.append(name)
@@ -137,13 +149,13 @@ def parse(binary):
         raise ValueError(f'five-entry decoder field slice changed: {field_names!r}')
     return {
         'binary_sha256': digest,
-        'decoder_fde': [hex(decoder_fde['start']), hex(decoder_fde['end'])],
-        'dispatch_table_va': hex(TABLE), 'variant_index': INDEX,
+        'decoder_fde': [strict_hex(decoder_fde['start']), strict_hex(decoder_fde['end'])],
+        'dispatch_table_va': strict_hex(TABLE), 'variant_index': INDEX,
         'table_entry_bytes_hex': table_entry.hex(),
         'table_entry_signed_rel32': rel,
         'dispatch_sequence_bytes_hex': bytes.fromhex('488d0dde39a3fd486304814801c8ffe0').hex(),
-        'dispatch_arm_va': hex(target), 'payload_helper_va': hex(HELPER),
-        'variant_name_va': hex(ACTION_NAME), 'variant_name': ACTION_NAME_BYTES.decode(),
+        'dispatch_arm_va': strict_hex(target), 'payload_helper_va': strict_hex(HELPER),
+        'variant_name_va': strict_hex(ACTION_NAME), 'variant_name': ACTION_NAME_BYTES.decode(),
         'variant_name_bytes_hex': ACTION_NAME_BYTES.hex(),
         'arm_bytes_hex': arm.hex(),
         'field_count_argument': 5, 'name_length_argument': 21,
@@ -151,7 +163,7 @@ def parse(binary):
         'field_names_interpretation': 'The first five relocation-backed pointer/length pairs are treated as the count-5 string slice passed in r8/r9; their field semantics are unresolved.',
         'result_internal_tag': '0x91', 'copied_payload_bytes': 64,
         'status_test': 'byte [rsp+0x5d] == 2 branches to decoder block 0x2bd8127',
-        'descriptor_va': hex(DESCRIPTOR), 'descriptor_relocation_pairs': len(descriptor_rows),
+        'descriptor_va': strict_hex(DESCRIPTOR), 'descriptor_relocation_pairs': len(descriptor_rows),
         'limits': 'Static decoder-arm evidence only. The field names and order are observed as helper arguments, but their payload semantics, runtime acceptance, signer verdict and transaction persistence are not established here.'
     }, descriptor_rows
 

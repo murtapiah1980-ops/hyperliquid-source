@@ -12,6 +12,24 @@ specification. Conditions are then flipped on the bytes to show that the compari
 is parsed and the binary is never executed. Standard library only.
 """
 
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
+
+
+def strict_bin(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_bin() refuses bool packet integers")
+    return bin(value)
+
 import argparse
 import bisect
 import hashlib
@@ -130,7 +148,7 @@ class Image:
     def relocations(self):
         """Yield (slot, type, addend, symbol index) for .rela.dyn."""
         rela = self.named[".rela.dyn"]
-        for at in range(rela["offset"], rela["offset"] + rela["size"], 24):
+        for at in strict_range(rela["offset"], rela["offset"] + rela["size"], 24):
             slot, info, addend = struct.unpack_from("<QQq", self.blob, at)
             yield slot, info & 0xFFFFFFFF, addend, info >> 32
 
@@ -743,7 +761,7 @@ class Machine:
     def read_code(self, va, count):
         offset = self.image.offset(va)
         data = bytearray(self.image.blob[offset:offset + count])
-        for index in range(count):
+        for index in strict_range(count):
             if va + index in self.patches:
                 data[index] = self.patches[va + index]
         return data
@@ -787,7 +805,7 @@ class Machine:
         self.cf = self.of = False
         self.zf = result & MASK[width] == 0
         self.sf = bool(result & SIGN[width])
-        self.pf = bin(result & 0xFF).count("1") % 2 == 0
+        self.pf = strict_bin(result & 0xFF).count("1") % 2 == 0
 
     def add_sub(self, left, right, carry, width, subtract):
         mask = MASK[width]
@@ -802,7 +820,7 @@ class Machine:
             self.of = bool(~(left ^ right) & (left ^ result) & SIGN[width])
         self.zf = result == 0
         self.sf = bool(result & SIGN[width])
-        self.pf = bin(result & 0xFF).count("1") % 2 == 0
+        self.pf = strict_bin(result & 0xFF).count("1") % 2 == 0
         return result
 
     def push(self, value, width=8):
@@ -939,7 +957,7 @@ class Machine:
             # extends into an r64 destination.
             crc = self.get(row.a, 4)
             source = self.get(row.b, row.cc)
-            for index in range(row.cc):
+            for index in strict_range(row.cc):
                 crc ^= source >> (8 * index) & 0xFF
                 for _ in range(8):
                     crc = (crc >> 1) ^ (0x82F63B78 if crc & 1 else 0)
@@ -952,10 +970,10 @@ class Machine:
             left, right = self.xmm[row.a[1]], self.vector(row.b)
             if op == "paddw":
                 self.xmm[row.a[1]] = sum(((((left >> shift) & MASK[size]) + ((right >> shift) & MASK[size])) & MASK[size]) << shift
-                                         for shift in range(0, 128, 8 * size))
+                                         for shift in strict_range(0, 128, 8 * size))
             else:
                 self.xmm[row.a[1]] = sum(((((left >> shift) & MASK[size]) - ((right >> shift) & MASK[size])) & MASK[size]) << shift
-                                         for shift in range(0, 128, 8 * size))
+                                         for shift in strict_range(0, 128, 8 * size))
         elif op == "movzx":
             self.put(row.a, width, self.get(row.b, row.cc))
         elif op == "set":
@@ -1077,7 +1095,7 @@ class Machine:
                 self.put(row.a, width, value)
                 self.zf = value == 0
                 self.sf = bool(value & SIGN[width])
-                self.pf = bin(value & 0xFF).count("1") % 2 == 0
+                self.pf = strict_bin(value & 0xFF).count("1") % 2 == 0
                 if count == 1:
                     self.of = bool(high & SIGN[width]) != bool(value & SIGN[width])
             else:  # a zero count still clears the upper half of a 32-bit register
@@ -1383,7 +1401,7 @@ class Machine:
                 size = {"punpckhbw": 1, "punpckhwd": 2, "punpckhdq": 4}[op]
                 count = 8 // size
                 lanes = []
-                for index in range(count):
+                for index in strict_range(count):
                     shift = 64 + 8 * size * index
                     lanes.append((left_vec >> shift) & MASK[size])
                     lanes.append((right_vec >> shift) & MASK[size])
@@ -1398,7 +1416,7 @@ class Machine:
                 high = (1 << (8 * dst_size - 1)) - 1 if op != "packuswb" else 255
                 lanes = []
                 for value in (left_vec, right_vec):
-                    for index in range(16 // src_size):
+                    for index in strict_range(16 // src_size):
                         lane = (value >> (8 * src_size * index)) & MASK[src_size]
                         if lane & SIGN[src_size]:
                             lane -= 1 << (8 * src_size)
@@ -1424,7 +1442,7 @@ class Machine:
                          "pcmpgtd": 4}[op]
                 bits = 8 * size
                 lanes = 0
-                for at in range(0, 128, bits):
+                for at in strict_range(0, 128, bits):
                     lv = (left_vec >> at) & MASK[size]
                     rv = (right_vec >> at) & MASK[size]
                     if op == "pcmpeqw":
@@ -1537,14 +1555,14 @@ def order_bytes(seed):
     _pinned('ORDER_SIZE', 0x110)
     if type(seed) is not int:
         raise ValueError('order bytes require an exact int seed')
-    return bytes((seed * 31 + at * 7 + 5) & 0xFF for at in range(ORDER_SIZE))
+    return bytes((seed * 31 + at * 7 + 5) & 0xFF for at in strict_range(ORDER_SIZE))
 
 
 def ring_slot(slot):
     _pinned('ELEMENT_SIZE', 0x20)
     if type(slot) is not int:
         raise ValueError('ring slot requires an exact int slot')
-    return bytes((slot * 29 + at * 7 + 3) & 0xFF for at in range(ELEMENT_SIZE))
+    return bytes((slot * 29 + at * 7 + 3) & 0xFF for at in strict_range(ELEMENT_SIZE))
 
 
 
@@ -1638,7 +1656,7 @@ def spec_insert(case, variant=""):
     events.append(("level", LEVEL, ARG3, BOOK + 0x80, case.xmm))
     flag, cached = case.flag, case.cached
     length, cap, head = case.length, case.cap, case.head
-    ring = [ring_slot(slot) for slot in range(cap)]
+    ring = [ring_slot(slot) for slot in strict_range(cap)]
     buffer = RING
     arm_append = (case.kind == 1) if variant != "kind_ne1_append" else (case.kind != 1)
     if not arm_append:
@@ -1668,7 +1686,7 @@ def spec_insert(case, variant=""):
     if length == cap and variant != "no_grow":
         events.append(("grow", cap, head, length))
         new_cap = cap * 2 if cap else 4
-        logical = [ring[(head + i) % cap] for i in range(length)] if cap else []
+        logical = [ring[(head + i) % cap] for i in strict_range(length)] if cap else []
         ring = logical + [bytes([COPY_FILL]) * ELEMENT_SIZE] * (new_cap - len(logical))
         cap, head, buffer = new_cap, 0, GROWN
     index = head + length
@@ -1738,7 +1756,7 @@ class Harness:
         for offset, value in ((0x20, case.flag), (0x28, case.cached), (0x30, case.cap), (0x38, RING), (0x40, case.head),
                               (0x48, case.length)):
             self.word(LEVEL + offset, value)
-        for slot in range(case.cap):
+        for slot in strict_range(case.cap):
             memory.put_bytes(RING + slot * ELEMENT_SIZE, ring_slot(slot))
         machine.xmm[0] = case.xmm
         try:
@@ -1802,8 +1820,8 @@ class Harness:
         cap, buffer, head, length = (memory.read(at + 8 * n, 8) for n in range(4))
         self.events.append(("grow", cap, head, length))
         new_cap = cap * 2 if cap else 4
-        logical = [memory.bytes_at(buffer + ((head + i) % cap) * ELEMENT_SIZE, ELEMENT_SIZE) for i in range(length)]
-        for slot in range(new_cap):
+        logical = [memory.bytes_at(buffer + ((head + i) % cap) * ELEMENT_SIZE, ELEMENT_SIZE) for i in strict_range(length)]
+        for slot in strict_range(new_cap):
             memory.put_bytes(GROWN + slot * ELEMENT_SIZE, logical[slot] if slot < len(logical) else bytes([COPY_FILL]) * ELEMENT_SIZE)
         memory.write(at, 8, new_cap)
         memory.write(at + 8, 8, GROWN)
@@ -1877,7 +1895,7 @@ def edge_cases(twin):
 def cases_for(twin, count):
     yield from edge_cases(twin)
     source = lcg(twin + 11)
-    for number in range(count):
+    for number in strict_range(count):
         yield make_case(twin, source, number)
 
 
@@ -1913,7 +1931,7 @@ def analyse(image, per_twin, rows_every):
     _pinned('SHA256', 'a6e2897cd051213d004802deca416e8eca62b7a8278fa39f249e98c3867b5301')
     harness = Harness(image)
     counts, outcomes, mismatches, rows = {}, {}, [], []
-    for twin in range(len(OWNERS)):
+    for twin in strict_range(len(OWNERS)):
         for number, case in enumerate(cases_for(twin, per_twin)):
             ok, expected, actual = check(harness, case)
             counts[twin] = counts.get(twin, 0) + 1
@@ -1985,7 +2003,7 @@ def imm_patch(image, row):
 
 def run_mutants(image, seen, probes):
     rows = []
-    for twin in range(len(OWNERS)):
+    for twin in strict_range(len(OWNERS)):
         start, end = image.exact_fde(OWNERS[twin]["owner"])
         for row in decode_range(image, start, end):
             if row.va not in seen:
@@ -2023,9 +2041,9 @@ def twin_differences(image):
         out.append((-1, 0, 0, "instruction count", len(ra), len(rb)))
     for index, (x, y) in enumerate(zip(ra, rb)):
         if shape(x, sa) != shape(y, sb):
-            out.append((index, hex(x.va), hex(y.va), x.op, shape(x, sa)[1:], shape(y, sb)[1:]))
+            out.append((index, strict_hex(x.va), strict_hex(y.va), x.op, shape(x, sa)[1:], shape(y, sb)[1:]))
         elif x.op == "call" and x.target != y.target:
-            out.append((index, hex(x.va), hex(y.va), "call target", hex(x.target), hex(y.target)))
+            out.append((index, strict_hex(x.va), strict_hex(y.va), "call target", strict_hex(x.target), strict_hex(y.target)))
     return out
 
 
@@ -2092,7 +2110,7 @@ def build_tree(source, height, nodes, fixed=None):
         node.parent, node.pidx = parent, pidx
         nodes.append(node)
         length = fixed or 1 + next(source) % NODE_CAPACITY
-        for slot in range(length):
+        for slot in strict_range(length):
             if level:
                 node.children.append(make(level - 1, node, slot))
             counter[0] += 1
@@ -2115,7 +2133,7 @@ def write_tree(memory, nodes):
             _require_fields(child, "addr")
     for node in nodes:
         length = len(node.keys)
-        for slot in range(length):
+        for slot in strict_range(length):
             memory.put_bytes(node.addr + 16 * slot, node.vals[slot])
             memory.write(node.addr + 0xB8 + 8 * slot, 8, node.keys[slot])
         memory.write(node.addr + 0xB0, 8, node.parent.addr if node.parent else 0)
@@ -2179,7 +2197,7 @@ def spec_next(case, variant=""):
         new_node, new_idx = node.addr, idx + 1
     else:
         leaf = node.children[idx + 1]
-        for _ in range(height - 1):
+        for _ in strict_range(height - 1):
             leaf = leaf.children[0]
         new_node, new_idx = leaf.addr, 0
     words[1], words[2], words[3] = new_node, 0, (new_idx if variant != "idx_plain" else idx)
@@ -2188,7 +2206,7 @@ def spec_next(case, variant=""):
 
 def next_cases(count):
     source = lcg(77)
-    for number in range(count):
+    for number in strict_range(count):
         mode = number % 10
         if mode == 0:
             yield NextCase("zero", words=(0, next(source), next(source), next(source), next(source), next(source), next(source)), label="tag 0")
@@ -2304,7 +2322,7 @@ def analyse_next(image, count, rows_every):
         key = (case.kind, kind)
         outcomes[key] = outcomes.get(key, 0) + 1
         if number % rows_every == 0:
-            rows.append((number, case.kind, kind, case.label, hex(actual.get("rax", 0))))
+            rows.append((number, case.kind, kind, case.label, strict_hex(actual.get("rax", 0))))
     return harness, total, outcomes, mismatches, rows
 
 
@@ -2331,7 +2349,7 @@ def run_next_mutants(image, seen, probes):
                         break
                 if caught:
                     break
-            rows.append((hex(row.va), kind, hex(at), hex(byte), "detected" if caught else "survived", stage))
+            rows.append((strict_hex(row.va), kind, strict_hex(at), strict_hex(byte), "detected" if caught else "survived", stage))
     return rows
 
 
@@ -2341,9 +2359,9 @@ def render(image, per_twin, rows_every, next_count):
         raise EvidenceError("%d mismatches, first %r" % (len(mismatches), mismatches[0]))
     seen = harness.machine.seen
     coverage = []
-    for twin in range(len(OWNERS)):
+    for twin in strict_range(len(OWNERS)):
         start, end, decoded = twin_rows(image, twin)
-        coverage.append((twin, hex(start), hex(end), end - start, len(decoded), sum(1 for row in decoded if row.va in seen)))
+        coverage.append((twin, strict_hex(start), strict_hex(end), end - start, len(decoded), sum(1 for row in decoded if row.va in seen)))
     probes = [{twin: list(cases_for(twin, 300)) for twin in range(2)}, {twin: list(cases_for(twin, 1500)) for twin in range(2)}]
     mutants = run_mutants(image, seen, probes)
     variants = []
@@ -2384,15 +2402,15 @@ def render(image, per_twin, rows_every, next_count):
     total = sum(counts.values())
     files = {}
     files["cases.tsv"] = "owner\tcase\toutcome\tlabel\tring length after\tstub events\n" + table(
-        [(hex(OWNERS[t]["owner"]), n, k, label, ln, e) for t, n, k, label, ln, e in rows])
-    files["outcomes.tsv"] = "owner\toutcome\tcases\n" + table([(hex(OWNERS[t]["owner"]), k, outcomes[(t, k)]) for t, k in sorted(outcomes)])
+        [(strict_hex(OWNERS[t]["owner"]), n, k, label, ln, e) for t, n, k, label, ln, e in rows])
+    files["outcomes.tsv"] = "owner\toutcome\tcases\n" + table([(strict_hex(OWNERS[t]["owner"]), k, outcomes[(t, k)]) for t, k in sorted(outcomes)])
     files["owners.tsv"] = "owner\tstart\tend\tbytes\tinstructions\tstepped\tkey callee\tlookup callee\tinsert callee\n" + table(
-        [(hex(OWNERS[c[0]]["owner"]),) + c[1:] + (hex(OWNERS[c[0]]["key"]), hex(OWNERS[c[0]]["lookup"]), hex(OWNERS[c[0]]["insert"]))
+        [(strict_hex(OWNERS[c[0]]["owner"]),) + c[1:] + (strict_hex(OWNERS[c[0]]["key"]), strict_hex(OWNERS[c[0]]["lookup"]), strict_hex(OWNERS[c[0]]["insert"]))
         for c in coverage])
     files["owner_differences.tsv"] = "index\tva first\tva second\twhat\tfirst\tsecond\n" + table(
         [tuple(tsv_cell(str(cell)) for cell in row) for row in twin_differences(image)])
     files["mutants.tsv"] = "owner\tinstruction va\tkind\tpatched byte va\tnew byte\tresult\tstage\n" + table(
-        [(hex(OWNERS[t]["owner"]), hex(v), k, hex(a), hex(b), r, s) for t, v, k, a, b, r, s in mutants])
+        [(strict_hex(OWNERS[t]["owner"]), strict_hex(v), k, strict_hex(a), strict_hex(b), r, s) for t, v, k, a, b, r, s in mutants])
     files["variants.tsv"] = "variant\tmeaning\tfirst case where the bytes disagree\tdisagreeing cases\tcases tried\n" + table(variants)
     files["controls.tsv"] = "control\tdetected\n" + table(controls)
     files["next_cases.tsv"] = "case\tstate kind\toutcome\tlabel\trax\n" + table(
@@ -2405,7 +2423,7 @@ def render(image, per_twin, rows_every, next_count):
         [("next function immediate flip", row[0], EQUIVALENT_NEXT[int(row[0], 16)]) for row in equivalent])
     next_variants_detected = sum(1 for row in next_variants if row[3] > 0)
     summary = dict(binary_sha256=SHA256, cases=total, mismatches=len(mismatches), per_twin=per_twin,
-                   next=dict(function=hex(NEXT), bytes=next_end - next_start, instructions=len(next_decoded), stepped=next_stepped,
+                   next=dict(function=strict_hex(NEXT), bytes=next_end - next_start, instructions=len(next_decoded), stepped=next_stepped,
                              cases=next_total, mutants=len(next_mutants), mutants_detected=next_detected, mutants_equivalent=len(equivalent),
                              variants=len(next_variants), variants_detected=next_variants_detected),
                    coverage=[dict(owner=c[1], bytes=c[3], instructions=c[4], stepped=c[5]) for c in coverage],

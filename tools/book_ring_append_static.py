@@ -12,6 +12,12 @@ result in the level's +0x20/+0x28 slots.  This tool authenticates the
 whole capture, pins those facts in bytes, and regenerates the packet.
 """
 
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
 import hashlib
 import json
 import struct
@@ -164,7 +170,7 @@ def relative_relocations(data):
     for section in sections(data):
         if section['name'] == '.rela.dyn':
             blob = data[section['offset']:section['offset'] + section['size']]
-            for cursor in range(0, len(blob), 24):
+            for cursor in strict_range(0, len(blob), 24):
                 offset, info, addend = struct.unpack_from('<QQq', blob, cursor)
                 if info & 0xFFFFFFFF == 8:  # R_X86_64_RELATIVE
                     result[offset] = addend
@@ -365,7 +371,7 @@ def analyze(data):
     text = next(section for section in section_list if section['name'] == '.text')
     text_body = data[text['offset']:text['offset'] + text['size']]
     census = {spec['range'][0]: [] for spec in OWNERS.values()}
-    for cursor in range(text['size'] - 5):
+    for cursor in strict_range(text['size'] - 5):
         if text_body[cursor] != 0xE8:
             continue
         site = text['address'] + cursor

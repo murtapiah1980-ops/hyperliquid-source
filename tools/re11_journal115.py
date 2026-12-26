@@ -19,6 +19,12 @@ concrete x86-64 evaluator of tools/re11_transient_storage115.py (no external pro
 compares every case with one pure-Python reconstruction.  Negative controls show that wrong reconstructions and corrupted
 code bytes are detected.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
 import argparse
 import hashlib
 import json
@@ -124,7 +130,7 @@ def model_revert(c, mut=frozenset()):
     ck_log, ck_j, ck_w = c["ck"]
     cmp_ok = ck_log <= nlogs
     if cmp_ok:
-        for i in range(ck_log, nlogs):
+        for i in strict_range(ck_log, nlogs):
             cap, ptr, data, ln = log_view(c)[i]
             if "skip_dealloc" not in mut and cap != 0:
                 ev.append(("dealloc", ptr, (cap << (4 if "dealloc_cap16" in mut else 5)) & M64, 0))
@@ -149,11 +155,11 @@ def model_revert(c, mut=frozenset()):
         old = jlen
         if "journal_len_keep" not in mut:
             jlen = ck_j
-        idxs = range(old - 1, ck_j - 1, -1)
+        idxs = strict_range(old - 1, ck_j - 1, -1)
         if "journal_forward" in mut:
-            idxs = range(ck_j, old)
+            idxs = strict_range(ck_j, old)
         if "journal_extra" in mut:
-            idxs = range(old - 1, ck_j - 2, -1) if ck_j > 0 else idxs
+            idxs = strict_range(old - 1, ck_j - 2, -1) if ck_j > 0 else idxs
         for i in idxs:
             tag = c["journal"][i][0]
             if tag == 0xc and "sentinel_ignore" not in mut:
@@ -210,7 +216,7 @@ def run_revert(m, c, base, slots):
     clobber = (0, 1, 2, 6, 7, 8, 9, 10, 11)
 
     def apply(mc):
-        ent = bytes(mc.load(mc.regs[7] + i, 1) for i in range(ENTRY))
+        ent = bytes(mc.load(mc.regs[7] + i, 1) for i in strict_range(ENTRY))
         ev.append(("apply", ent[0], ent[1:].hex(), mc.regs[6] - JS_AT, mc.regs[2] - JS_AT, mc.regs[1] & 0xff))
         for r in clobber:
             mc.regs[r] = 0xc1c1_c1c1_c1c1_c1c1
@@ -264,14 +270,14 @@ def rev_case(s, idx):
     ck_w = s.pick([water, water, water + 1 & M64, max(water - 1, 0), 0, M64, s.below(1 << 20)])
     journal = []
     sentinel = s.below(jlen) if jlen and kind < 3 else -1
-    for i in range(jlen):
+    for i in strict_range(jlen):
         e = bytearray(s.take(ENTRY))
         e[0] = 0xc if i == sentinel else s.pick(TAGS)
         if e[0] == 0xc and i != sentinel:
             e[0] = 3
         journal.append(bytes(e))
     logs = []
-    for i in range(nlogs):
+    for i in strict_range(nlogs):
         logs.append({"cap": s.pick(CAPS), "ptr": int.from_bytes(s.take(8), "little") & 0xffff_ffff_fff0,
                      "data": int.from_bytes(s.take(8), "little"), "len": int.from_bytes(s.take(8), "little") & 0xffffff,
                      "fill": s.take(LOGENT)})
@@ -343,7 +349,7 @@ def layout(nb, entries, tombs, decoys):
         mem[at:at + BUCKET] = raw
     if 0xff not in ctrl:
         fail("table has no EMPTY slot")
-    for i in range(nb):
+    for i in strict_range(nb):
         mem[ctrl_off + i] = ctrl[i]
     for i in range(16):
         mem[ctrl_off + nb + i] = ctrl[i % nb]
@@ -364,7 +370,7 @@ def probe(mem, coff, nb, h, key, mut=frozenset()):
     mask = nb - 1
     h2 = (h >> 57) if "h2_shift56" not in mut else (h >> 56) & 0xff
     pos, stride = h & mask, 0
-    for _ in range(nb + 2):
+    for _ in strict_range(nb + 2):
         grp = mem[coff + pos:coff + pos + 16]
         for b in range(16):
             if grp[b] != h2:
@@ -444,7 +450,7 @@ def write_case(s, idx):
     pos = h & mask
     entries, decoys, tombs = [], [], []
     limit = 5 if nb == 16 else 12
-    for _ in range(s.below(limit)):
+    for _ in strict_range(s.below(limit)):
         k = s.take(20)
         entries.append((k, addr_hash(k, secret, seed), bytes(rand_raw(s))))
     present = mode in ("hit", "hit-set", "decoy-hit", "tomb-hit", "full-group", "empty-items")
@@ -458,7 +464,7 @@ def write_case(s, idx):
     count = s.pick([1, 1, 2, 0, 5, M64])
     raw[0x88:0x90] = old_ref.to_bytes(8, "little")
     if mode in ("decoy-hit", "decoy-absent"):
-        for k in range(1 + s.below(4)):
+        for k in strict_range(1 + s.below(4)):
             d = bytearray(key)
             d[s.below(20)] ^= 1 << s.below(8)
             draw = rand_raw(s)
@@ -467,10 +473,10 @@ def write_case(s, idx):
             if slot not in [x[0] for x in decoys]:
                 decoys.append((slot, h >> 57, bytes(draw)))
     if mode == "tomb-hit":
-        tombs = sorted({(pos + k) & mask for k in range(s.below(6))})
+        tombs = sorted({(pos + k) & mask for k in strict_range(s.below(6))})
     if mode == "full-group":
         span = 16 if nb >= 32 else 12
-        for k in range(span):
+        for k in strict_range(span):
             slot = (pos + k) & mask
             draw = rand_raw(s)
             d = bytearray(key)
@@ -494,7 +500,7 @@ CNT_AT = 0x7d10_0900_0000
 
 def case_memories(c):
     mem, coff, slots = layout(c["nb"], c["entries"], c["tombs"], c["decoys"])
-    c["jn"] = c.get("jn") or b"".join(bytes([0x4b + (i & 7)]) * ENTRY for i in range(c["jcap"] + c["jlen"] + 2 * GROW_STEP + 4))
+    c["jn"] = c.get("jn") or b"".join(bytes([0x4b + (i & 7)]) * ENTRY for i in strict_range(c["jcap"] + c["jlen"] + 2 * GROW_STEP + 4))
     return mem, coff
 
 
@@ -687,13 +693,13 @@ def write_class(c, kind, ev, pred):
 def cases_for(kind, copy, n, first=0):
     s = Stream(f"{kind}-{copy:#x}")
     gen = rev_case if kind == "rev" else write_case
-    for i in range(first):
+    for i in strict_range(first):
         gen(s, i)
-    return [gen(s, i) for i in range(first, first + n)]
+    return [gen(s, i) for i in strict_range(first, first + n)]
 
 
 def chunked(kind, copy, n, step=200):
-    for first in range(0, n, step):
+    for first in strict_range(0, n, step):
         yield cases_for(kind, copy, min(step, n - first), first)
 
 
@@ -702,7 +708,7 @@ def stream_copy(kind, copy):
     s = Stream(f"{kind}-{copy:#x}")
     gen = rev_case if kind == "rev" else write_case
     total = REV_CASES if kind == "rev" else WRITE_CASES
-    for i in range(total):
+    for i in strict_range(total):
         yield gen(s, i)
 
 
@@ -799,7 +805,7 @@ def generate(out):
     for copy in REVERT:
         m = TraceMachine(image)
         n = 0
-        for first in range(0, REV_CASES, 200):
+        for first in strict_range(0, REV_CASES, 200):
             chunk = cases_for("rev", copy, min(200, REV_CASES - first), first)
             res, b, _ = eval_revert(image, copy, chunk, machine=m)
             bad += b
@@ -818,7 +824,7 @@ def generate(out):
                         f"logs={wjs['nlogs']},jlen={wjs['jlen']},depth={wtag(wjs['depth'])}", "yes" if ok else "NO"])))
         seen[copy] = m.seen
     wmach = TraceMachine(image, {WRITE[0] + LOCK_AT: 0x90})
-    for first in range(0, WRITE_CASES, 200):
+    for first in strict_range(0, WRITE_CASES, 200):
         chunk = cases_for("wr", WRITE[0], min(200, WRITE_CASES - first), first)
         res, b, _ = eval_write(image, WRITE[0], chunk, machine=wmach)
         bad += b

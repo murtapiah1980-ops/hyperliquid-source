@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
 """Verify and build the migrated, target-bound u128-to-binary64 projection."""
+
+
+def _strict_zip(*iterables):
+    return zip(*iterables, strict=True)
 import argparse
 import gzip
 import hashlib
@@ -122,7 +126,7 @@ def build(output):
                         str(SOURCE / 'input_only_driver.rs'), '--extern', f'node115_u128_binary64={lib}',
                         '-o', str(client)], check=True)
         result = subprocess.run([str(client), str(output / 'inputs.tsv')], capture_output=True, check=True)
-        mismatches = sum(a != b for a, b in zip(result.stdout.splitlines(), expected.splitlines()))
+        mismatches = sum(a != b for a, b in _strict_zip(result.stdout.splitlines(), expected.splitlines()))
         if len(result.stdout.splitlines()) != len(expected.splitlines()) or not mismatches:
             raise ValueError('Compiled source corruption escaped')
         controls.append({'name': name, 'mismatches': mismatches, 'rejected': True})

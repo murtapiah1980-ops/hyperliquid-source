@@ -10,6 +10,10 @@ binary is never executed natively). Standard library plus the shared elf_index a
     python3 tools/re007_oracle_dispatch_115.py --out <dir>
 """
 
+
+def _strict_zip(*iterables):
+    return zip(*iterables, strict=True)
+
 import bisect
 import hashlib
 import math
@@ -2428,7 +2432,7 @@ def handler_for_tag(tag, tables):
     _exact_int("handler_for_tag tag", tag, 0, 0xFFFF)
     if type(tables) not in (list, tuple) or len(tables) != 4:
         raise ValueError("handler_for_tag requires the four decoded tables")
-    for table, need in zip(tables, (TABLE_A[1], TABLE_B[1], TABLE_C[1], TABLE_D[1])):
+    for table, need in _strict_zip(tables, (TABLE_A[1], TABLE_B[1], TABLE_C[1], TABLE_D[1])):
         if type(table) not in (list, tuple) or len(table) < need:
             raise ValueError("handler_for_tag requires tables of at least %d entries" % need)
         for entry in table:

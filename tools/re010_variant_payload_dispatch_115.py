@@ -31,6 +31,24 @@ This tool:
 4. proves 100% instruction coverage and that wrong reconstructions and
    corrupted images are rejected.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
+
+
+def strict_bin(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_bin() refuses bool packet integers")
+    return bin(value)
 import argparse
 import hashlib
 import json
@@ -124,7 +142,7 @@ class Image:
         self.by_name = {s['name']: s for s in self.secs}
         self.relative = {}
         rd = self.by_name['.rela.dyn']
-        for i in range(rd['size'] // 24):
+        for i in strict_range(rd['size'] // 24):
             off, info, add = struct.unpack_from('<QQq', data, rd['offset'] + i * 24)
             if info & 0xffffffff == 8:
                 self.relative[off] = add
@@ -148,7 +166,7 @@ class Image:
             raise Fault(f'{va:#x} is not a PLT jmp stub')
         slot = va + 6 + struct.unpack('<i', stub[2:])[0]
         rp = self.by_name['.rela.plt']
-        for i in range(rp['size'] // 24):
+        for i in strict_range(rp['size'] // 24):
             off, info, _ = struct.unpack_from('<QQq', self.data, rp['offset'] + i * 24)
             if off == slot and info & 0xffffffff == 7:
                 all_secs = sections(self.data)
@@ -198,7 +216,7 @@ class Image:
 
     def table(self, va, n):
         _require_fields(self, "data", "secs")
-        return [va + struct.unpack('<i', self.read(va + 4 * i, 4))[0] for i in range(n)]
+        return [va + struct.unpack('<i', self.read(va + 4 * i, 4))[0] for i in strict_range(n)]
 
 
 def fde_of(data, start):
@@ -446,7 +464,7 @@ def sweep(img, start, end):
 def reloc_name(img, slot):
     """('glob_dat', symbol) or ('relative', target) for a GOT slot, from .rela.dyn bytes."""
     rd = img.by_name['.rela.dyn']
-    for i in range(rd['size'] // 24):
+    for i in strict_range(rd['size'] // 24):
         off, info, add = struct.unpack_from('<QQq', img.data, rd['offset'] + i * 24)
         if off != slot:
             continue
@@ -545,7 +563,7 @@ class Machine:
         self.ident_res, self.knob, self.seed = ident, knob, seed
         self.frame_hi = None
         pc = self.f.start
-        for _ in range(STEP_LIMIT):
+        for _ in strict_range(STEP_LIMIT):
             if not self.f.start <= pc < self.f.end:
                 raise Fault(f'left function at {pc:#x}')
             ins = self.cache.get(pc)
@@ -610,7 +628,7 @@ class Machine:
         r = res & m
         self.flags['z'] = int(r == 0)
         self.flags['s'] = r >> (w - 1) & 1
-        self.flags['p'] = int(bin(r & 0xFF).count('1') % 2 == 0)
+        self.flags['p'] = int(strict_bin(r & 0xFF).count('1') % 2 == 0)
         if kind == 'logic':
             self.flags['c'] = self.flags['o'] = 0
         elif kind == 'sub':
@@ -1254,7 +1272,7 @@ def marker_arms(spec, label):
 
 def build_cases(spec, fn):
     cases = []
-    for idx in range(fn.n):
+    for idx in strict_range(fn.n):
         for knob in knobs(fn):
             for seed in SEEDS:
                 cases.append((fn.label, ident_bytes(seed, IDENT_OK, idx), knob, seed, b'\x07\x00', None))
@@ -1317,7 +1335,7 @@ def image_sites(img, fn):
     """
     spec_rules = [ln.split('|', 1)[1] for ln in SPEC.strip().split('\n') if ln.split()[0] == fn.label]
     sites = []
-    for i in range(0, fn.n - 1, 5):
+    for i in strict_range(0, fn.n - 1, 5):
         a, b = fn.table_va + 4 * i, fn.table_va + 4 * (i + 1)
         if fn.arms[i] != fn.arms[i + 1] and spec_rules[i] != spec_rules[i + 1]:
             sites.append(('swap', img.off(a), img.off(b), f'jump table entries {i} and {i + 1} swapped'))
@@ -1391,15 +1409,15 @@ def generate(out_dir, data=None):
         taken = sum((v, True) in edges for v in conds)
         fall = sum((v, False) in edges for v in conds)
         summary['functions'][fn.label] = {
-            'start': hex(fn.start), 'size': fn.end - fn.start, 'variants': fn.n, 'cases': len(cases),
+            'start': strict_hex(fn.start), 'size': fn.end - fn.start, 'variants': fn.n, 'cases': len(cases),
             'mismatches': bad, 'instructions': len(fn.insns), 'covered': len(cover & set(fn.cache)),
             'cond_jumps': len(conds), 'edges_taken': taken, 'edges_fallthrough': fall,
             'direct_callees': len(fn.callees)}
         summary['cases'] += len(cases)
         summary['mismatches'] += bad
         cov_lines.append(f'{fn.label}\t{len(fn.insns)}\t{len(cover & set(fn.cache))}\t{len(conds)}\t{taken}\t{fall}')
-        fn_lines.append('\t'.join([fn.label, hex(fn.start), hex(fn.end), str(fn.end - fn.start), hex(fn.frame),
-                                   hex(fn.ident), hex(fn.table_va), str(fn.n), hex(fn.err), str(len(fn.insns)),
+        fn_lines.append('\t'.join([fn.label, strict_hex(fn.start), strict_hex(fn.end), str(fn.end - fn.start), strict_hex(fn.frame),
+                                   strict_hex(fn.ident), strict_hex(fn.table_va), str(fn.n), strict_hex(fn.err), str(len(fn.insns)),
                                    ','.join('%x' % c for c in fn.callees), ','.join('%x' % s for s in fn.slots),
                                    ','.join('%x/%d' % k for k in knobs(fn))]))
         lines = [ln for ln in SPEC.strip().split('\n') if ln.split()[0] == fn.label]

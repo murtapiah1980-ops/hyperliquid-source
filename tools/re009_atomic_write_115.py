@@ -14,6 +14,10 @@ for every case, flips every reached conditional jump and every compare/store imm
 bodies, and runs deliberately wrong reconstructions as negative controls. The target is read, never
 executed. Every number in the output comes from ELF bytes or from these runs.
 """
+
+
+def strict_isinstance_int(value):
+    return isinstance(value, int) and not isinstance(value, bool)
 import argparse
 import copy
 import hashlib
@@ -103,7 +107,7 @@ def call_rows(image, start):
 def jcc_sites(image, start):
     rows = []
     for insn in body_insns(image, start)[2]:
-        if isinstance(insn.key, int) and 0x70 <= insn.key <= 0x7F:
+        if strict_isinstance_int(insn.key) and 0x70 <= insn.key <= 0x7F:
             rows.append((insn.va, insn.off + insn.size - 2))
         elif isinstance(insn.key, tuple) and len(insn.key) == 2 and 0x80 <= insn.key[1] <= 0x8F:
             rows.append((insn.va, insn.off + insn.size - 5))
@@ -115,7 +119,7 @@ def imm_sites(image, start):
     data, rows = image.data, []
     for insn in body_insns(image, start)[2]:
         key = insn.key
-        if not isinstance(key, int):
+        if not strict_isinstance_int(key):
             continue
         reg = (data[insn.modrm] >> 3) & 7 if insn.modrm is not None else None
         stack_adjust = insn.modrm is not None and data[insn.modrm] >> 6 == 3

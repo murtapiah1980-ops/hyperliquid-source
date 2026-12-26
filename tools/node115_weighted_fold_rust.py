@@ -1,6 +1,18 @@
 """Authorized offline instruction comparison for node115 two-span checked weights.
 First provider result is an explicit register boundary; no helper is substituted.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
 import sys,hashlib,json
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
@@ -60,13 +72,13 @@ def oracle(binary=native.TARGET):
  stimuli=set();alphabet=[0,1,(1<<63)-1,cpu.U64];bases=[0,1,2,3,1<<62,(1<<63)-1,1<<63,cpu.U64-1,cpu.U64];statuses=[0,1,2,cpu.U64]
  for size in range(4):
   for values in itertools.product(alphabet,repeat=size):
-   for split in range(size+1):
+   for split in strict_range(size+1):
     for status in statuses:
      for basis in bases:stimuli.add((status,basis,split,values))
  state=0x115f01d
  for i in range(64):
   values=[]
-  for _ in range(4+i%7):state=(state*6364136223846793005+1442695040888963407)&cpu.U64;values.append(state)
+  for _ in strict_range(4+i%7):state=(state*6364136223846793005+1442695040888963407)&cpu.U64;values.append(state)
   for split in [0,len(values)//2,len(values)]:
    for status in statuses:
     for basis in [1,cpu.U64]:stimuli.add((status,basis,split,tuple(values)))
@@ -82,11 +94,11 @@ def oracle(binary=native.TARGET):
   try:native.analyze(changed)
   except ValueError as e:rejected=str(e)
   else:raise ValueError('native binding accepted mutation')
-  controls.append({'name':name,'va':hex(va),'old':old,'new':new,'inputs':args,'before':before,'after':after,'binding_rejected':rejected})
+  controls.append({'name':name,'va':strict_hex(va),'old':old,'new':new,'inputs':args,'before':before,'after':after,'binding_rejected':rejected})
  cs=capstone.Cs(capstone.CS_ARCH_X86,capstone.CS_MODE_64);rows=[]
  for va in sorted(seen):
   ins=image.fetch(va);raw=blob[ins.off:ins.off+ins.size];independent=list(cs.disasm(raw,va));assert len(independent)==1 and independent[0].size==ins.size
-  rows.append({'va':hex(va),'raw_hex':raw.hex(),'size':ins.size})
+  rows.append({'va':strict_hex(va),'raw_hex':raw.hex(),'size':ins.size})
  return {'inputs':''.join(inputs).encode(),'expected':''.join(expected).encode(),'record':record,'controls':controls,'selected_instructions':rows,'rows':len(stimuli)}
 
 PACKET=ROOT/'research/work-items/RE-014-node115-weighted-fastfold-rust'

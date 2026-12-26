@@ -78,6 +78,18 @@ reference to any of the three: no load, store, compare or
 branch use, no relocation addend naming any of them, no raw
 pointer stored in any allocated data section, no movabs.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
 import argparse
 import hashlib
 import json
@@ -263,7 +275,7 @@ def raw_section_headers(data):
     shoff = struct.unpack_from('<Q', data, 40)[0]
     entsize, count = struct.unpack_from('<HH', data, 58)
     rows = []
-    for i in range(count):
+    for i in strict_range(count):
         vals = struct.unpack_from('<IIQQQQIIQQ', data, shoff + i * entsize)
         rows.append({'type': vals[1], 'address': vals[3],
                      'offset': vals[4], 'size': vals[5],
@@ -285,7 +297,7 @@ def relocations(data):
             continue
         dynsym = headers[s['link']]
         strtab = headers[dynsym['link']]
-        for j in range(s['size'] // s['entsize']):
+        for j in strict_range(s['size'] // s['entsize']):
             r_off, r_info, r_add = struct.unpack_from(
                 '<QQq', data, s['offset'] + j * s['entsize'])
             rtype = r_info & 0xffffffff
@@ -326,12 +338,12 @@ def slot_records(data, rel):
         if kind == 'relative':
             require(entry['type'] == 8 and entry['addend'] == want,
                     f'slot {slot:#x} is not RELATIVE to {want:#x}')
-            out.append({'slot': hex(slot), 'kind': 'relative',
-                        'target': hex(want)})
+            out.append({'slot': strict_hex(slot), 'kind': 'relative',
+                        'target': strict_hex(want)})
         else:
             require(entry['type'] in (6, 7) and entry['symbol'] == want,
                     f'slot {slot:#x} does not name {want}')
-            out.append({'slot': hex(slot), 'kind': 'glob_dat',
+            out.append({'slot': strict_hex(slot), 'kind': 'glob_dat',
                         'symbol': want})
     return out
 
@@ -349,7 +361,7 @@ def bodies(data, fdes):
         require(fde is not None, f'{role} is not an FDE start')
         end = fde['end']
         blob = read(data, start, end - start)
-        out.append({'role': role, 'start': hex(start), 'end': hex(end),
+        out.append({'role': role, 'start': strict_hex(start), 'end': strict_hex(end),
                     'bytes': end - start,
                     'sha256': hashlib.sha256(blob).hexdigest()})
     return out
@@ -368,7 +380,7 @@ def all_pins(data):
     for role in sorted(PINS):
         run_pins(data, role)
         for rel, want, label in PINS[role]:
-            out.append({'body': role, 'site': hex(BODIES[role] + rel),
+            out.append({'body': role, 'site': strict_hex(BODIES[role] + rel),
                         'bytes': want, 'label': label})
     return out
 
@@ -380,7 +392,7 @@ def string_records(data):
         got = read(data, va, length)
         require(got == text.encode(),
                 f'string {role} at {va:#x} changed')
-        out.append({'role': role, 'address': hex(va),
+        out.append({'role': role, 'address': strict_hex(va),
                     'length': length, 'text': text})
     return out
 
@@ -397,10 +409,10 @@ def decode_str_cell(data, rel, va):
     length, dword_a, dword_b = struct.unpack(
         '<QII', read(data, va + 8, 16))
     text = read(data, ptr, length).decode()
-    return {'cell': hex(va), 'size': 0x18,
+    return {'cell': strict_hex(va), 'size': 0x18,
             'file_value_at_0x00': 0,
             'relocation_at_0x00': 'R_X86_64_RELATIVE',
-            'str_pointer': hex(ptr), 'str_length': length,
+            'str_pointer': strict_hex(ptr), 'str_length': length,
             'dword_at_0x10': dword_a, 'dword_at_0x14': dword_b,
             'text': text}
 
@@ -496,25 +508,25 @@ def error_vtable_record(data, rel, fdes):
             'error-value vtable size/align changed')
     require(meth_e['addend'] in fdes,
             'error-value vtable method is not an FDE start')
-    return {'base': hex(ERROR_VTABLE),
-            'drop_cell': hex(ERROR_VTABLE),
-            'drop_in_place': hex(drop_e['addend']),
-            'size_cell': hex(ERROR_VTABLE + 8), 'size': size,
-            'align_cell': hex(ERROR_VTABLE + 0x10), 'align': align,
-            'method_cell': hex(ERROR_VTABLE + 0x18),
-            'method': hex(meth_e['addend'])}
+    return {'base': strict_hex(ERROR_VTABLE),
+            'drop_cell': strict_hex(ERROR_VTABLE),
+            'drop_in_place': strict_hex(drop_e['addend']),
+            'size_cell': strict_hex(ERROR_VTABLE + 8), 'size': size,
+            'align_cell': strict_hex(ERROR_VTABLE + 0x10), 'align': align,
+            'method_cell': strict_hex(ERROR_VTABLE + 0x18),
+            'method': strict_hex(meth_e['addend'])}
 
 
 def relro_record(data):
     phoff = struct.unpack_from('<Q', data, 32)[0]
     phentsize, phnum = struct.unpack_from('<HH', data, 54)
-    for i in range(phnum):
+    for i in strict_range(phnum):
         p_type, _, _, p_va, _, _, p_memsz, _ = struct.unpack_from(
             '<IIQQQQQQ', data, phoff + i * phentsize)
         if p_type == 0x6474e552:  # PT_GNU_RELRO
             require(p_va <= CELLS_LO and TABLE_HI <= p_va + p_memsz,
                     'PT_GNU_RELRO does not cover the cells and table')
-            return {'start': hex(p_va), 'end': hex(p_va + p_memsz),
+            return {'start': strict_hex(p_va), 'end': strict_hex(p_va + p_memsz),
                     'covers_cells_and_table': True}
     raise ValueError('no PT_GNU_RELRO segment')
 
@@ -546,7 +558,7 @@ def _rip_refs(raw, tb, lo, hi, fdes, starts):
         if i >= 0:
             f = fdes[starts[i]]
             if f['start'] <= va < f['end']:
-                return hex(f['start'])
+                return strict_hex(f['start'])
         return None
 
     refs = []
@@ -556,8 +568,8 @@ def _rip_refs(raw, tb, lo, hi, fdes, starts):
         disp = struct.unpack_from('<i', raw, m.start() + 3)[0]
         target = tb + m.start() + 7 + disp
         if lo <= target < hi:
-            refs.append({'site': hex(tb + m.start()),
-                         'target': hex(target),
+            refs.append({'site': strict_hex(tb + m.start()),
+                         'target': strict_hex(target),
                          'kind': RIP_KINDS[raw[m.start() + 1]],
                          'in_body': in_body(tb + m.start())})
     pat2 = re.compile(rb'(' + RIP_OPS + rb')(' + RIP_MODRM + rb')')
@@ -567,8 +579,8 @@ def _rip_refs(raw, tb, lo, hi, fdes, starts):
         disp = struct.unpack_from('<i', raw, m.start() + 2)[0]
         target = tb + m.start() + 6 + disp
         if lo <= target < hi:
-            refs.append({'site': hex(tb + m.start()),
-                         'target': hex(target),
+            refs.append({'site': strict_hex(tb + m.start()),
+                         'target': strict_hex(target),
                          'kind': RIP_KINDS[raw[m.start()]],
                          'in_body': in_body(tb + m.start()),
                          'form': 'no_rex'})
@@ -606,8 +618,8 @@ def text_census(data, fdes):
             j = raw.find(needle, pos)
             if j < 0:
                 break
-            movabs.append({'cell': hex(cell),
-                           'site': hex(tb + j)})
+            movabs.append({'cell': strict_hex(cell),
+                           'site': strict_hex(tb + j)})
             pos = j + 1
     require(movabs == [], 'a movabs immediate names a cell')
 
@@ -618,7 +630,7 @@ def text_census(data, fdes):
         for m in re.finditer(rb'[\xe8\xe9]....', raw):
             disp = struct.unpack_from('<i', raw, m.start() + 1)[0]
             if tb + m.start() + 5 + disp == target:
-                hits.append(hex(tb + m.start()))
+                hits.append(strict_hex(tb + m.start()))
         require(hits == [], f'a direct rel32 branch reaches {role}')
         direct[role] = hits
 
@@ -640,8 +652,8 @@ def data_census(data, rel):
             continue
         for cell in CELLS:
             if cell <= entry['addend'] < cell + 0x18:
-                addend_hits.append({'at': hex(off),
-                                    'addend': hex(entry['addend'])})
+                addend_hits.append({'at': strict_hex(off),
+                                    'addend': strict_hex(entry['addend'])})
     require(addend_hits == [],
             'a relocation addend names one of the cells')
     raw_hits = []
@@ -651,15 +663,15 @@ def data_census(data, rel):
         if s['name'] == '.text' or s['name'].startswith('.rela'):
             continue
         blob = data[s['offset']:s['offset'] + s['size']]
-        for i in range(0, len(blob) - 7, 8):
+        for i in strict_range(0, len(blob) - 7, 8):
             v = struct.unpack_from('<Q', blob, i)[0]
             if v in CELLS:
                 raw_hits.append({'section': s['name'],
-                                 'at': hex(s['address'] + i)})
+                                 'at': strict_hex(s['address'] + i)})
     require(raw_hits == [], 'a raw data qword names one of the cells')
-    landing = sorted(hex(o) for o in rel['map']
+    landing = sorted(strict_hex(o) for o in rel['map']
                      if CELLS_LO <= o < CELLS_HI)
-    require(landing == [hex(c) for c in CELLS],
+    require(landing == [strict_hex(c) for c in CELLS],
             'relocations landing in the three cells changed')
     return {'relocation_addends_into_cells': addend_hits,
             'raw_qwords_naming_cells': raw_hits,

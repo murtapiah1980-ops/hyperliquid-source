@@ -19,6 +19,12 @@ binary-wide census starts from a raw byte scan of .text (a superset
 of every instruction-boundary reference) and validates each candidate
 against the decoded rows of its containing FDE.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
 import hashlib
 import json
 import re
@@ -154,7 +160,7 @@ def _rela_entries(data, secs):
             continue
         blob = _section_bytes(data, secs, sec['address'],
                               sec['address'] + sec['size'])
-        for off in range(0, len(blob) - 23, 24):
+        for off in strict_range(0, len(blob) - 23, 24):
             r_offset, r_info, r_addend = struct.unpack_from('<QQq', blob, off)
             entries.append((r_offset, r_info & 0xFFFFFFFF, r_info >> 32,
                             r_addend))
@@ -394,7 +400,7 @@ def _raw_slot_scan(data, secs, slot):
     va0, fo0, size = text_sec['address'], text_sec['offset'], text_sec['size']
     blob = data[fo0:fo0 + size]
     out = {}
-    for i in range(size - 7):
+    for i in strict_range(size - 7):
         va = va0 + i
         b0, b1 = blob[i], blob[i + 1]
         if b0 == 0xFF and b1 in (0x15, 0x25):

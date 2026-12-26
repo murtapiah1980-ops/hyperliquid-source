@@ -1,6 +1,12 @@
 """Authorized offline node115 signed-pair numeric projections and Rust comparison.
 Selected CVTSI2SD widths are corrected locally; no helper or captured process runs.
 """
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
 import sys,json,hashlib,struct
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
@@ -75,8 +81,8 @@ def oracle(binary=native.TARGET):
  cs=capstone.Cs(capstone.CS_ARCH_X86,capstone.CS_MODE_64);cs.detail=True;selected=[];conversions=[]
  for va in sorted(seen):
   row=generic.decode(engine.m.read_code,va);raw=bytes(engine.m.read_code(va,row.size));other=list(cs.disasm(raw,va));assert len(other)==1 and other[0].size==row.size
-  selected.append({'va':hex(va),'raw_hex':raw.hex(),'size':row.size})
-  if row.op=='cvtsi2sd':conversions.append({'va':hex(va),'raw_hex':raw.hex(),'source_bytes':other[0].operands[1].size})
+  selected.append({'va':strict_hex(va),'raw_hex':raw.hex(),'size':row.size})
+  if row.op=='cvtsi2sd':conversions.append({'va':strict_hex(va),'raw_hex':raw.hex(),'source_bytes':other[0].operands[1].size})
  assert sorted(c['source_bytes'] for c in conversions)==[4,4,8,8]
  controls=[]
  for name,va,newraw,args in [('divisor',0x458d50,struct.pack('<d',1e6),(0,1,500000000)),('cap',0x459718,struct.pack('<d',120.0),(1,120,0)),('correction-sign',0x51c9b2a,b'\x99',(0,-1,1000000001))]:
@@ -85,7 +91,7 @@ def oracle(binary=native.TARGET):
   try:native.analyze(changed)
   except ValueError as error:rejected=str(error)
   else:raise ValueError('static binding accepted mutation')
-  controls.append({'name':name,'va':hex(va),'old_hex':old.hex(),'new_hex':newraw.hex(),'inputs':args,'before':before,'after':after,'binding_rejected':rejected})
+  controls.append({'name':name,'va':strict_hex(va),'old_hex':old.hex(),'new_hex':newraw.hex(),'inputs':args,'before':before,'after':after,'binding_rejected':rejected})
  return {'inputs':''.join(inputs).encode(),'expected':''.join(expected).encode(),'record':record,'controls':controls,'selected_instructions':selected,'conversions':conversions,'rows':len(inputs)}
 
 PACKET=ROOT/'research/work-items/RE-014-node115-latency-pair-rust'

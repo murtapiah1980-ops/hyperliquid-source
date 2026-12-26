@@ -1,5 +1,17 @@
 #!/usr/bin/env python3
 """Produce an offline byte-bound certificate for the #115 20-byte record comparator."""
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
 import argparse
 import hashlib
 import json
@@ -53,12 +65,12 @@ def decode_caller_context(data):
         expected = bytes.fromhex(encoded)
         actual = bytes(data[pos:pos + len(expected)])
         demand(actual == expected, 'caller context instruction changed at %#x' % (start + pos))
-        row = {'va': hex(start + pos), 'bytes': actual.hex(), 'instruction': instruction}
+        row = {'va': strict_hex(start + pos), 'bytes': actual.hex(), 'instruction': instruction}
         if actual[0] in (0xe8, 0xe9):
-            row['target'] = hex(start + pos + len(actual) + struct.unpack_from('<i', actual, 1)[0])
+            row['target'] = strict_hex(start + pos + len(actual) + struct.unpack_from('<i', actual, 1)[0])
             demand(int(row['target'], 16) == START, 'caller target changed')
         elif actual[:2] in (b'\x0f\x84', b'\x0f\x85'):
-            row['target'] = hex(start + pos + len(actual) + struct.unpack_from('<i', actual, 2)[0])
+            row['target'] = strict_hex(start + pos + len(actual) + struct.unpack_from('<i', actual, 2)[0])
             demand(int(row['target'], 16) == 0x4e0992c, 'caller branch target changed')
         rows.append(row)
         pos += len(expected)
@@ -83,12 +95,12 @@ def decode_body(body):
         actual = bytes(body[pos:pos + len(expected)])
         demand(actual == expected, 'instruction encoding changed at %#x' % (START + pos))
         va = START + pos
-        row = {'va': hex(va), 'bytes': actual.hex(), 'instruction': text}
+        row = {'va': strict_hex(va), 'bytes': actual.hex(), 'instruction': text}
         if va in BRANCHES:
             displacement = struct.unpack('b', actual[1:2])[0]
             dest = va + len(actual) + displacement
             demand(dest == BRANCHES[va] and START <= dest < END, 'branch target changed')
-            row['target'] = hex(dest)
+            row['target'] = strict_hex(dest)
         rows.append(row)
         pos += len(expected)
     demand(pos == END - START == len(body), 'instruction coverage changed')
@@ -100,8 +112,8 @@ def caller_target(data, file_offset, va):
     demand(len(code) == 5 and code[0] in (0xe8, 0xe9), 'caller opcode changed')
     target = va + 5 + struct.unpack_from('<i', code, 1)[0]
     demand(target == START, 'caller target changed')
-    return {'va': hex(va), 'opcode': 'call' if code[0] == 0xe8 else 'jmp',
-            'bytes': bytes(code).hex(), 'target': hex(target)}
+    return {'va': strict_hex(va), 'opcode': 'call' if code[0] == 0xe8 else 'jmp',
+            'bytes': bytes(code).hex(), 'target': strict_hex(target)}
 
 
 def extract(data, authenticate=True):
@@ -148,20 +160,20 @@ def extract(data, authenticate=True):
     demand(tuple(int(x['va'], 16) for x in calls) == CALLERS, 'caller census changed')
     return {
         'target_sha256': SHA, 'coordinate': 'ELF virtual address',
-        'window': {'start': hex(START), 'end': hex(END), 'size': len(body),
-                   'file_offset': hex(off(START)), 'sha256': hashlib.sha256(body).hexdigest(),
-                   'fde': hex(FDE), 'fde_file_offset': hex(FDE), 'cie': hex(CIE),
-                   'cie_file_offset': hex(CIE), 'cie_bytes': bytes(data[CIE:CIE + 20]).hex(),
+        'window': {'start': strict_hex(START), 'end': strict_hex(END), 'size': len(body),
+                   'file_offset': strict_hex(off(START)), 'sha256': hashlib.sha256(body).hexdigest(),
+                   'fde': strict_hex(FDE), 'fde_file_offset': strict_hex(FDE), 'cie': strict_hex(CIE),
+                   'cie_file_offset': strict_hex(CIE), 'cie_bytes': bytes(data[CIE:CIE + 20]).hex(),
                    'cie_augmentation': cie['augmentation'],
-                   'fde_encoding': hex(cie['fde_encoding']), 'lsda': None,
+                   'fde_encoding': strict_hex(cie['fde_encoding']), 'lsda': None,
                    'fde_bytes': bytes(data[FDE:FDE + 20]).hex(),
-                   'padding_start': hex(END), 'padding_end': hex(0x54294a0),
+                   'padding_start': strict_hex(END), 'padding_end': hex(0x54294a0),
                    'padding_bytes': padding.hex()},
         'instructions': ins, 'callees': [], 'direct_rel32_candidates': calls,
         'caller_context': {'start': '0x4e09505', 'end': '0x4e0954e', 'bytes': context.hex(),
                            'fde': '0xf25dac', 'fde_start': '0x4e08ed0', 'fde_end': '0x4e09953',
                            'instructions': context_rows},
-        'census_scope': {'start': hex(TEXT_START), 'end': hex(TEXT_END),
+        'census_scope': {'start': strict_hex(TEXT_START), 'end': strict_hex(TEXT_END),
                          'method': 'all byte offsets with e8/e9 followed by signed rel32'},
         'rule': 'AL is one iff both valid sequences of count 20-byte records are bytewise equal',
     }
@@ -185,7 +197,7 @@ def model(left, right, count):
         raise ValueError('invalid record buffers')
     if len(left) < 20 * count or len(right) < 20 * count:
         raise ValueError('invalid record buffers')
-    return all(left[20*i:20*i+20] == right[20*i:20*i+20] for i in range(count))
+    return all(left[20*i:20*i+20] == right[20*i:20*i+20] for i in strict_range(count))
 
 
 def readme(r):

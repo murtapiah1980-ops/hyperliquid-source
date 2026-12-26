@@ -12,6 +12,30 @@ family's array-header writer and of its Compound::end on generated cases, with t
 recording stubs, and compares written bytes, result record and the ordered event list (header lengths, element
 offsets and compound state, buffer allocation and release). The binary is never executed.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
+
+
+def strict_bin(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_bin() refuses bool packet integers")
+    return bin(value)
+
+
+def strict_abs(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_abs() refuses bool packet integers")
+    return abs(value)
 import itertools
 import argparse
 import hashlib
@@ -81,7 +105,7 @@ class Image:
                        if s["type"] != 8 and s["address"] and s["size"]]
         rela = next(s for s in self.secs if s["name"] == ".rela.dyn")
         self.relative, self.imports = {}, {}
-        for pos in range(rela["offset"], rela["offset"] + rela["size"], 24):
+        for pos in strict_range(rela["offset"], rela["offset"] + rela["size"], 24):
             where, info, addend = struct.unpack_from("<QQq", data, pos)
             if info & 0xffffffff == 8:
                 self.relative[where] = addend & M64
@@ -428,7 +452,7 @@ class Machine:
     def flags_logic(self, res, size):
         res &= (1 << size) - 1
         self.zf, self.sf, self.cf, self.of = res == 0, bool(res >> (size - 1)), False, False
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
         return res
 
     def flags_add(self, a, b, size):
@@ -438,7 +462,7 @@ class Machine:
         hb = size - 1
         self.of = (a >> hb) == (b >> hb) and (res >> hb) != (a >> hb)
         self.zf, self.sf = res == 0, bool(res >> (size - 1))
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
         return res
 
     def flags_adc(self, a, b, size):
@@ -448,7 +472,7 @@ class Machine:
         hb = size - 1
         self.of = ((a >> hb) & 1) == ((b >> hb) & 1) and (res >> hb) != ((a >> hb) & 1)
         self.zf, self.sf = res == 0, bool(res >> hb)
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
         return res
 
     def flags_sbb(self, a, b, size):
@@ -458,7 +482,7 @@ class Machine:
         hb = size - 1
         self.of = ((a >> hb) & 1) != ((b >> hb) & 1) and (res >> hb) != ((a >> hb) & 1)
         self.zf, self.sf = res == 0, bool(res >> hb)
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
         return res
 
     def flags_sub(self, a, b, size):
@@ -467,7 +491,7 @@ class Machine:
         hb = size - 1
         self.of = (a >> hb) != (b >> hb) and (res >> hb) != (a >> hb)
         self.zf, self.sf = res == 0, bool(res >> (size - 1))
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
         return res
 
     def cond(self, code, va):
@@ -775,7 +799,7 @@ class Machine:
                 num = ((self.regs[2] & mask) << size) | (self.regs[0] & mask)
                 num -= (num >> (2 * size - 1)) << (2 * size)
                 den = a - ((a >> (size - 1)) << size)
-                q = abs(num) // abs(den)
+                q = strict_abs(num) // strict_abs(den)
                 if (num < 0) != (den < 0):
                     q = -q
                 if not (-(1 << (size - 1)) <= q < (1 << (size - 1))):
@@ -1276,7 +1300,7 @@ def model(c, mut=frozenset()):
             return p
         p["out"] += mp_array(n, mut)
         count = iterations(n, stride_m, mut)
-        for i in (range(count) if count is not None else itertools.count()):
+        for i in (strict_range(count) if count is not None else itertools.count()):
             ev.append(("direct", i * stride_m & M64))
             if fallible():
                 elem_fail()
@@ -1291,7 +1315,7 @@ def model(c, mut=frozenset()):
     cfg = config_word(c["cfg"], mut)
     count = iterations(n, stride_m, mut)
     buf = b""
-    for i in (range(count) if count is not None else itertools.count()):
+    for i in (strict_range(count) if count is not None else itertools.count()):
         ev.append(("compound", i * stride_m & M64, i, len(buf), cfg))
         if fallible():
             elem_fail()
@@ -1363,7 +1387,7 @@ def install(m, image, c):
 
     def memcpy(m):
         dst, src, n = m.regs[7], m.regs[6], m.regs[2]
-        for i in range(n):
+        for i in strict_range(n):
             m.store(dst + i, 1, m.load(src + i, 1))
         m.regs[0] = dst
 
@@ -1575,7 +1599,7 @@ def all_cases(per_body=PER_BODY):
     out = []
     for index, va in enumerate(sorted(BODIES)):
         stream = Stream(f"rmp-seq-newtype/{va:#x}")
-        for k in range(per_body):
+        for k in strict_range(per_body):
             out.append(make_case(stream, va, k, index))
     return out
 
@@ -1611,7 +1635,7 @@ def end_cases(per_fn=END_PER_FN):
         for layout in "ab":
             va = FAMILIES[fam]["end_" + layout]
             stream = Stream(f"rmp-seq-newtype/end/{va:#x}")
-            for k in range(per_fn):
+            for k in strict_range(per_fn):
                 cap = END_CAPS[k % len(END_CAPS)]
                 blen = 0 if cap in (0, DIRECT_MARK) else stream.below(min(cap, BUF_CAP) + 1)
                 c = {"end": va, "fam": fam, "layout": layout, "k": k, "cap": cap, "blen": blen,
@@ -1641,7 +1665,7 @@ def run_end_case(m, c, hdr):
 
     def memcpy(m):
         dst, src, n = m.regs[7], m.regs[6], m.regs[2]
-        for i in range(n):
+        for i in strict_range(n):
             m.store(dst + i, 1, m.load(src + i, 1))
         m.regs[0] = dst
 
@@ -1775,7 +1799,7 @@ def body_facts(image, ext, va):
     if want_hdr is not None and hdr != want_hdr:
         fail(f"body {va:#x} header writer {hdr:#x} is not {want_hdr:#x}")
     if gots != [MALLOC_GOT, ALLOC_ERROR_GOT, FREE_GOT, COUNT_PANIC_GOT]:
-        fail(f"body {va:#x} .got calls {[hex(g) for g in gots]}")
+        fail(f"body {va:#x} .got calls {[strict_hex(g) for g in gots]}")
     imms = [f.get("imm") for _, f in insns if f.get("imm") is not None]
     adds = {f["imm"] for _, f in insns if f["op"] in (0x81, 0x83) and f["reg"] & 7 == 0 and f["rm"][0] == "r"}
     strides = sorted(a for a in adds if a > 0 and -a in adds)
@@ -1786,7 +1810,7 @@ def body_facts(image, ext, va):
     if flags != [FLAG_AT[layout]]:
         fail(f"body {va:#x} tests flag offsets {flags}")
     cfg_offs = sorted({f["rm"][4] for _, f in insns if f["op"] in (0x1b6, 0x1b7, 0xfb6, 0xfb7) and f["rm"][0] == "m"
-                       and f["rm"][1] != "rip" and f["rm"][4] in range(CFG_AT[layout], CFG_AT[layout] + 5)})
+                       and f["rm"][1] != "rip" and f["rm"][4] in strict_range(CFG_AT[layout], CFG_AT[layout] + 5)})
     if CFG_MASK not in imms or BUF_CAP not in imms or (1 << 63) not in [i & M64 for i in imms]:
         fail(f"body {va:#x} lacks the compound constants")
     name_lo = int.from_bytes(EXT_NAME[:8], "little")
@@ -1840,7 +1864,7 @@ def family_scan(image, ext):
         if EXT_MOVABS not in code:
             continue
         calls = []
-        for i in range(len(code) - 4):
+        for i in strict_range(len(code) - 4):
             if code[i] == 0xe8:
                 t = (va + i + 5 + struct.unpack_from("<i", code, i + 1)[0]) & M64
                 if t in ends:

@@ -14,6 +14,28 @@ memcmp and the two panic helpers) are recorded stubs; their arguments are checke
 
 Usage: python3 tools/order_gate_checks_115.py --out <folder>
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
+
+
+def strict_bin(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_bin() refuses bool packet integers")
+    return bin(value)
+
+
+def strict_isinstance_int(value):
+    return isinstance(value, int) and not isinstance(value, bool)
 import argparse
 import bisect
 import collections
@@ -202,13 +224,13 @@ class Machine(cpu.Machine):
                 res = (value << count) & mask
                 carry = bool((value >> (bits - count)) & 1) if count <= bits else False
                 of = bool(res >> (bits - 1)) ^ carry if count == 1 else None
-                self.flags = [carry, res == 0, bool(res >> (bits - 1)), of, bin(res & 0xFF).count('1') % 2 == 0]  # sal/shld/shrd define PF
+                self.flags = [carry, res == 0, bool(res >> (bits - 1)), of, strict_bin(res & 0xFF).count('1') % 2 == 0]  # sal/shld/shrd define PF
                 return res
             if kind in (2, 3) and self.flags[0] is None:
                 self.flags = [None, self.flags[1], self.flags[2], None, self.flags[4]]  # rcl/rcr leave PF unchanged
                 return None
             res, carry = value, bool(self.flags[0])
-            for _ in range(count % (bits + 1) if kind in (2, 3) else count % bits):
+            for _ in strict_range(count % (bits + 1) if kind in (2, 3) else count % bits):
                 if kind == 0:                                    # rol
                     carry = bool(res >> (bits - 1))
                     res = ((res << 1) | carry) & mask
@@ -271,7 +293,7 @@ class Machine(cpu.Machine):
             carry = bool(pair >> (count - 1) & 1)
         self.write(operand, bits, res)
         of = bool(value >> (bits - 1)) != bool(res >> (bits - 1)) if count == 1 else None
-        self.flags = [carry, res == 0, bool(res >> (bits - 1)), of, bin(res & 0xFF).count('1') % 2 == 0]  # sal/shld/shrd define PF
+        self.flags = [carry, res == 0, bool(res >> (bits - 1)), of, strict_bin(res & 0xFF).count('1') % 2 == 0]  # sal/shld/shrd define PF
 
     def step(self):
         insn = self.image.fetch(self.pc)
@@ -317,7 +339,7 @@ def new_machine(image, hooks):
 
 def run(m, start):
     m.pc = start
-    for _ in range(STEP_LIMIT):
+    for _ in strict_range(STEP_LIMIT):
         try:
             m.step()
         except cpu.Done as done:
@@ -337,7 +359,7 @@ def put_word(m, at, value, size=8):
 def memcmp_hook(m):
     a, b, n = (m.get(r, 64) for r in (RDI, RSI, RDX))
     m.log.append(("cmp", n))
-    for i in range(n):
+    for i in strict_range(n):
         x, y = m.mem[a + i], m.mem[b + i]
         if x != y:
             return (x - y) & U64
@@ -398,8 +420,8 @@ def movw_status_constants(image, body):
 def gen_resolve(rng):
     n1 = rng.pick((1, 1, 2, 4))
     n2 = rng.pick((1, 2, 3, 6))
-    kinds = [rng.pick((0, 1, 2, 3, 4, 5, 6, 7, 8, 8, 9, 10, 0x40, 0xff)) for _ in range(n2)]
-    index = [rng.below(n2 + (2 if rng.below(9) == 0 else 0)) for _ in range(n1)]
+    kinds = [rng.pick((0, 1, 2, 3, 4, 5, 6, 7, 8, 8, 9, 10, 0x40, 0xff)) for _ in strict_range(n2)]
+    index = [rng.below(n2 + (2 if rng.below(9) == 0 else 0)) for _ in strict_range(n1)]
     idx = rng.below(n1 + (1 if rng.below(10) == 0 else 0))
     kind = kinds[index[idx]] if idx < n1 and index[idx] < n2 else 0
     mult = 10 ** (8 - kind) if kind <= 8 else 1
@@ -461,7 +483,7 @@ def resolve_eval(image, c, flaw=None):
         ok = how == "panic" and a == exp[1] and b[:len(exp[2])] == exp[2]
     else:
         ok = (how, a, b) == exp
-    kind = "panic-" + a if how == "panic" else STATUS.get(a, hex(a))
+    kind = "panic-" + a if how == "panic" else STATUS.get(a, strict_hex(a))
     return ok, f"{kind} kind={'big' if (c.kinds[c.index[c.idx]] if c.idx < len(c.index) and c.index[c.idx] < len(c.kinds) else 0) > 8 else 'ok'}", "-", m
 
 
@@ -473,7 +495,7 @@ LEAF_CAP = 11
 def gen_keys(rng, n):
     if type(n) is not int:
         raise ValueError('gen_keys requires exact int n')
-    prefix = bytes(rng.below(256) for _ in range(rng.pick((0, 4, 16, 19))))
+    prefix = bytes(rng.below(256) for _ in strict_range(rng.pick((0, 4, 16, 19))))
     seen, keys = set(), []
     while len(keys) < n:
         k = (prefix + bytes(rng.below(256) for _ in range(20)))[:20]
@@ -487,14 +509,14 @@ def build_tree(rng, pairs, height):
     if height == 0:
         return ("leaf", pairs)
     cap, low = [LEAF_CAP], [1]
-    for _ in range(height):
+    for _ in strict_range(height):
         cap.append(12 * cap[-1] + LEAF_CAP)
         low.append(1 + 2 * low[-1])
     k = 1 + rng.below(3)
     while k > 1 and k + (k + 1) * low[height - 1] > len(pairs):
         k -= 1
     sizes = [low[height - 1]] * (k + 1)
-    for _ in range(len(pairs) - k - sum(sizes)):
+    for _ in strict_range(len(pairs) - k - sum(sizes)):
         j = rng.below(k + 1)
         if sizes[j] < cap[height - 1]:
             sizes[j] += 1
@@ -637,7 +659,7 @@ def ring_eval(image, c, flaw=None):
 def make_market(rng):
     box = make_set(rng)
     nreg = rng.pick((1, 2, 3, 5))
-    regs = [rng.word() for _ in range(nreg)]
+    regs = [rng.word() for _ in strict_range(nreg)]
     idx = rng.below(nreg + (1 if rng.below(8) == 0 else 0))
     key = pick_key(rng, box, box.keys)
     stage = rng.pick(("early", "mid", "late", "late", "late", "late"))
@@ -743,7 +765,7 @@ def market_eval(image, c, flaw=None):
         ok = how == "panic" and b[:4] == exp[2][:4] and log == exp[3]
     else:
         ok = (how, a, b, log) == exp
-    name = "panic-bounds" if how == "panic" else STATUS.get(a, hex(a))
+    name = "panic-bounds" if how == "panic" else STATUS.get(a, strict_hex(a))
     sig = "+".join(entry[0] for entry in log) or "-"
     return ok, f"{c.box.kind}-set -> {name}", sig, m
 
@@ -765,9 +787,9 @@ def gen_bound(rng, slot):
 def make_margin(rng):
     nidx = rng.pick((1, 2, 3))
     nrec = rng.pick((1, 2, 3, 5))
-    kinds = [rng.below(12) for _ in range(nrec)]
+    kinds = [rng.below(12) for _ in strict_range(nrec)]
     index = []
-    for _ in range(nidx):
+    for _ in strict_range(nidx):
         x, y = rng.below(nrec + (1 if rng.below(12) == 0 else 0)), rng.below(nrec + (1 if rng.below(12) == 0 else 0))
         index.append((y, x))
     idx = rng.below(nidx + (1 if rng.below(10) == 0 else 0))
@@ -921,7 +943,7 @@ def margin_eval(image, c, flaw=None):
         if isinstance(want, tuple) and want[1] is None and b is not None:     # lower bound absent: the field is stack garbage
             b = (b[0], None, b[2])
         ok = (how, a, b, log) == exp
-        name = STATUS.get(a, hex(a))
+        name = STATUS.get(a, strict_hex(a))
     sig = "+".join(entry[0] for entry in log) or "-"
     return ok, f"a={'-' if c.a is None else 'set'} b={'-' if c.b is None else 'set'} -> {name}", sig, m
 
@@ -943,7 +965,7 @@ def seed_of(body):
 
 def cases(body, count):
     rng = Lcg(seed_of(body))
-    for _ in range(count):
+    for _ in strict_range(count):
         ALLOC.next = NODES
         yield MAKE[body](rng)
 
@@ -1013,7 +1035,7 @@ def mutation_sites(image, body):
     data, out = image.data, []
     for insn in sweep(image, lo, hi):
         key = insn.key
-        if isinstance(key, int) and 0x70 <= key <= 0x7f:
+        if strict_isinstance_int(key) and 0x70 <= key <= 0x7f:
             out.append((insn.va, "jcc-flip", data[insn.off] ^ 1))
         elif isinstance(key, tuple) and key[0] == 0x0f and 0x80 <= key[1] <= 0x8f:
             out.append((insn.va + 1, "jcc-flip", data[insn.off + 1] ^ 1))

@@ -16,6 +16,10 @@ NaN/Infinity, exact field sets and exact types, records in band order).
 frames.txt, window.txt and MANIFEST.sha256 are likewise exact texts, not
 substring or prefix matches.
 '''
+
+
+def _strict_zip(*iterables):
+    return zip(*iterables, strict=True)
 import argparse
 import hashlib
 import json
@@ -530,7 +534,7 @@ def validate(actual, evidence):
     validate_evidence(evidence)
     if not isinstance(actual, list) or len(actual) != len(evidence['fdes']):
         raise AssertionError('fde record count mismatch')
-    for derived, saved in zip(actual, evidence['fdes']):
+    for derived, saved in _strict_zip(actual, evidence['fdes']):
         _validate_record(derived)
         if derived != saved:
             raise AssertionError('fde record mismatch: %r != %r'

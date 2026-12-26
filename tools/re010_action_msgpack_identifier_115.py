@@ -24,6 +24,28 @@ This tool:
    two depth-restore overflow panics no stub can reach) and that wrong
    reconstructions and corrupted images are rejected.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
+
+
+def strict_bin(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_bin() refuses bool packet integers")
+    return bin(value)
+
+
+def strict_isinstance_int(value):
+    return isinstance(value, int) and not isinstance(value, bool)
 import argparse
 import hashlib
 import json
@@ -103,7 +125,7 @@ class Image:
         self.by_name = {s['name']: s for s in self.secs}
         self.relative = {}
         rd = self.by_name['.rela.dyn']
-        for i in range(rd['size'] // 24):
+        for i in strict_range(rd['size'] // 24):
             off, info, add = struct.unpack_from('<QQq', data, rd['offset'] + i * 24)
             if info & 0xffffffff == 8:
                 self.relative[off] = add
@@ -127,7 +149,7 @@ class Image:
             raise Fault(f'{va:#x} is not a PLT jmp stub')
         slot = va + 6 + struct.unpack('<i', stub[2:])[0]
         rp = self.by_name['.rela.plt']
-        for i in range(rp['size'] // 24):
+        for i in strict_range(rp['size'] // 24):
             off, info, _ = struct.unpack_from('<QQq', self.data, rp['offset'] + i * 24)
             if off == slot and info & 0xffffffff == 7:
                 all_secs = sections(self.data)
@@ -176,7 +198,7 @@ class Image:
         return rows
 
     def table(self, va, n):
-        return [va + struct.unpack('<i', self.read(va + 4 * i, 4))[0] for i in range(n)]
+        return [va + struct.unpack('<i', self.read(va + 4 * i, 4))[0] for i in strict_range(n)]
 
 
 def fde_of(data, start):
@@ -508,7 +530,7 @@ class Machine:
         self.calls, self.trace, self.knob = [], [], knob
         self.result = None
         pc = self.c.start
-        for _ in range(STEP_LIMIT):
+        for _ in strict_range(STEP_LIMIT):
             if not self.c.start <= pc < self.c.end:
                 raise Fault(f'left function at {pc:#x}')
             ins = self.cache.get(pc)
@@ -591,7 +613,7 @@ class Machine:
         r = res & m
         self.flags['z'] = int(r == 0)
         self.flags['s'] = r >> (w - 1) & 1
-        self.flags['p'] = int(bin(r & 0xFF).count('1') % 2 == 0)
+        self.flags['p'] = int(strict_bin(r & 0xFF).count('1') % 2 == 0)
         if kind == 'logic':
             self.flags['c'] = self.flags['o'] = 0
         elif kind == 'sub':
@@ -1033,8 +1055,8 @@ def build_cases():
 def fmt(v):
     if isinstance(v, tuple):
         return '(' + ','.join(fmt(x) for x in v) + ')'
-    if isinstance(v, int):
-        return hex(v) if v > 9 else str(v)
+    if strict_isinstance_int(v):
+        return strict_hex(v) if v > 9 else str(v)
     return str(v)
 
 
@@ -1094,26 +1116,26 @@ def generate(out_dir, data=None):
     for c in copies:
         raw = img.read(c.start, c.end - c.start)
         pads = sorted({s[2] for s in c.sites if s[2]})
-        lines.append('\t'.join([c.label, hex(c.start), hex(c.end), str(c.end - c.start), str(len(c.insns)),
-                                hashlib.sha256(raw).hexdigest(), hex(c.marker_va), hex(c.ext_va),
-                                hex(c.lsda or 0), ','.join(hex(p) for p in pads)]
-                               + [hex(c.by_role[r]) for r in ROLES]
+        lines.append('\t'.join([c.label, strict_hex(c.start), strict_hex(c.end), str(c.end - c.start), str(len(c.insns)),
+                                hashlib.sha256(raw).hexdigest(), strict_hex(c.marker_va), strict_hex(c.ext_va),
+                                strict_hex(c.lsda or 0), ','.join(strict_hex(p) for p in pads)]
+                               + [strict_hex(c.by_role[r]) for r in ROLES]
                                + [','.join(f'{s:#x}={SLOTS[s][0]}' for s in sorted(c.slots))]))
     (out / 'copies.tsv').write_text('\n'.join(lines) + '\n')
 
     # tables.tsv: marker tag -> arm (offset from function start), per copy ------
     lines = ['table\ttag\t' + '\t'.join(f'{c.label}_arm_off' for c in copies) + '\tsame']
-    for t in range(MARKER_TABLE_LEN):
+    for t in strict_range(MARKER_TABLE_LEN):
         offs = [c.marker_arms[t] - c.start for c in copies]
-        lines.append(f'marker\t{t:#04x}\t' + '\t'.join(hex(o) for o in offs) + f'\t{int(len(set(offs)) == 1)}')
-    for t in range(EXT_TABLE_LEN):
+        lines.append(f'marker\t{t:#04x}\t' + '\t'.join(strict_hex(o) for o in offs) + f'\t{int(len(set(offs)) == 1)}')
+    for t in strict_range(EXT_TABLE_LEN):
         offs = [c.ext_arms[t] - c.start for c in copies]
-        lines.append(f'ext\t{t + EXT_TABLE_LO:#04x}\t' + '\t'.join(hex(o) for o in offs)
+        lines.append(f'ext\t{t + EXT_TABLE_LO:#04x}\t' + '\t'.join(strict_hex(o) for o in offs)
                      + f'\t{int(len(set(offs)) == 1)}')
     (out / 'tables.tsv').write_text('\n'.join(lines) + '\n')
     ud2 = [i.va - base.start for i in base.insns if i.op == 'ud2']
     arm_groups = {}
-    for t in range(MARKER_TABLE_LEN):
+    for t in strict_range(MARKER_TABLE_LEN):
         arm_groups.setdefault(base.marker_arms[t] - base.start, []).append(t)
     unreachable_tags = [t for t, a in enumerate(base.marker_arms) if a - base.start in ud2]
 
@@ -1136,7 +1158,7 @@ def generate(out_dir, data=None):
         if i % CASE_STRIDE and want[0][0] not in RARE_KINDS:
             continue
         listed += 1
-        lines.append('\t'.join([str(i), inp.hex() or '-', fmt(peek) if peek else '-', hex(depth), str(flag),
+        lines.append('\t'.join([str(i), inp.hex() or '-', fmt(peek) if peek else '-', strict_hex(depth), str(flag),
                                 fmt(knob), fmt(want[0]), fmt(want[1]) or '-', fmt(want[2])]
                                + ['ok' if g else 'MISMATCH' for g in got_all]))
     (out / 'cases.tsv').write_text('\n'.join(lines) + '\n')
@@ -1196,7 +1218,7 @@ def generate(out_dir, data=None):
 
     summary = {
         'binary_sha256': SHA256,
-        'copies': [hex(c.start) for c in copies],
+        'copies': [strict_hex(c.start) for c in copies],
         'function_bytes': FUNC_SIZE,
         'instructions_per_copy': len(base.insns),
         'copies_same_shape': True,

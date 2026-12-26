@@ -116,6 +116,12 @@ No binary is executed by this tool; the models below are checked
 against each other and against the binary's bytes.
 """
 
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
 import argparse
 import hashlib
 import json
@@ -249,7 +255,7 @@ def compare(a, b):
     a = _checked_bytes(a, "a")
     b = _checked_bytes(b, "b")
     n = min(len(a), len(b))
-    for i in range(n):
+    for i in strict_range(n):
         if a[i] != b[i]:
             return a[i] - b[i]
     if len(a) < len(b):
@@ -263,7 +269,7 @@ def compare_model(a, b):
     """Independent model: memcmp value, else length tiebreak."""
     n = min(len(a), len(b))
     if a[:n] != b[:n]:
-        for i in range(n):
+        for i in strict_range(n):
             if a[i] != b[i]:
                 return a[i] - b[i]
     return (len(a) > len(b)) - (len(a) < len(b))
@@ -277,7 +283,7 @@ def reverse_compare(a, b):
     a = _checked_bytes(a, "a")
     b = _checked_bytes(b, "b")
     n = min(len(a), len(b))
-    for i in range(n):
+    for i in strict_range(n):
         if a[i] != b[i]:
             return b[i] - a[i]
     if len(a) < len(b):
@@ -396,7 +402,7 @@ def find_shortest_separator_model(start, limit):
         return start
     if i < len(limit) - 1 or start[i] + 1 < limit[i]:
         return start[:i] + bytes([start[i] + 1])
-    for j in range(i + 1, len(start)):
+    for j in strict_range(i + 1, len(start)):
         if start[j] != 0xFF:
             return start[:j] + bytes([start[j] + 1])
     return start
@@ -513,13 +519,13 @@ def generate_cases():
     while index < 600:
         la = rng.choice([0, 1, 2, 3, 4, 5, 8, 16, 32])
         lb = rng.choice([0, 1, 2, 3, 4, 5, 8, 16, 32])
-        a = bytes(rng.randrange(256) for _ in range(la))
-        b = bytes(rng.randrange(256) for _ in range(lb))
+        a = bytes(rng.randrange(256) for _ in strict_range(la))
+        b = bytes(rng.randrange(256) for _ in strict_range(lb))
         if rng.randrange(3) == 0 and min(la, lb) > 0:
             # Shared prefix, differ late (or not at all).
             k = rng.randrange(min(la, lb) + 1)
             b = a[:k] + bytes(rng.randrange(256)
-                             for _ in range(lb - k))
+                             for _ in strict_range(lb - k))
         add("compare", a_hex=a.hex(), b_hex=b.hex(),
             out=compare_model(a, b))
 
@@ -530,8 +536,8 @@ def generate_cases():
     while index < 900:
         la = rng.choice([0, 1, 2, 3, 8, 16])
         lb = rng.choice([0, 1, 2, 3, 8, 16])
-        a = bytes(rng.randrange(256) for _ in range(la))
-        b = bytes(rng.randrange(256) for _ in range(lb))
+        a = bytes(rng.randrange(256) for _ in strict_range(la))
+        b = bytes(rng.randrange(256) for _ in strict_range(lb))
         add("reverse_compare", a_hex=a.hex(), b_hex=b.hex(),
             out=reverse_compare_model(a, b))
 
@@ -545,8 +551,8 @@ def generate_cases():
     while index < 1100:
         la = rng.choice([0, 1, 2, 4, 8])
         lb = rng.choice([0, 1, 2, 4, 8])
-        a = bytes(rng.randrange(256) for _ in range(la))
-        b = bytes(rng.randrange(256) for _ in range(lb))
+        a = bytes(rng.randrange(256) for _ in strict_range(la))
+        b = bytes(rng.randrange(256) for _ in strict_range(lb))
         fa, fb = rng.randrange(2), rng.randrange(2)
         add("compare_without_timestamp", a_hex=a.hex(),
             b_hex=b.hex(), flag_a=fa, flag_b=fb,
@@ -563,8 +569,8 @@ def generate_cases():
     while index < 1200:
         la = rng.choice([0, 1, 2, 4, 8])
         lb = rng.choice([0, 1, 2, 4, 8])
-        a = bytes(rng.randrange(256) for _ in range(la))
-        b = bytes(rng.randrange(256) for _ in range(lb))
+        a = bytes(rng.randrange(256) for _ in strict_range(la))
+        b = bytes(rng.randrange(256) for _ in strict_range(lb))
         fa, fb = rng.randrange(2), rng.randrange(2)
         add("reverse_compare_without_timestamp", a_hex=a.hex(),
             b_hex=b.hex(), flag_a=fa, flag_b=fb,
@@ -579,9 +585,9 @@ def generate_cases():
             out=int(equal_without_timestamp_model(a, b)))
     while index < 1400:
         la = rng.choice([0, 1, 2, 3, 8])
-        a = bytes(rng.randrange(256) for _ in range(la))
+        a = bytes(rng.randrange(256) for _ in strict_range(la))
         b = a if rng.randrange(2) else bytes(
-            rng.randrange(256) for _ in range(rng.choice([la, la + 1])))
+            rng.randrange(256) for _ in strict_range(rng.choice([la, la + 1])))
         add("equal_without_timestamp", a_hex=a.hex(), b_hex=b.hex(),
             out=int(equal_without_timestamp_model(a, b)))
 
@@ -596,7 +602,7 @@ def generate_cases():
     while index < 1700:
         n = rng.choice([0, 1, 2, 3, 4, 8, 16])
         key = bytes(rng.choice([0, 1, 0xFE, 0xFF, rng.randrange(256)])
-                    for _ in range(n))
+                    for _ in strict_range(n))
         add("find_short_successor", a_hex=key.hex(),
             out=find_short_successor_model(key).hex())
 
@@ -620,10 +626,10 @@ def generate_cases():
         ll = rng.choice([0, 1, 2, 3, 4, 8])
         start = bytes(rng.choice([0x61, 0x62, 0xFE, 0xFF,
                                   rng.randrange(256)])
-                      for _ in range(ls))
+                      for _ in strict_range(ls))
         limit = bytes(rng.choice([0x61, 0x62, 0xFE, 0xFF,
                                   rng.randrange(256)])
-                      for _ in range(ll))
+                      for _ in strict_range(ll))
         add("find_shortest_separator", a_hex=start.hex(),
             b_hex=limit.hex(),
             out=find_shortest_separator_model(start, limit).hex())
@@ -639,10 +645,10 @@ def generate_cases():
         ll = rng.choice([0, 1, 2, 3, 4, 8])
         start = bytes(rng.choice([0x61, 0x62, 0xFE, 0xFF,
                                   rng.randrange(256)])
-                      for _ in range(ls))
+                      for _ in strict_range(ls))
         limit = bytes(rng.choice([0x61, 0x62, 0xFE, 0xFF,
                                   rng.randrange(256)])
-                      for _ in range(ll))
+                      for _ in strict_range(ll))
         add("reverse_find_shortest_separator", a_hex=start.hex(),
             b_hex=limit.hex(),
             out=reverse_find_shortest_separator_model(
@@ -670,8 +676,8 @@ def generate_cases():
     while index < 2400:
         la = rng.choice([1, 2, 3, 4, 8])
         lb = rng.choice([1, 2, 3, 4, 8])
-        a = bytes(rng.randrange(256) for _ in range(la))
-        b = bytes(rng.randrange(256) for _ in range(lb))
+        a = bytes(rng.randrange(256) for _ in strict_range(la))
+        b = bytes(rng.randrange(256) for _ in strict_range(lb))
         add("is_same_length_immediate_successor", a_hex=a.hex(),
             b_hex=b.hex(),
             out=int(is_same_length_immediate_successor_model(a, b)))

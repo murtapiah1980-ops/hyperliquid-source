@@ -20,6 +20,10 @@ shard contents under an index that still describes the old registry.
 Stale shards are removed only after the new index is written, so a
 failure cannot leave the index pointing at a deleted shard.
 """
+
+
+def _strict_zip(*iterables):
+    return zip(*iterables, strict=True)
 import argparse
 import json
 import os
@@ -133,7 +137,7 @@ def shard_registry(root=ROOT, registry_rel='research/byte-windows.json',
             return
         chunks = []
         cur, cur_sz = [], 40
-        for w, s in zip(rows, encoded):
+        for w, s in _strict_zip(rows, encoded):
             need = len(s) + 1
             if cur and cur_sz + need > max_shard_bytes:
                 chunks.append(cur)

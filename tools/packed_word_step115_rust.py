@@ -1,4 +1,57 @@
 """Qualified packed-word preparation and CAS retry. Captured code stays inert."""
+
+
+def _exact_json_loads(value):
+    if isinstance(value, (bytes, bytearray)):
+        text = bytes(value).decode("utf-8")
+    elif isinstance(value, str):
+        text = value
+    else:
+        raise TypeError(
+            f"exact JSON requires str or UTF-8 bytes, "
+            f"not {type(value).__name__}")
+    if text.startswith("\ufeff"):
+        raise ValueError("exact JSON refuses a byte-order mark")
+
+    def unique_object(pairs):
+        obj = {}
+        for key, item in pairs:
+            if key in obj:
+                raise ValueError(f"duplicate JSON object key: {key!r}")
+            obj[key] = item
+        return obj
+
+    def refuse_constant(name):
+        raise ValueError(f"non-finite JSON constant refused: {name}")
+
+    def finite_float(text_value):
+        number = float(text_value)
+        if number != number or abs(number) == float("inf"):
+            raise ValueError(
+                f"non-finite JSON number refused: {text_value}")
+        return number
+
+    parsed = json.loads(
+        text, object_pairs_hook=unique_object,
+        parse_constant=refuse_constant, parse_float=finite_float)
+
+    def refuse_surrogates(node):
+        if isinstance(node, str):
+            try:
+                node.encode("utf-8")
+            except UnicodeEncodeError:
+                raise ValueError(
+                    "exact JSON refuses lone-surrogate text") from None
+        elif isinstance(node, dict):
+            for key, item in node.items():
+                refuse_surrogates(key)
+                refuse_surrogates(item)
+        elif isinstance(node, list):
+            for item in node:
+                refuse_surrogates(item)
+
+    refuse_surrogates(parsed)
+    return parsed
 from pathlib import Path
 import hashlib
 import itertools
@@ -133,7 +186,7 @@ def native_record(data):
     if len(data) != 105896032 or hashlib.sha256(data).hexdigest() != native.SHA:
         raise ValueError('Wrong node115 capture')
     record = native.analyze(data)
-    if record != json.loads(NATIVE_RECORD.read_bytes()):
+    if record != _exact_json_loads(NATIVE_RECORD.read_bytes()):
         raise ValueError('Existing native certificate differs')
     _, frames = eh_frame_records(data)
     decoder = Cs(CS_ARCH_X86, CS_MODE_64)

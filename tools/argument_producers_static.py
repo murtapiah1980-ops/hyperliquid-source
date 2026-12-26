@@ -61,6 +61,10 @@ same assembly inside big3 and the three s1 caller giants; the
 only shared code is the memcpy slot and the two predicate bodies
 the 0x118 helpers all call.
 """
+
+
+def _strict_zip(*iterables):
+    return zip(*iterables, strict=True)
 import hashlib
 import json
 import re
@@ -3912,14 +3916,14 @@ def analyze(data):
             raise AssertionError(f'{name} memcpy census differs: {mc!r}')
         if _slot_calls(rows, S3_SLOT) != sites:
             raise AssertionError(f'{name} s3 slot sites differ')
-        for site, bind in zip(sites, binds):
+        for site, bind in _strict_zip(sites, binds):
             if _binding_before(rows, 'rdi', site) != bind:
                 raise AssertionError(
                     f'{name} s3 element binding at {_hx(site)} differs')
         ev[name] = {
             'helper': helper, 'helper_output_base_rsp': '0x50',
             'memcpys': [_fmt_memcpy(e) for e in mc]}
-        for site, bind in zip(sites, binds):
+        for site, bind in _strict_zip(sites, binds):
             site_records.append({
                 'site': _hx(site), 'callee': 's3', 'caller_fde': name,
                 'kind': 'helper-output-record-copy',

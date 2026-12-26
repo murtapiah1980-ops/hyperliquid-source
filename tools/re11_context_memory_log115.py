@@ -18,6 +18,34 @@ external programs; the binary is never executed; imports, allocators and out-of-
 stubs named in each part) and compares every case with a pure-Python reconstruction.  Negative controls show
 that wrong reconstructions, corrupted code bytes and out-of-range inputs are detected.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
+
+
+def strict_bin(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_bin() refuses bool packet integers")
+    return bin(value)
+
+
+def strict_abs(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_abs() refuses bool packet integers")
+    return abs(value)
+
+
+def strict_isinstance_int(value):
+    return isinstance(value, int) and not isinstance(value, bool)
 import argparse
 import hashlib
 import json
@@ -81,7 +109,7 @@ class Image:
                        if s["type"] != 8 and s["address"] and s["size"]]
         rela = next(s for s in self.secs if s["name"] == ".rela.dyn")
         self.relative, self.imports = {}, {}
-        for pos in range(rela["offset"], rela["offset"] + rela["size"], 24):
+        for pos in strict_range(rela["offset"], rela["offset"] + rela["size"], 24):
             where, info, addend = struct.unpack_from("<QQq", data, pos)
             if info & 0xffffffff == 8:
                 self.relative[where] = addend & M64
@@ -429,7 +457,7 @@ class Machine:
     def flags_logic(self, res, size):
         res &= (1 << size) - 1
         self.zf, self.sf, self.cf, self.of = res == 0, bool(res >> (size - 1)), False, None
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
         return res
 
     def flags_add(self, a, b, size):
@@ -439,7 +467,7 @@ class Machine:
         hb = size - 1
         self.of = (a >> hb) == (b >> hb) and (res >> hb) != (a >> hb)
         self.zf, self.sf = res == 0, bool(res >> (size - 1))
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
         return res
 
     def flags_adc(self, a, b, size):
@@ -449,7 +477,7 @@ class Machine:
         hb = size - 1
         self.of = ((a >> hb) & 1) == ((b >> hb) & 1) and (res >> hb) != ((a >> hb) & 1)
         self.zf, self.sf = res == 0, bool(res >> hb)
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
         return res
 
     def flags_sbb(self, a, b, size):
@@ -459,7 +487,7 @@ class Machine:
         hb = size - 1
         self.of = ((a >> hb) & 1) != ((b >> hb) & 1) and (res >> hb) != ((a >> hb) & 1)
         self.zf, self.sf = res == 0, bool(res >> hb)
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
         return res
 
     def flags_sub(self, a, b, size):
@@ -468,7 +496,7 @@ class Machine:
         hb = size - 1
         self.of = (a >> hb) != (b >> hb) and (res >> hb) != (a >> hb)
         self.zf, self.sf = res == 0, bool(res >> (size - 1))
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
         return res
 
     def cond(self, code, va):
@@ -1280,7 +1308,7 @@ def rd_memcpy_stub(m):
     dst, src, n = m.regs[7], m.regs[6], m.regs[2]
     if n > 32:
         fail(f"memcpy of {n} bytes")
-    for i in range(n):
+    for i in strict_range(n):
         m.store(dst + i, 1, m.load(src + i, 1))
     m.regs[0] = dst
     m.memcpy_calls += 1
@@ -1353,7 +1381,7 @@ def rd_make_case(s, k):
         n = 0
     elif mode == "near-full":
         n = s.pick((0x3fe, 0x3ff, RD_STACK_LIMIT))
-    top = [rd_rand_word(s) for _ in range(min(n, 2))]
+    top = [rd_rand_word(s) for _ in strict_range(min(n, 2))]
     it[RD_I_SPEC] = s.pick(RD_SPECS)
     if mode == "gate-edge" and op in RD_GATES:
         it[RD_I_SPEC] = RD_GATES[op] - s.pick((0, 1))
@@ -1414,7 +1442,7 @@ def rd_make_case(s, k):
 
 def rd_all_cases():
     s = Stream("re11-context-reads-115")
-    return [rd_make_case(s, k) for k in range(RD_CASES)]
+    return [rd_make_case(s, k) for k in strict_range(RD_CASES)]
 
 
 # ---------------------------------------------------------------- static evidence
@@ -1517,7 +1545,7 @@ def rd_static_evidence(image):
         decoded[f] = rd_sweep_padded(image, lo, hi)
         calls = rd_call_sites(decoded[f], lo, hi)
         if calls != rd_expected_calls(f):
-            fail(f"body {f:#x} has unexpected calls {[(hex(a), k) for a, k, _ in calls]}")
+            fail(f"body {f:#x} has unexpected calls {[(strict_hex(a), k) for a, k, _ in calls]}")
         op, name = names[f]
         funcs[f"{f:#x}"] = {"opcode": f"{op:#x}", "inferred_name": name, "fde_end": f"{hi:#x}",
                             "fde_bytes": hi - lo, "sha256": hashlib.sha256(image.code(lo, hi - lo)).hexdigest(),
@@ -1817,8 +1845,8 @@ def mr_keccak256(data, rate=MR_RATE):
     st = [0] * 25
     padded = bytearray(data) + b"\x01" + bytes((-len(data) - 1) % rate)
     padded[-1] |= 0x80
-    for k in range(0, len(padded), rate):
-        for i in range(rate // 8):
+    for k in strict_range(0, len(padded), rate):
+        for i in strict_range(rate // 8):
             st[i] ^= int.from_bytes(padded[k + 8 * i:k + 8 * i + 8], "little")
         st = mr_keccak_f(st)
     return b"".join(v.to_bytes(8, "little") for v in st[:4])
@@ -1964,7 +1992,7 @@ def mr_step(s, mut):
         lo = s["base"]
         chunk = bytes(s["mem"][lo + src:lo + src + size])
         if "mcopy_forward_overlap" in mut:
-            for i in range(size):
+            for i in strict_range(size):
                 s["mem"][lo + dst + i] = s["mem"][lo + src + i]
         else:
             s["mem"][lo + dst:lo + dst + size] = chunk
@@ -2007,7 +2035,7 @@ def mr_step(s, mut):
 # ---------------------------------------------------------------- harness
 def mr_stack_image(words, lo, hi):
     return b"".join(words[i].to_bytes(32, "little") if i in words else bytes([MR_SLACK_FILL]) * 32
-                    for i in range(lo, hi))
+                    for i in strict_range(lo, hi))
 
 
 def mr_window(c):
@@ -2082,7 +2110,7 @@ def mr_libc_stub(kind):
                 dbuf[doff:doff + n] = bytes([src & 0xff]) * n
             else:
                 sbuf, soff = mr_region_of(m, src, n)
-                if kind == "memcpy" and sbuf is dbuf and abs(soff - doff) < n:
+                if kind == "memcpy" and sbuf is dbuf and strict_abs(soff - doff) < n:
                     fail("memcpy called with overlapping ranges")
                 dbuf[doff:doff + n] = bytes(sbuf[soff:soff + n])
         m.calls.append((kind, dst, src, n))
@@ -2175,7 +2203,7 @@ def mr_make_case(st, op, k):
     c["len"] = n
     stack = {}
     lo, hi = mr_window(c)
-    for i in range(lo, n):
+    for i in strict_range(lo, n):
         stack[i] = mr_rand_word(st)
     top = {MR_KECCAK: 0x500, MR_CODECOPY: 0x500, MR_MCOPY: 0x480}[op]
     if n >= 1:
@@ -2658,7 +2686,7 @@ def lg_model(c, mut=frozenset()):
         out["ret"] = LG_R_UNDERFLOW
         out["drop"] = (vt, ptr, length)
         return out
-    topics = b"".join(lg_topic_bytes(w[n - 3 - i], mut) for i in range(k))
+    topics = b"".join(lg_topic_bytes(w[n - 3 - i], mut) for i in strict_range(k))
     out["n"] = n - 2 - k
     if k:
         out["allocs"].append(32 * k)
@@ -2970,7 +2998,7 @@ def lg_make_case(s, idx):
     put(host, LG_H_LOG_LEN, 8, log_len)
     logs = bytes(s.take(max(log_cap, 1) * LG_LOG_SIZE))
     lo = max(n - 6, 0)
-    words = {i: lg_rand_word(s) for i in range(lo, n)}
+    words = {i: lg_rand_word(s) for i in strict_range(lo, n)}
     if n >= 1:
         words[n - 1] = off_w
     if n >= 2:
@@ -2986,7 +3014,7 @@ def lg_all_cases(image):
     s = Stream("re11-log-emit-115")
     vt_even, vt_odd = image.relative[LG_VT_EVEN_SLOT], image.relative[LG_VT_ODD_SLOT]
     out = []
-    for k in range(LG_CASES):
+    for k in strict_range(LG_CASES):
         c = lg_make_case(s, k)
         c["vt_even"], c["vt_odd"] = vt_even, vt_odd
         out.append(c)
@@ -3260,7 +3288,7 @@ def lg_generate(out):
             res = got["error"]
         elif got["panic"]:
             arg = got["panic"][1]
-            res = f"panic-{got['panic'][0]}@" + (f"{arg:#x}" if isinstance(arg, int) else f"{arg[0]},{arg[1]:#x}")
+            res = f"panic-{got['panic'][0]}@" + (f"{arg:#x}" if strict_isinstance_int(arg) else f"{arg[0]},{arg[1]:#x}")
         else:
             res = f"ret={got['ret']:#x},n={got['n']},gas={got['gas']:#x}"
             if got.get("log") is not None:

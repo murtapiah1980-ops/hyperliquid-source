@@ -24,6 +24,12 @@ with one pure-Python reconstruction.  Allocator, free, vector-grow, memcmp and t
 that record their arguments.  Negative controls show that wrong reconstructions, inverted conditional
 branches in the code bytes and out-of-range inputs are detected.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
 import argparse
 import hashlib
 import json
@@ -225,7 +231,7 @@ def layout(nb, entries, tombs, decoys):
         mem[at + 0x40:at + 0x40 + 32] = payload
     if 0xff not in ctrl:
         fail("table has no EMPTY slot")
-    for i in range(nb):
+    for i in strict_range(nb):
         mem[ctrl_off + i] = ctrl[i]
     for i in range(16):
         mem[ctrl_off + nb + i] = ctrl[i % nb]
@@ -334,7 +340,7 @@ def sort_records(recs, mut):
     if n >= 21 and "sort_always" not in mut:
         return recs, n
     out = list(recs)
-    for i in range(1, n):
+    for i in strict_range(1, n):
         j = i
         cur = out[i]
         if "sort_desc" in mut:
@@ -371,7 +377,7 @@ def flush_model(st, E, F, mut):
         if idx == st["fail_at"]:
             return ("panic", F["col_err"], 8, 0xe0)
         vptr, vcap, k = heap_addr(idx, 0xe0, False), 4, 0
-        for i in range(len(recs)):
+        for i in strict_range(len(recs)):
             if i == vcap:
                 newcap = max(2 * vcap, i + 1, 4) if "growvec_plus" not in mut else vcap + 4
                 k += 1
@@ -457,7 +463,7 @@ def setup(m, c, E, F):
         st["nloggrow"] += 1
         old = mc.load(h + H_PTR, 8)
         buf = mc.add_region(base, newcap * ENTRY, bytes([LOG_FILL]) * (newcap * ENTRY))
-        for i in range(ln * ENTRY):
+        for i in strict_range(ln * ENTRY):
             buf[i] = mc.load(old + i, 1)
         mc.store(h + H_CAP, 8, newcap)
         mc.store(h + H_PTR, 8, base)
@@ -466,8 +472,8 @@ def setup(m, c, E, F):
             mc.regs[r] = CLOBBER
 
     def memcmp(mc):
-        a = bytes(mc.load(mc.regs[7] + i, 1) for i in range(mc.regs[2]))
-        b = bytes(mc.load(mc.regs[6] + i, 1) for i in range(mc.regs[2]))
+        a = bytes(mc.load(mc.regs[7] + i, 1) for i in strict_range(mc.regs[2]))
+        b = bytes(mc.load(mc.regs[6] + i, 1) for i in strict_range(mc.regs[2]))
         for r in (1, 2, 6, 7, 8, 9, 10, 11):
             mc.regs[r] = CLOBBER
         mc.regs[0] = memcmp_ret(a, b)
@@ -482,7 +488,7 @@ def setup(m, c, E, F):
         base = growvec_addr(st["nvec"])
         st["nvec"] += 1
         buf = mc.add_region(base, newcap * REC, bytes([0xcd]) * (newcap * REC))
-        for i in range(oldcap * REC):
+        for i in strict_range(oldcap * REC):
             buf[i] = mc.load(oldptr + i, 1)
         mc.store(out, 4, 0)
         mc.store(out + 8, 8, base)
@@ -521,7 +527,7 @@ def run_case(m, c, E, F, entry):
     host = bytes(region(m, HOST_AT))
     got["host"] = host
     cap, ptr, ln = u(host, H_CAP, 8), u(host, H_PTR, 8), u(host, H_LEN, 8)
-    got["log"] = [bytes(m.load(ptr + i * ENTRY + j, 1) for j in range(ENTRY)) for i in range(ln)]
+    got["log"] = [bytes(m.load(ptr + i * ENTRY + j, 1) for j in strict_range(ENTRY)) for i in strict_range(ln)]
     got["blocks"] = {}
     for base, size in ((lo, hi - lo) for lo, hi, buf in m.regions if HEAP_AT <= lo < GROWVEC_AT):
         got["blocks"][base] = bytes(region(m, base))
@@ -608,7 +614,7 @@ def spec_f124(s, flush):
 def log_state(s):
     cap = 1 + s.below(5)
     ln = cap if s.below(3) == 0 else s.below(cap + 1)
-    return cap, ln, [s.take(ENTRY) for _ in range(ln)]
+    return cap, ln, [s.take(ENTRY) for _ in strict_range(ln)]
 
 
 def emit_case(fn, kind, idx):
@@ -616,7 +622,7 @@ def emit_case(fn, kind, idx):
     spec, f124, _ = spec_f124(s, False)
     cap, ln, init = log_state(s)
     nargs = 3 if kind == "transfer" else 2
-    args = [rand_bytes(s, 20) for _ in range(nargs - 1)] + [rand_value(s)]
+    args = [rand_bytes(s, 20) for _ in strict_range(nargs - 1)] + [rand_value(s)]
     fail_at = s.pick((None,) * 9 + (0, 1)) if s.below(4) == 0 else None
     return {"id": f"{fn:x}-{idx}", "fn": fn, "kind": kind, "spec": spec, "f124": f124, "f125": 0, "cap": cap,
             "len": ln, "init": init, "args": args, "odd": s.below(2), "fail_at": fail_at}
@@ -626,16 +632,16 @@ def flush_case(fn, idx):
     s = Stream(f"flush-{fn:x}-{idx}")
     spec, f124, f125 = spec_f124(s, True)
     cap, ln, init = log_state(s)
-    pool = [s.take(20) for _ in range(1 + s.below(10))]
+    pool = [s.take(20) for _ in strict_range(1 + s.below(10))]
     roll = s.below(20)
     n = 0 if roll == 0 else (1 + s.below(8) if roll < 13 else (9 + s.below(12) if roll < 18 else 21 + s.below(10)))
-    pending = [s.pick(pool) for _ in range(n)]
+    pending = [s.pick(pool) for _ in strict_range(n)]
     order, seen = [], set()
     for a in pool:
         if s.below(10) < 7 and a not in seen:
             seen.add(a)
             order.append((a, bytes(32) if s.below(7) == 0 else s.take(32)))
-    for _ in range(s.below(4)):
+    for _ in strict_range(s.below(4)):
         a = s.take(20)
         if a not in seen:
             seen.add(a)
@@ -653,7 +659,7 @@ def flush_case(fn, idx):
             if other != a:
                 decoys.append((slot, h >> 57, other))
     tombs = []
-    for _ in range(s.below(3)):
+    for _ in strict_range(s.below(3)):
         t = s.below(nb)
         if t not in used:
             used.add(t)
@@ -671,13 +677,13 @@ COUNTS = {"emit": 1700, "flush": 2300}
 
 def all_cases():
     for fn in BURN:
-        for i in range(COUNTS["emit"]):
+        for i in strict_range(COUNTS["emit"]):
             yield emit_case(fn, "burn", i)
     for fn in TRANSFER:
-        for i in range(COUNTS["emit"]):
+        for i in strict_range(COUNTS["emit"]):
             yield emit_case(fn, "transfer", i)
     for fn in FLUSH:
-        for i in range(COUNTS["flush"]):
+        for i in strict_range(COUNTS["flush"]):
             yield flush_case(fn, i)
 
 

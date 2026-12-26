@@ -12,6 +12,16 @@ is compared with independently written Python reconstructions. Every conditional
 flipped and must be caught, and deliberately wrong reconstructions are negative controls. The
 target is read, never executed. Every number in the output comes from ELF bytes or from these runs.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_isinstance_int(value):
+    return isinstance(value, int) and not isinstance(value, bool)
 import argparse
 import copy
 import hashlib
@@ -135,7 +145,7 @@ def rip_leas(image, start):
 def jcc_sites(image, start):
     rows = []
     for insn in body_insns(image, start)[2]:
-        if isinstance(insn.key, int) and 0x70 <= insn.key <= 0x7F:
+        if strict_isinstance_int(insn.key) and 0x70 <= insn.key <= 0x7F:
             rows.append((insn.va, insn.off + insn.size - 2))
         elif isinstance(insn.key, tuple) and len(insn.key) == 2 and 0x80 <= insn.key[1] <= 0x8F:
             rows.append((insn.va, insn.off + insn.size - 5))
@@ -397,7 +407,7 @@ class Machine(cpu.Machine):
         return False
 
     def bytes_at(self, at, n):
-        return bytes(self.load(at + i, 1) for i in range(n))
+        return bytes(self.load(at + i, 1) for i in strict_range(n))
 
     def frame(self):
         return self.get(cpu.RSP, 64)
@@ -663,7 +673,7 @@ def last_dot(name):
     """Index of the last '.' scanning down to index 0, or None."""
     if type(name) is not bytes:
         raise ValueError('last-dot scan requires an exact bytes name')
-    for i in range(len(name) - 1, -1, -1):
+    for i in strict_range(len(name) - 1, -1, -1):
         if name[i] == 0x2E:
             return i
     return None
@@ -874,10 +884,10 @@ def eq_cases():
         for b in words:
             out.append((a, b))
     for n in range(0, 16):
-        base = bytes((0x41 + i * 3) % 0x7F or 0x41 for i in range(n))
+        base = bytes((0x41 + i * 3) % 0x7F or 0x41 for i in strict_range(n))
         out.append((base, base.lower()))
         out.append((base, base.upper()))
-        for i in range(n):
+        for i in strict_range(n):
             flipped = bytearray(base)
             flipped[i] ^= 0x20
             out.append((base, bytes(flipped)))

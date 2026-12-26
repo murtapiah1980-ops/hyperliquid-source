@@ -11,6 +11,10 @@ Standard library only.
 
     python3 tools/staking_validator_nested_key115.py --out <dir>
 """
+
+
+def _strict_zip(*iterables):
+    return zip(*iterables, strict=True)
 import argparse
 import bisect
 import collections
@@ -1831,7 +1835,7 @@ class Lookup:
         else:
             elements = [k + v for k, v in values]
             cap, buf, head, length = self.build_ring(elements, RING_ELEMENT, world["head"], world["spare"])
-            for offset, value in zip((0, 8, 0x10, 0x18), (cap, buf, head, length)):
+            for offset, value in _strict_zip((0, 8, 0x10, 0x18), (cap, buf, head, length)):
                 self.write(S_AT + offset, value)
         self.write(S_AT + 0x58, world["epoch"])
         self.put(SIGNER_AT, world["signer"])
@@ -2057,7 +2061,7 @@ class Gate(Lookup):
         count = machine.regs[RDX]
         left, right = self.data(machine.regs[RDI], count), self.data(machine.regs[RSI], count)
         diff = 0
-        for a, b in zip(left, right):
+        for a, b in _strict_zip(left, right):
             if a != b:
                 diff = a - b
                 break
@@ -2097,7 +2101,7 @@ class Gate(Lookup):
             else:
                 root, height = self.build_tree(elements, MAP_TREE)
                 fields = (NICHE, root, height, len(elements))
-            for offset, value in zip((0, 8, 0x10, 0x18), fields):
+            for offset, value in _strict_zip((0, 8, 0x10, 0x18), fields):
                 self.write(header + offset, value)
             self.map_values[key] = header
 
@@ -2110,7 +2114,7 @@ class Gate(Lookup):
         else:
             cap, buf, head, length = self.build_ring([k + v for k, v in values], RING_ELEMENT, world["head"], world["spare"])
             fields = (cap, buf, head, length)
-        for offset, value in zip((0, 8, 0x10, 0x18), fields):
+        for offset, value in _strict_zip((0, 8, 0x10, 0x18), fields):
             self.write(at + offset, value)
         self.write(at + 0x58, world["epoch"])
 

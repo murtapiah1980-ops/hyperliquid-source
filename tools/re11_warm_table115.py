@@ -16,6 +16,22 @@ real machine code with a small concrete x86-64 evaluator (no external programs, 
 is never executed) and compares every case with one pure-Python reconstruction.  Negative
 controls show that wrong reconstructions and corrupted code bytes are detected.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_bin(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_bin() refuses bool packet integers")
+    return bin(value)
+
+
+def strict_isinstance_int(value):
+    return isinstance(value, int) and not isinstance(value, bool)
 import argparse
 import hashlib
 import json
@@ -82,7 +98,7 @@ class Image:
                        if s["type"] != 8 and s["address"] and s["size"]]
         rela = next(s for s in self.secs if s["name"] == ".rela.dyn")
         self.relative, self.imports = {}, {}
-        for pos in range(rela["offset"], rela["offset"] + rela["size"], 24):
+        for pos in strict_range(rela["offset"], rela["offset"] + rela["size"], 24):
             where, info, addend = struct.unpack_from("<QQq", data, pos)
             if info & 0xffffffff == 8:
                 self.relative[where] = addend & M64
@@ -427,7 +443,7 @@ class Machine:
     def flags_logic(self, res, size):
         res &= (1 << size) - 1
         self.zf, self.sf, self.cf, self.of = res == 0, bool(res >> (size - 1)), False, False  # and/or/xor/test clear CF and OF
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
         return res
 
     def flags_add(self, a, b, size):
@@ -437,7 +453,7 @@ class Machine:
         hb = size - 1
         self.of = ((a >> hb) & 1) == ((b >> hb) & 1) and (res >> hb) != ((a >> hb) & 1)
         self.zf, self.sf = res == 0, bool(res >> hb)
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
         return res
 
     def flags_adc(self, a, b, size):
@@ -447,7 +463,7 @@ class Machine:
         hb = size - 1
         self.of = ((a >> hb) & 1) == ((b >> hb) & 1) and (res >> hb) != ((a >> hb) & 1)
         self.zf, self.sf = res == 0, bool(res >> hb)
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
         return res
 
     def flags_sbb(self, a, b, size):
@@ -457,14 +473,14 @@ class Machine:
         hb = size - 1
         self.of = ((a >> hb) & 1) != ((b >> hb) & 1) and (res >> hb) != ((a >> hb) & 1)
         self.zf, self.sf = res == 0, bool(res >> hb)
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
         return res
 
     def flags_sub(self, a, b, size):
         res = (a - b) & ((1 << size) - 1)
         self.cf, self.of = a < b, bool((((a ^ b) & (a ^ res)) >> (size - 1)) & 1)
         self.zf, self.sf = res == 0, bool(res >> (size - 1))
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
         return res
 
     def cond(self, code, va):
@@ -1155,7 +1171,7 @@ def reserve_model(c, mut=frozenset()):
     if new_items <= limit:
         # rehash in place: FULL -> DELETED, DELETED/EMPTY -> EMPTY, then mirror, then re-seat
         n = t.mask + 1
-        for i in range(0, 16 * ((n + 15) // 16)):
+        for i in strict_range(0, 16 * ((n + 15) // 16)):
             t.ctrl[i] = EMPTY if t.ctrl[i] & 0x80 else DELETED
         if n < 16:
             events.append(("memmove", t.ctrl_at + 16, t.ctrl_at, n))
@@ -1163,7 +1179,7 @@ def reserve_model(c, mut=frozenset()):
         else:
             events.append(("memmove", t.ctrl_at + n, t.ctrl_at, 16))
             t.ctrl[n:n + 16] = t.ctrl[0:16]
-        for i in range(n):
+        for i in strict_range(n):
             if t.ctrl[i] != DELETED:
                 continue
             while True:
@@ -1255,15 +1271,15 @@ def setup_common(m, c, events):
     def memset(mc):
         d, v, n = mc.regs[7], mc.regs[6] & 0xff, mc.regs[2]
         events.append(("memset", d, v, n))
-        for k in range(n):
+        for k in strict_range(n):
             mc.store(d + k, 1, v)
         mc.regs[0] = d
 
     def memmove(mc):
         d, s, n = mc.regs[7], mc.regs[6], mc.regs[2]
         events.append(("memmove", d, s, n))
-        data = [mc.load(s + k, 1) for k in range(n)]
-        for k in range(n):
+        data = [mc.load(s + k, 1) for k in strict_range(n)]
+        for k in strict_range(n):
             mc.store(d + k, 1, data[k])
         mc.regs[0] = d
 
@@ -1311,9 +1327,9 @@ def read_back(m, size):
         return (ctrl_at, mask, growth, items, b"", ())
     if mask > 0x10000:
         fail("table mask out of range")
-    cb = bytes(m.load(ctrl_at + k, 1) for k in range(mask + 1 + 16))
-    rows = tuple((i, bytes(m.load(ctrl_at - (i + 1) * size + k, 1) for k in range(size)))
-                 for i in range(mask + 1) if cb[i] < 0x80)
+    cb = bytes(m.load(ctrl_at + k, 1) for k in strict_range(mask + 1 + 16))
+    rows = tuple((i, bytes(m.load(ctrl_at - (i + 1) * size + k, 1) for k in strict_range(size)))
+                 for i in strict_range(mask + 1) if cb[i] < 0x80)
     return (ctrl_at, mask, growth, items, cb, rows)
 
 
@@ -1410,7 +1426,7 @@ def reserve_cases(kind, total):
     s = Stream(f"re11-warm-table-{kind}")
     out = []
     shapes = ["grow", "cluster", "dense", "inplace", "inplace", "cluster", "static", "huge", "allocfail", "dense"]
-    for n in range(total):
+    for n in strict_range(total):
         shape = shapes[n % len(shapes)] if n >= 60 else ["grow", "inplace", "static", "huge", "allocfail", "dense"][n % 6]
         g = [rand_word(s) for _ in range(6)]
         seed = rand_word(s)
@@ -1438,7 +1454,7 @@ def reserve_cases(kind, total):
             live = min(full // 2 - 1, 2 + s.below(40)) if buckets > 8 else 2
             dead = full - live - s.below(2)
             w0 = s.below(buckets)
-            window = {(w0 + k) & (buckets - 1) for k in range(1 if buckets == 8 else 1 + s.below(6))}
+            window = {(w0 + k) & (buckets - 1) for k in strict_range(1 if buckets == 8 else 1 + s.below(6))}
         c = make_table(s, kind, buckets, live, dead, seed, g, window)
         growth = c["growth"]
         if shape in ("inplace", "cluster"):
@@ -1463,7 +1479,7 @@ def reserve_cases(kind, total):
 def drop_cases(total):
     s = Stream("re11-warm-table-drop")
     out = []
-    for n in range(total):
+    for n in strict_range(total):
         g = [rand_word(s) for _ in range(6)]
         seed = rand_word(s)
         buckets = 0 if n % 11 == 0 else s.pick([4, 8, 16, 32, 64, 128])
@@ -1632,7 +1648,7 @@ def controls(image, cases, results):
 
 
 def ev_text(events):
-    return ";".join(",".join(str(x) if not isinstance(x, int) else f"{x:#x}" for x in e) for e in events) or "-"
+    return ";".join(",".join(str(x) if not strict_isinstance_int(x) else f"{x:#x}" for x in e) for e in events) or "-"
 
 
 def generate(out):

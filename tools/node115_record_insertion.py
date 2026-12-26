@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
 """Bind one node #115 record-insertion leaf using only static stdlib parsing."""
+
+
+def _strict_zip(*iterables):
+    return zip(*iterables, strict=True)
 import argparse
 import bisect
 import hashlib
@@ -119,7 +123,7 @@ class Image:
         rows = [f for f in self.fdes if f['start'] <= start < f['end']]
         require(rows == [expected], 'selected FDE geometry changed')
         result = dict(expected)
-        for key, raw in zip(('fde', 'cie'), FRAME_BYTES[start]):
+        for key, raw in _strict_zip(('fde', 'cie'), FRAME_BYTES[start]):
             off = self.offset(expected[key], 4)
             length = struct.unpack_from('<I', self.data, off)[0] + 4
             body = self.data[off:off + length]

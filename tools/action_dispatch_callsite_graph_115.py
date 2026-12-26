@@ -2,6 +2,12 @@
 """Verify direct-call site relationships around the node #115 Action decoder/router."""
 from __future__ import annotations
 
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
+
 import argparse
 import csv
 import hashlib
@@ -112,7 +118,7 @@ def build_rows(binary: bytes) -> tuple[list[dict[str, str]], dict[str, object]]:
         if actual != EXPECTED[target]:
             raise EvidenceError(
                 f"direct-call census changed for {name}: "
-                f"{[hex(x) for x in actual]} != {[hex(x) for x in EXPECTED[target]]}"
+                f"{[strict_hex(x) for x in actual]} != {[strict_hex(x) for x in EXPECTED[target]]}"
             )
         sites_by_target[target] = list(actual)
         for site, raw in found[target]:

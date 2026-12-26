@@ -1,5 +1,11 @@
 #!/usr/bin/env python3
 """Regenerate a static #115 guarded four-limb addition certificate (stdlib only)."""
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
 import argparse
 import hashlib
 import json
@@ -127,7 +133,7 @@ def collect(data, authenticate=True):
     if len(rela) != 1 or rela[0]['size'] % 24:
         raise ValueError('Unexpected relocation section')
     relocs = []
-    for p in range(rela[0]['offset'], rela[0]['offset'] + rela[0]['size'], 24):
+    for p in strict_range(rela[0]['offset'], rela[0]['offset'] + rela[0]['size'], 24):
         slot, info, addend = struct.unpack_from('<QQq', data, p)
         if addend == START:
             relocs.append({'file_offset': p, 'slot': slot, 'info': info, 'addend': addend})

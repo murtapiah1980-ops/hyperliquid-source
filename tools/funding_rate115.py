@@ -13,6 +13,24 @@ Standard library only.
 """
 
 
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_bin(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_bin() refuses bool packet integers")
+    return bin(value)
+
+
+def strict_abs(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_abs() refuses bool packet integers")
+    return abs(value)
+
+
 import argparse
 import bisect
 import collections
@@ -110,7 +128,7 @@ class Image:
         rela = self.named[".rela.dyn"]
         if rela["size"] % 24:
             raise EvidenceError("truncated RELA section")
-        for at in range(rela["offset"], rela["offset"] + rela["size"], 24):
+        for at in strict_range(rela["offset"], rela["offset"] + rela["size"], 24):
             slot, info, addend = struct.unpack_from("<QQq", self.blob, at)
             yield slot, info & 0xFFFFFFFF, addend, info >> 32
 
@@ -716,7 +734,7 @@ class Machine:
     def read_code(self, va, count):
         offset = self.image.offset(va)
         data = bytearray(self.image.blob[offset:offset + count])
-        for index in range(count):
+        for index in strict_range(count):
             if va + index in self.patches:
                 data[index] = self.patches[va + index]
         return data
@@ -760,7 +778,7 @@ class Machine:
         self.cf = self.of = False
         self.zf = result & MASK[width] == 0
         self.sf = bool(result & SIGN[width])
-        self.pf = bin(result & 0xFF).count("1") % 2 == 0
+        self.pf = strict_bin(result & 0xFF).count("1") % 2 == 0
 
     def add_sub(self, left, right, carry, width, subtract):
         mask = MASK[width]
@@ -775,7 +793,7 @@ class Machine:
             self.of = bool(~(left ^ right) & (left ^ result) & SIGN[width])
         self.zf = result == 0
         self.sf = bool(result & SIGN[width])
-        self.pf = bin(result & 0xFF).count("1") % 2 == 0
+        self.pf = strict_bin(result & 0xFF).count("1") % 2 == 0
         return result
 
     def push(self, value, width=8):
@@ -924,10 +942,10 @@ class Machine:
             left, right = self.xmm[row.a[1]], self.vector(row.b)
             if op == "paddw":
                 self.xmm[row.a[1]] = sum(((((left >> shift) & MASK[size]) + ((right >> shift) & MASK[size])) & MASK[size]) << shift
-                                         for shift in range(0, 128, 8 * size))
+                                         for shift in strict_range(0, 128, 8 * size))
             else:
                 self.xmm[row.a[1]] = sum(((((left >> shift) & MASK[size]) - ((right >> shift) & MASK[size])) & MASK[size]) << shift
-                                         for shift in range(0, 128, 8 * size))
+                                         for shift in strict_range(0, 128, 8 * size))
         elif op == "movzx":
             self.put(row.a, width, self.get(row.b, row.cc))
         elif op == "set":
@@ -1132,7 +1150,7 @@ class Machine:
                 self.put(row.a, width, value)
                 self.zf = value == 0
                 self.sf = bool(value & SIGN[width])
-                self.pf = bin(value & 0xFF).count("1") % 2 == 0
+                self.pf = strict_bin(value & 0xFF).count("1") % 2 == 0
                 if count == 1:
                     self.of = bool(high & SIGN[width]) != bool(value & SIGN[width])
             else:  # a zero count still clears the upper half of a 32-bit register
@@ -1166,7 +1184,7 @@ class Machine:
             else:
                 dividend = (self.regs[RDX] & MASK[width]) << (8 * width) | (self.regs[RAX] & MASK[width])
                 dividend -= (dividend >> (16 * width - 1)) << (16 * width)
-            quotient = abs(dividend) // abs(divisor)
+            quotient = strict_abs(dividend) // strict_abs(divisor)
             if (dividend < 0) != (divisor < 0):
                 quotient = -quotient
             remainder = dividend - quotient * divisor
@@ -1383,7 +1401,7 @@ class Machine:
                 size = {"punpckhbw": 1, "punpckhwd": 2, "punpckhdq": 4}[op]
                 count = 8 // size
                 lanes = []
-                for index in range(count):
+                for index in strict_range(count):
                     shift = 64 + 8 * size * index
                     lanes.append((left_vec >> shift) & MASK[size])
                     lanes.append((right_vec >> shift) & MASK[size])
@@ -1398,7 +1416,7 @@ class Machine:
                 high = (1 << (8 * dst_size - 1)) - 1 if op != "packuswb" else 255
                 lanes = []
                 for value in (left_vec, right_vec):
-                    for index in range(16 // src_size):
+                    for index in strict_range(16 // src_size):
                         lane = (value >> (8 * src_size * index)) & MASK[src_size]
                         if lane & SIGN[src_size]:
                             lane -= 1 << (8 * src_size)
@@ -1424,7 +1442,7 @@ class Machine:
                          "pcmpgtd": 4}[op]
                 bits = 8 * size
                 lanes = 0
-                for at in range(0, 128, bits):
+                for at in strict_range(0, 128, bits):
                     lv = (left_vec >> at) & MASK[size]
                     rv = (right_vec >> at) & MASK[size]
                     if op == "pcmpeqw":
@@ -1470,7 +1488,7 @@ class Machine:
         elif op in ("pcmpeqb", "pcmpeqd"):
             size = 1 if op == "pcmpeqb" else 4
             left, right = self.xmm[row.a[1]].to_bytes(16, "little"), self.vector(row.b).to_bytes(16, "little")
-            lanes = (b"\xff" * size if left[at:at + size] == right[at:at + size] else bytes(size) for at in range(0, 16, size))
+            lanes = (b"\xff" * size if left[at:at + size] == right[at:at + size] else bytes(size) for at in strict_range(0, 16, size))
             self.xmm[row.a[1]] = int.from_bytes(b"".join(lanes), "little")
         elif op == "pmovmskb":
             data = self.xmm[row.b[1]].to_bytes(16, "little")
@@ -1760,7 +1778,7 @@ def split_tree(sorted_items, height, chunks):
     parts = max(2, min(len(sorted_items) + 1, chunks.pop(0) if chunks else 3))
     size = max(1, (len(sorted_items) - (parts - 1)) // parts)
     children, seps, at = [], [], 0
-    for index in range(parts):
+    for index in strict_range(parts):
         last = index == parts - 1
         take = len(sorted_items) - at if last else min(size, max(0, len(sorted_items) - at - (parts - 1 - index)))
         children.append(split_tree(sorted_items[at:at + take], height - 1, chunks))
@@ -1862,7 +1880,7 @@ class Harness:
             slots = [None] * cap
             for index, (key, vec) in enumerate(case.items):
                 slots[(case.head + index) % cap] = (key, vec)
-            for physical in range(cap):
+            for physical in strict_range(cap):
                 at = RING + 32 * physical
                 if slots[physical] is None:
                     memory.put_bytes(at, bytes(32 * [0x9D]))
@@ -1903,7 +1921,7 @@ class Harness:
         memory.reset(USED)
         machine.xmm = [POISON | POISON << 64] * 16
         memory.put_bytes(HEAP_BASE, bytes((index * 29 + 5) & 0xFF for index in range(0x1000)))
-        memory.put_bytes(SELF, bytes((FILL + 3 * index) & 0xFF for index in range(SELF_SIZE)))
+        memory.put_bytes(SELF, bytes((FILL + 3 * index) & 0xFF for index in strict_range(SELF_SIZE)))
         self.case, self.log = case, []
         arena = Arena(memory)
         memory.write(SELF + F_DEFAULT_CLAMP, 8, case.default_clamp)
@@ -1968,7 +1986,7 @@ def pick_key(stream):
 
 def draw_map(stream, key, flavour):
     count = (0, 1, 2, 3, 5)[flavour % 5]
-    keys = [1000 + index * 7 for index in range(count)]
+    keys = [1000 + index * 7 for index in strict_range(count)]
     if count and next(stream) % 3:
         keys[next(stream) % count] = key
     return [(k, draw_float(stream)) for k in keys]
@@ -2008,15 +2026,15 @@ def named_cases():
 def random_cases(count, seed=0xF00D1234):
     stream = lcg(seed)
     out = []
-    for index in range(count):
+    for index in strict_range(count):
         flavour = next(stream) % 12
         key = pick_key(stream)
         total = (0, 1, 2, 3, 5, 6, 9, 15)[next(stream) % 8]
-        keys = sorted({next(stream) % 8 for _ in range(total)} | ({key} if next(stream) % 4 else set()))
+        keys = sorted({next(stream) % 8 for _ in strict_range(total)} | ({key} if next(stream) % 4 else set()))
         items = []
         for stored in keys:
             width = (0, 1, 2, 3, 7, 8, 9, 15, 16, 17, 24, 33)[next(stream) % 12] if next(stream) % 3 else 1 + next(stream) % 5
-            items.append((stored, [draw_float(stream) for _ in range(width)]))
+            items.append((stored, [draw_float(stream) for _ in strict_range(width)]))
         maps = {name: draw_map(stream, key, next(stream)) for name, _ in MAPS}
         clamp = draw_float(stream)
         bad = None
@@ -2225,9 +2243,9 @@ def mutants_of(image, reached):
             if row.imm_at is not None and row.imm_size in (1, 4) and row.op not in ("call", "jmp"):
                 out.append((row.va, "immediate", row.va + row.imm_at, data[row.imm_at], data[row.imm_at] ^ 1))
             for operand in (row.a, row.b):
-                if operand and operand[0] == "m" and operand[1] is not None and 0x20 <= abs(operand[4]) < 0x200:
+                if operand and operand[0] == "m" and operand[1] is not None and 0x20 <= strict_abs(operand[4]) < 0x200:
                     disp = operand[4]
-                    packed = struct.pack("<i", disp) if abs(disp) >= 128 else struct.pack("<b", disp)
+                    packed = struct.pack("<i", disp) if strict_abs(disp) >= 128 else struct.pack("<b", disp)
                     spot = bytes(data).find(packed)
                     if spot >= 0 and bytes(data).count(packed) == 1:
                         out.append((row.va, "displacement", row.va + spot, data[spot], data[spot] ^ 8))
@@ -2332,7 +2350,7 @@ def direct_callers(image, targets):
     rows = []
     start_text, text = image.text_bytes()
     for target in targets:
-        for at in range(len(text) - 5):
+        for at in strict_range(len(text) - 5):
             if text[at] in (0xE8, 0xE9) and start_text + at + 5 + struct.unpack_from("<i", text, at + 1)[0] == target:
                 owner = bisect.bisect_right(image.starts, start_text + at) - 1
                 rows.append(("%#x" % (start_text + at), "call" if text[at] == 0xE8 else "jmp", "%#x" % target, "%#x" % image.starts[owner]))

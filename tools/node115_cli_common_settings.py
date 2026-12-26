@@ -1,5 +1,17 @@
 #!/usr/bin/env python3
 """RE-012 static common output-option producer, bound exclusively to node115."""
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
 import argparse
 import hashlib
 import json
@@ -51,11 +63,11 @@ class Image:
             if section['name'] != '.rela.dyn':
                 continue
             require(section['size'] % 24 == 0, 'RELA entry width')
-            for pos in range(section['offset'], section['offset'] + section['size'], 24):
+            for pos in strict_range(section['offset'], section['offset'] + section['size'], 24):
                 slot, info, addend = struct.unpack_from('<QQq', data, pos)
                 self.relocations.setdefault(slot, []).append(
-                    {'slot': hex(slot), 'type': info & 0xffffffff,
-                     'symbol': info >> 32, 'addend': hex(addend)})
+                    {'slot': strict_hex(slot), 'type': info & 0xffffffff,
+                     'symbol': info >> 32, 'addend': strict_hex(addend)})
 
     def offset(self, va, size):
         _require_fields(self, "sections")
@@ -87,8 +99,8 @@ class Image:
     def writer(self, slot, target):
         _require_fields(self, "relocations")
         actual = self.relocations.get(slot, [])
-        require(actual == [{'slot': hex(slot), 'type': 8, 'symbol': 0,
-                            'addend': hex(target)}], 'exact RELATIVE writer')
+        require(actual == [{'slot': strict_hex(slot), 'type': 8, 'symbol': 0,
+                            'addend': strict_hex(target)}], 'exact RELATIVE writer')
         return actual[0]
 
 
@@ -144,8 +156,8 @@ def read_options(image, spec):
         require(image.relative(call, b'\xff\x15') == 0x64e1cf0,
                 'argument-registration call slot')
         options.append({'order': len(options) + 1, 'longName': name,
-                        'literalVA': hex(name_va), 'length': length,
-                        'initialFlags': hex(flags), 'registration': hex(call)})
+                        'literalVA': strict_hex(name_va), 'length': length,
+                        'initialFlags': strict_hex(flags), 'registration': strict_hex(call)})
     image.writer(0x64e1cf0, 0x1638840)
     require(len(options) == 14, 'complete local registration count')
     return options
@@ -195,12 +207,12 @@ def lsda_table(image, function):
                 'LSDA call interval')
         require(not landing or function['start'] <= function['start'] + landing < function['end'],
                 'LSDA landing interval')
-        sites.append({'start': hex(function['start'] + offset),
-                      'end': hex(function['start'] + offset + length),
-                      'landing': hex(function['start'] + landing) if landing else None,
+        sites.append({'start': strict_hex(function['start'] + offset),
+                      'end': strict_hex(function['start'] + offset + length),
+                      'landing': strict_hex(function['start'] + landing) if landing else None,
                       'action': action})
     require(pos == table_end, 'LSDA exact table end')
-    return {'va': hex(va), 'callSiteEncodingVA': hex(encoding_va),
+    return {'va': strict_hex(va), 'callSiteEncodingVA': strict_hex(encoding_va),
             'typeEncoding': type_encoding, 'typeOffset': type_offset,
             'raw': image.data[start:pos].hex(), 'sites': sites,
             'limits': 'Action/type chains and arbitrary callee unwinding remain unresolved.'}
@@ -215,8 +227,8 @@ def derive(image, spec):
         start, end = int(entry['start'], 16), int(entry['end'], 16)
         fde = image.fde(start, end)
         raw = image.read(start, end - start)
-        functions.append({'name': entry['name'], 'start': hex(start), 'end': hex(end),
-                          'bytes': len(raw), 'fileOffset': hex(image.offset(start, len(raw))),
+        functions.append({'name': entry['name'], 'start': strict_hex(start), 'end': strict_hex(end),
+                          'bytes': len(raw), 'fileOffset': strict_hex(image.offset(start, len(raw))),
                           'sha256': hashlib.sha256(raw).hexdigest(), 'raw': raw.hex(),
                           'fde': fde, 'cie': image.cies[fde['cie']],
                           'exceptionTable': lsda_table(image, fde)})
@@ -224,7 +236,7 @@ def derive(image, spec):
     for table, targets in [(0x64aacf8, [0x561fb30, 0x564e0f0, 0x564e0f0]),
                            (0x64aa908, [0x5620110, 0x5659830, 0x5659830])]:
         require(image.read(table, 24) == struct.pack('<QQQ', 0, 0, 1), 'validator vtable header')
-        vtables.append({'va': hex(table), 'header': [0, 0, 1],
+        vtables.append({'va': strict_hex(table), 'header': [0, 0, 1],
                         'writers': [image.writer(table + 24 + index * 8, target)
                                     for index, target in enumerate(targets)]})
     require(style_names(image) == ['actions', 'recent-actions', 'actions-and-responses'],
@@ -247,7 +259,7 @@ def derive(image, spec):
     factory = image.fde(0x564e1a0, 0x56544a9)
     for site in (0x564e250, 0x564e336):
         require(image.relative(site, b'\xff\x15') == 0x64ebcc8, 'factory call')
-        callers.append({'site': hex(site), 'bytes': image.read(site, 6).hex(),
+        callers.append({'site': strict_hex(site), 'bytes': image.read(site, 6).hex(),
                         'ownerFDE': factory, 'ownership': 'Prior PR2497 context, not new coverage.'})
     return {'schemaVersion': 1, 'targetSHA256': TARGET_SHA256,
             'options': options, 'functions': functions, 'vtables': vtables,

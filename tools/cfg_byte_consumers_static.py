@@ -56,6 +56,18 @@ the bcfg stack slot for unrelated values; those later stores
 are recorded separately and cannot reach the build.
 """
 
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
+
 import hashlib
 import json
 from pathlib import Path
@@ -176,7 +188,7 @@ def segments(data):
     require(phoff + phnum * phentsize <= len(data),
             'program header table is truncated')
     segs = []
-    for i in range(phnum):
+    for i in strict_range(phnum):
         off = phoff + i * phentsize
         p_type = struct.unpack_from('<I', data, off)[0]
         if p_type != 1:
@@ -298,8 +310,8 @@ def accesses(insns, bases, maxva=None, minva=None):
             tail = text[m.end():].strip()
             mem_is_last = not tail.startswith(',')
             rows.append({
-                'va': hex(va),
-                'disp': hex(disp),
+                'va': strict_hex(va),
+                'disp': strict_hex(disp),
                 'width': width_of(text, m.span()),
                 'kind': kind_of(text, mem_is_last),
                 'text': text,
@@ -361,7 +373,7 @@ def analyze(data):
     for role, (a, b) in BODIES.items():
         raw = read(data, segs, a, b - a)
         bodies[role] = {
-            'start': hex(a), 'end': hex(b), 'bytes': b - a,
+            'start': strict_hex(a), 'end': strict_hex(b), 'bytes': b - a,
             'sha256': hashlib.sha256(raw).hexdigest(),
         }
 
@@ -535,8 +547,8 @@ def analyze(data):
                 if disp < base + 0xec and disp + w > base:
                     tail = text[m.end():].strip()
                     rows.append({
-                        'va': hex(va), 'offset': hex(disp - base),
-                        'disp': hex(disp - base),
+                        'va': strict_hex(va), 'offset': strict_hex(disp - base),
+                        'disp': strict_hex(disp - base),
                         'width': w,
                         'kind': kind_of(text,
                                         not tail.startswith(',')),

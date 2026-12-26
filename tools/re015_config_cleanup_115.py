@@ -6,6 +6,18 @@ The few instruction forms decoded below are selected after manual inspection;
 unknown encodings, ambiguous addresses and changed witnesses fail closed.
 """
 
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
+
 import argparse
 import csv
 import hashlib
@@ -216,7 +228,7 @@ def relocation_index(blob, offset, size):
     require(offset >= 0 and size >= 0 and size % 24 == 0 and offset + size <= len(blob),
             'truncated dynamic records')
     found = {}
-    for p in range(offset, offset + size, 24):
+    for p in strict_range(offset, offset + size, 24):
         slot, info, addend = struct.unpack_from('<QQq', blob, p)
         require(slot not in found, 'duplicate relocation slot')
         found[slot] = (info & 0xffffffff, info >> 32, addend, p)
@@ -529,7 +541,7 @@ def time_operands(image):
                                 struct.unpack_from('<I', second, 2)[0])
     require((top, factor, bits, limit) == (921600, 0x91a2b3c5, 43, 90000),
             'hour operands changed')
-    require(all((n * factor) >> bits == n // 3600 for n in range(limit)),
+    require(all((n * factor) >> bits == n // 3600 for n in strict_range(limit)),
             'finite quotient check failed')
     return top, factor, bits, limit
 
@@ -557,7 +569,7 @@ def write_tsv(out, name, fields, rows):
 def hx(x):
     if type(x) not in (int, type(None)):
         raise ValueError('hx requires exact int/None x')
-    return '' if x is None else hex(x)
+    return '' if x is None else strict_hex(x)
 
 
 def produce(image, out):
@@ -844,7 +856,7 @@ def produce(image, out):
         'periodic_name_slot_va': hx(0x646e9f0), 'periodic_name_relocation_file_offset': hx(image.relocation(0x646e9f0)['offset']),
         'periodic_name_va': hx(periodic_ptr), 'periodic_name_length': periodic_len,
         'periodic_name': periodic.decode('ascii'), 'retry_count': count,
-        'retry_delay_bits': [delay_bytes[i:i + 8].hex() for i in range(0, len(delay_bytes), 8)],
+        'retry_delay_bits': [delay_bytes[i:i + 8].hex() for i in strict_range(0, len(delay_bytes), 8)],
         'retry_delay_binary64_values': list(delays), 'short_path_limit': short_limit,
         'hour_comparison_limit': limit, 'hour_overflow_limit': top,
         'hour_factor': hx(factor), 'hour_shift': shift,
@@ -871,8 +883,8 @@ def compare_historical(current, historical):
     old_mask = struct.unpack('<Q', old.read(0x13cbba9, 8, True))[0]
     require(old_bound == 32 and old_mask == 0x1000400a1, 'historical policy changed')
     new_mode, new_bound, new_mask = policy_operands(current.read(0x1563fc9, 46, True))
-    old_indices = [i for i in range(old_bound + 1) if old_mask & (1 << i)]
-    new_indices = [i for i in range(new_bound + 1) if new_mask & (1 << i)]
+    old_indices = [i for i in strict_range(old_bound + 1) if old_mask & (1 << i)]
+    new_indices = [i for i in strict_range(new_bound + 1) if new_mask & (1 << i)]
     old_names = [name_entry(old, NAME_TABLE_94, i) for i in old_indices]
     new_names = [name_entry(current, NAME_TABLE_115, i) for i in new_indices]
     require([r['text'] for r in old_names] == [r['text'] for r in new_names],

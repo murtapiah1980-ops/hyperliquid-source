@@ -12,6 +12,18 @@ and compares every case with an independent pure-Python reconstruction.
 Negative controls show that wrong reconstructions and corrupted code bytes are
 detected.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_bin(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_bin() refuses bool packet integers")
+    return bin(value)
 import argparse
 import hashlib
 import json
@@ -97,7 +109,7 @@ class Image:
                        if s["type"] != 8 and s["address"] and s["size"]]
         rela = next(s for s in self.secs if s["name"] == ".rela.dyn")
         self.relative = {}
-        for pos in range(rela["offset"], rela["offset"] + rela["size"], 24):
+        for pos in strict_range(rela["offset"], rela["offset"] + rela["size"], 24):
             where, info, addend = struct.unpack_from("<QQq", data, pos)
             if info & 0xffffffff == 8:
                 self.relative[where] = addend & M64
@@ -371,7 +383,7 @@ class Machine:
     def flags_logic(self, res, size):
         res &= (1 << size) - 1
         self.zf, self.sf, self.cf, self.of = res == 0, bool(res >> (size - 1)), False, False
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
         return res
 
     def flags_add(self, a, b, size):
@@ -381,7 +393,7 @@ class Machine:
         hb = size - 1
         self.of = ((a >> hb) & 1) == ((b >> hb) & 1) and (res >> hb) != ((a >> hb) & 1)
         self.zf, self.sf = res == 0, bool(res >> hb)
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
         return res
 
     def flags_sbb(self, a, b, size):
@@ -391,7 +403,7 @@ class Machine:
         hb = size - 1
         self.of = ((a >> hb) & 1) != ((b >> hb) & 1) and (res >> hb) != ((a >> hb) & 1)
         self.zf, self.sf = res == 0, bool(res >> hb)
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
         return res
 
     def flags_sub(self, a, b, size):
@@ -400,7 +412,7 @@ class Machine:
         hb = size - 1
         self.of = ((a >> hb) & 1) != ((b >> hb) & 1) and (res >> hb) != ((a >> hb) & 1)
         self.zf, self.sf = res == 0, bool(res >> hb)
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
         return res
 
     def cond(self, code, va):
@@ -790,7 +802,7 @@ def validate(c, mut=frozenset()):
             count, ptr = c.u64(0x198), c.u64(0x190)
             if count == 0:
                 return _err(0x13)
-            for i in range(1 if "blob-scan-first-only" in mut else count):
+            for i in strict_range(1 if "blob-scan-first-only" in mut else count):
                 if c.record_byte(ptr, 32 * i) != 1:
                     return _err(0x16)
             over = count >= c.u64(0x228) if "blob-max-ge" in mut else count > c.u64(0x228)
@@ -819,7 +831,7 @@ def admit(c, rev, floor_off, cap_on, cap, cost_words, mut=frozenset()):
     count, total = 0, 0
     if c.u8(0x111) and c.u64(0xa0):
         count, ptr = c.u64(0xa0), c.u64(0x98)
-        for i in range(count):
+        for i in strict_range(count):
             total += c.record_word(ptr, 0x10 + (0x28 if "record-stride-0x28" in mut else 0x30) * i)
             if total > M64:
                 return {"stop": "panic", "panic": "sum_overflow", "args": None}
@@ -903,7 +915,7 @@ def path(c, data, sched, rev, floor_off, cap_on, cap, mut=frozenset()):
     count, total = 0, 0
     if c.u8(0x111) and c.u64(0xa0):
         count, ptr = c.u64(0xa0), c.u64(0x98)
-        for i in range(count):
+        for i in strict_range(count):
             total += c.record_word(ptr, 0x10 + 0x30 * i)
             if total > M64:
                 return {"stop": "panic", "panic": (0x6437408, "add")}
@@ -1054,7 +1066,7 @@ def path_cases():
         put(tx, 0xd0, 8, auths)
         put(tx, 0xd8, 8, limit)
         recs = bytearray()
-        for i in range(accesses):
+        for i in strict_range(accesses):
             rec = bytearray(0x30)
             put(rec, 0x10, 8, keys_each[i])
             recs += rec
@@ -1101,7 +1113,7 @@ def path_cases():
                     sched[off] = s.pick(big)
         if s.below(4) == 0:
             sched[0x178] = sched[0xf0]
-        keys = [s.pick([0, 1, 3, 1 << 59, M64 // 2]) for _ in range(n)]
+        keys = [s.pick([0, 1, 3, 1 << 59, M64 // 2]) for _ in strict_range(n)]
         auths = s.pick([0, 0, 1, 2, 1 << 62, M64])
         tx, recs = tx_for(length, s.below(2), n, keys, auths, s.pick([0, 21000, 53000, 1 << 40, M64]))
         cases.append(("random", tx, recs, data, sched, s.below(16), s.below(2), s.below(2),
@@ -1239,11 +1251,11 @@ def validate_cases(boundaries):
                         cases.append(("grid-initcode", ctx, [1]))
     for _ in range(1300):
         ctx = _base_ctx(s.pick(list(range(0, 17))), s.pick([0, 1, 2, 3, 3, 3, 4, 5]))
-        for _ in range(1 + s.below(5)):
+        for _ in strict_range(1 + s.below(5)):
             off, size, pool = s.pick(fields)
             put(ctx, off, size, s.pick(pool))
         count = min(int.from_bytes(ctx[0x198:0x1a0], "little"), 7)
-        recs = [s.pick([1, 1, 1, 0, 2, 0x81]) for _ in range(count)]
+        recs = [s.pick([1, 1, 1, 0, 2, 0x81]) for _ in strict_range(count)]
         cases.append(("random", ctx, recs))
     return cases
 
@@ -1284,7 +1296,7 @@ def admit_cases():
         put(tx, 0xd0, 8, s.pick([0, 3, 7]))
         put(tx, 0xd8, 8, s.pick(vals))
         recs = bytearray()
-        for _ in range(n):
+        for _ in strict_range(n):
             rec = bytearray(s.take(0x30))
             put(rec, 0x10, 8, s.pick([0, 1, 2, 5, 1 << 63, M64]))
             recs += rec
@@ -1334,7 +1346,7 @@ def static_evidence(image, fdes):
 
 def _fmt_ctx(ctx):
     parts = []
-    for off in range(0, CTX_SIZE, 8):
+    for off in strict_range(0, CTX_SIZE, 8):
         w = int.from_bytes(ctx[off:off + 8], "little")
         if w:
             parts.append(f"{off:x}={w:x}")

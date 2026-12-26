@@ -126,6 +126,18 @@ sequences, with every constant verified against the binary by
 are checked against each other and against the binary's bytes.
 """
 
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
+
 import argparse
 import hashlib
 import json
@@ -409,7 +421,7 @@ def generate_cases():
         token = bytes(rng.randrange(256) for _ in range(8))
         fac = Factory(token)
         n_calls = rng.randrange(1, 7)
-        for call_no in range(n_calls):
+        for call_no in strict_range(n_calls):
             if len([c for c in cases
                     if c["kind"] == "factory"]) >= 800:
                 break
@@ -425,7 +437,7 @@ def generate_cases():
     # op sequence (N = Name, K = kClassNameInternal), b_hex is
     # the expected name bytes.
     while len([c for c in cases if c["kind"] == "name_cache"]) < 800:
-        ops = bytes(rng.choice(b"NK") for _ in range(rng.randrange(1, 6)))
+        ops = bytes(rng.choice(b"NK") for _ in strict_range(rng.randrange(1, 6)))
         cache = NameCache()
         stable = 1
         for op in ops:
@@ -669,7 +681,7 @@ def verify(binary_path):
         "factory_object_size": FACTORY_OBJECT_SIZE,
         "factory_timestamp_size": dict(
             (o, v) for o, _s, v, _n in FACTORY_LAYOUT)[0x28],
-        "forwarder_target": hex(forwarder_target()),
+        "forwarder_target": strict_hex(forwarder_target()),
     }
     expected = {
         "k_class_name": b"leveldb.BytewiseComparator.u64ts",

@@ -22,6 +22,34 @@ their libc contract; panic helpers are boundaries named by the message text they
 programs, the binary is never executed) and compares every case with one pure-Python reconstruction.
 Negative controls show that wrong reconstructions, corrupted code bytes and bad inputs are detected.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
+
+
+def strict_bin(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_bin() refuses bool packet integers")
+    return bin(value)
+
+
+def strict_abs(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_abs() refuses bool packet integers")
+    return abs(value)
+
+
+def strict_isinstance_int(value):
+    return isinstance(value, int) and not isinstance(value, bool)
 import argparse
 import hashlib
 import json
@@ -85,7 +113,7 @@ class Image:
                        if s["type"] != 8 and s["address"] and s["size"]]
         rela = next(s for s in self.secs if s["name"] == ".rela.dyn")
         self.relative, self.imports = {}, {}
-        for pos in range(rela["offset"], rela["offset"] + rela["size"], 24):
+        for pos in strict_range(rela["offset"], rela["offset"] + rela["size"], 24):
             where, info, addend = struct.unpack_from("<QQq", data, pos)
             if info & 0xffffffff == 8:
                 self.relative[where] = addend & M64
@@ -433,7 +461,7 @@ class Machine:
     def flags_logic(self, res, size):
         res &= (1 << size) - 1
         self.zf, self.sf, self.cf, self.of = res == 0, bool(res >> (size - 1)), False, False
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
         return res
 
     def flags_add(self, a, b, size):
@@ -443,7 +471,7 @@ class Machine:
         hb = size - 1
         self.of = (a >> hb) == (b >> hb) and (res >> hb) != (a >> hb)
         self.zf, self.sf = res == 0, bool(res >> (size - 1))
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
         return res
 
     def flags_adc(self, a, b, size):
@@ -453,7 +481,7 @@ class Machine:
         hb = size - 1
         self.of = ((a >> hb) & 1) == ((b >> hb) & 1) and (res >> hb) != ((a >> hb) & 1)
         self.zf, self.sf = res == 0, bool(res >> hb)
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
         return res
 
     def flags_sbb(self, a, b, size):
@@ -463,7 +491,7 @@ class Machine:
         hb = size - 1
         self.of = ((a >> hb) & 1) != ((b >> hb) & 1) and (res >> hb) != ((a >> hb) & 1)
         self.zf, self.sf = res == 0, bool(res >> hb)
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
         return res
 
     def flags_sub(self, a, b, size):
@@ -472,7 +500,7 @@ class Machine:
         hb = size - 1
         self.of = (a >> hb) != (b >> hb) and (res >> hb) != (a >> hb)
         self.zf, self.sf = res == 0, bool(res >> (size - 1))
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
         return res
 
     def cond(self, code, va):
@@ -1126,10 +1154,10 @@ def lib_copy(m, overlap):
     d, s, n = m.regs[7], m.regs[6], m.regs[2]
     if n > 0x100:
         fail(f"library copy of {n} bytes")
-    buf = [m.load(s + i, 1) for i in range(n)]
+    buf = [m.load(s + i, 1) for i in strict_range(n)]
     if not overlap and n and (d < s + n and s < d + n):
         fail("memcpy with overlapping ranges")
-    for i in range(n):
+    for i in strict_range(n):
         m.store(d + i, 1, buf[i])
     m.regs[0] = d
 
@@ -1138,7 +1166,7 @@ def lib_set(m):
     d, c, n = m.regs[7], m.regs[6], m.regs[2]
     if n > 0x100:
         fail(f"library fill of {n} bytes")
-    for i in range(n):
+    for i in strict_range(n):
         m.store(d + i, 1, c & 0xff)
     m.regs[0] = d
 
@@ -1362,7 +1390,7 @@ def ar_make_case(s, op, k):
     _, _, arity, _ = AR_HANDLERS[op]
     mode = AR_MODES[(k // 3) % len(AR_MODES)] if k % 3 == 0 else AR_MODES[k % len(AR_MODES)]
     spec = s.pick(AR_SPECS)
-    extra = [rand_word(s) for _ in range(s.pick((0, 0, 1, 3)))]
+    extra = [rand_word(s) for _ in strict_range(s.pick((0, 0, 1, 3)))]
     if mode == "underflow":
         return {"op": op, "spec": spec, "mode": mode, "stack": [ar_word(s, "edge")] * s.below(arity)}
     b = ar_word(s, mode)
@@ -1387,7 +1415,7 @@ def ar_make_case(s, op, k):
 
 def ar_all_cases():
     s = Stream("re11-arith-115")
-    return [ar_make_case(s, op, k) for op in AR_OPS for k in range(AR_PER_OP)]
+    return [ar_make_case(s, op, k) for op in AR_OPS for k in strict_range(AR_PER_OP)]
 
 
 # ---------------------------------------------------------------- static evidence
@@ -1422,7 +1450,7 @@ def ar_static_evidence(image):
                  (fm["op"] == 0xe8 or fm["op"] == 0xff and fm["reg"] & 7 in (2, 3, 4, 5)
                   or fm["op"] == 0xe9 and not lo <= fm["target"] < hi)]
         if calls != ([AR_PANIC_STOP + 7] if op == 0x0b else []):
-            fail(f"handler {f:#x} has unexpected calls at {[hex(x) for x in calls]}")
+            fail(f"handler {f:#x} has unexpected calls at {[strict_hex(x) for x in calls]}")
         funcs[f"{f:#x}"] = {"opcode": f"{op:#x}", "name_inferred": name, "arity": arity,
                             "min_spec_byte": gate, "fde_end": f"{hi:#x}", "fde_bytes": hi - lo,
                             "sha256": hashlib.sha256(image.code(lo, hi - lo)).hexdigest(),
@@ -1529,8 +1557,8 @@ def dv_i256_div(a, b, mut=frozenset()):
         return a if "sdiv_zero_returns_a" in mut else 0
     if "sdiv_min_saturates" in mut and sa == -SIGN and sb == -1:
         return SIGN - 1
-    q = abs(sa) // abs(sb)
-    if "sdiv_floor" in mut and (sa < 0) != (sb < 0) and abs(sa) % abs(sb):
+    q = strict_abs(sa) // strict_abs(sb)
+    if "sdiv_floor" in mut and (sa < 0) != (sb < 0) and strict_abs(sa) % strict_abs(sb):
         q += 1
     neg = (sa < 0 or sb < 0) if "sdiv_neg_any" in mut else (sa < 0) != (sb < 0)
     return (-q if neg else q) & M256
@@ -1541,7 +1569,7 @@ def dv_i256_mod(a, b, mut=frozenset()):
     sa, sb = signed(a), signed(b)
     if sb == 0:
         return 0
-    r = abs(sa) % abs(sb)
+    r = strict_abs(sa) % strict_abs(sb)
     if "smod_divisor_sign" in mut:
         return (-r if sb < 0 else r) & M256
     if "smod_unsigned" in mut:
@@ -1637,7 +1665,7 @@ def dv_word(s, mode):
 def dv_make_case(s, op, k):
     _, _, arity, _ = DV_HANDLERS[op]
     mode = DV_MODES[(k // 3) % len(DV_MODES)] if k % 3 == 0 else DV_MODES[k % len(DV_MODES)]
-    extra = [rand_word(s) for _ in range(s.pick((0, 0, 1, 3)))]
+    extra = [rand_word(s) for _ in strict_range(s.pick((0, 0, 1, 3)))]
     if mode == "underflow":
         return {"op": op, "mode": mode, "stack": [dv_word(s, "edge")] * s.below(arity)}
     b = dv_word(s, "limbs" if mode in ("limbs", "near", "equal") else mode)
@@ -1684,8 +1712,8 @@ def dv_make_direct(s, k):
 
 def dv_all_cases():
     s = Stream("re11-sdiv-115")
-    cases = [dv_make_case(s, op, k) for op in DV_OPS for k in range(DV_PER_OP)]
-    return cases + [dv_make_direct(s, k) for k in range(DV_DIRECT)]
+    cases = [dv_make_case(s, op, k) for op in DV_OPS for k in strict_range(DV_PER_OP)]
+    return cases + [dv_make_direct(s, k) for k in strict_range(DV_DIRECT)]
 
 
 # ---------------------------------------------------------------- static evidence
@@ -1830,12 +1858,12 @@ def dv_outcome(c, want, got):
     if c["op"] == 0x06:
         return name + ("/a<b" if a < b else "/exact" if a % b == 0 else "/remainder")
     sa, sb = signed(a), signed(b)
-    if c["op"] == 0x05 and sa == -SIGN and abs(sb) == 1:
+    if c["op"] == 0x05 and sa == -SIGN and strict_abs(sb) == 1:
         return name + ("/min-by-minus-one" if sb == -1 else "/min-by-one")
     if c["op"] == 0x07 and sa == 0:
         return name + "/zero-dividend"
     signs = ("-" if sa < 0 else "+") + ("-" if sb < 0 else "+")
-    return name + "/" + signs + ("/exact" if abs(sa) % abs(sb) == 0 else "")
+    return name + "/" + signs + ("/exact" if strict_abs(sa) % strict_abs(sb) == 0 else "")
 
 
 # ================================================================ family md: ADDMOD / MULMOD (opcodes 0x08, 0x09) down to the 5-limb div_rem and the mulmod core
@@ -1948,8 +1976,8 @@ def md_run_case(m, c):
             else:
                 m.regs[7], m.regs[6], m.regs[2] = ARG_AT + 0x10, ARG_AT + 0x30, ARG_AT + 0x50
                 start = MD_MULMOD_CORE
-        slot_bytes = {i for o, size in lay.values() for i in range(o, o + size)}
-        outside = [i for i in range(ARG_SIZE) if i not in slot_bytes]  # every byte no argument slot owns
+        slot_bytes = {i for o, size in lay.values() for i in strict_range(o, o + size)}
+        outside = [i for i in strict_range(ARG_SIZE) if i not in slot_bytes]  # every byte no argument slot owns
         try:
             m.run(start, limit=200000)
         except Boundary as exc:
@@ -2036,7 +2064,7 @@ def md_operands(s, op, mode):
 def md_make_case(s, op, k):
     _, _, arity, _ = MD_HANDLERS[op]
     mode = MD_MODES[(k // 3) % len(MD_MODES)] if k % 3 == 0 else MD_MODES[k % len(MD_MODES)]
-    extra = [rand_word(s) for _ in range(s.pick((0, 0, 1, 3)))]
+    extra = [rand_word(s) for _ in strict_range(s.pick((0, 0, 1, 3)))]
     if mode == "underflow":
         return {"op": op, "mode": mode, "stack": [md_word(s, "edge")] * s.below(arity)}
     a, b, n = md_operands(s, op, mode)
@@ -2080,8 +2108,8 @@ MD_DIRECT_KINDS = ("addmod_core", "mulmod_core", "reduce5")
 
 def md_all_cases():
     s = Stream("re11-addmod-mulmod-115")
-    cases = [md_make_case(s, op, k) for op in MD_OPS for k in range(MD_PER_OP)]
-    return cases + [md_make_direct(s, kind, k) for kind in MD_DIRECT_KINDS for k in range(MD_DIRECT)]
+    cases = [md_make_case(s, op, k) for op in MD_OPS for k in strict_range(MD_PER_OP)]
+    return cases + [md_make_direct(s, kind, k) for kind in MD_DIRECT_KINDS for k in strict_range(MD_DIRECT)]
 
 
 # ---------------------------------------------------------------- static evidence
@@ -2459,7 +2487,7 @@ def ex_make_exp_case(s, k):
     mode = ex_pick_mode(EX_EXP_MODES, k)
     per_byte = s.pick(EX_PER_BYTE)
     gas = s.pick((M64, 1 << 40, 30_000_000, int.from_bytes(s.take(8), "little")))
-    extra = [ex_rand_word(s) for _ in range(s.pick((0, 0, 1, 3)))]
+    extra = [ex_rand_word(s) for _ in strict_range(s.pick((0, 0, 1, 3)))]
     c = {"op": EX_EXP_OP, "mode": mode, "spec": EX_SPECS[k % len(EX_SPECS)], "per_byte": per_byte, "gas": gas}
     if mode == "underflow":
         return dict(c, stack=[s.pick(EX_EDGE)] * s.below(2))
@@ -2515,7 +2543,7 @@ def ex_make_bit_case(s, op, k):
     spec = s.pick(EX_SPECS)
     if gate is not None:
         spec = s.pick((gate, gate + 1, 0x14, 0x15, 0xff)) if mode != "spec" else s.pick((0, gate - 1, gate, gate - 2))
-    extra = [ex_rand_word(s) for _ in range(s.pick((0, 0, 1, 3)))]
+    extra = [ex_rand_word(s) for _ in strict_range(s.pick((0, 0, 1, 3)))]
     # these bodies never touch gas or the parameter block; both are set so a stray write is caught
     c = {"op": op, "spec": spec, "mode": mode, "gas": (0x9e37_79b9_7f4a_7c15 * (k + 1)) & M64,
          "per_byte": EX_PER_BYTE[k % len(EX_PER_BYTE)]}
@@ -2541,12 +2569,12 @@ def ex_make_bit_case(s, op, k):
 
 def ex_exp_cases():
     s = Stream("re11-exp-115")
-    return [ex_make_exp_case(s, k) for k in range(EX_EXP_CASES)]
+    return [ex_make_exp_case(s, k) for k in strict_range(EX_EXP_CASES)]
 
 
 def ex_bit_cases():
     s = Stream("re11-bitwise-115")
-    return [ex_make_bit_case(s, op, k) for op in EX_BIT_OPS for k in range(EX_PER_OP)]
+    return [ex_make_bit_case(s, op, k) for op in EX_BIT_OPS for k in strict_range(EX_PER_OP)]
 
 
 # ---------------------------------------------------------------- direct helper cases
@@ -2602,7 +2630,7 @@ def ex_make_pow(s, k):
 
 def ex_all_pow():
     s = Stream("re11-exp-pow-helper-115")
-    return [ex_make_pow(s, k) for k in range(EX_DIRECT)]
+    return [ex_make_pow(s, k) for k in strict_range(EX_DIRECT)]
 
 
 # ---------------------------------------------------------------- static evidence
@@ -2674,7 +2702,7 @@ def ex_static_evidence(image):
         decoded[f] = sweep_padded(image, lo, hi)
         calls = ex_call_sites(decoded[f], lo, hi)
         if calls != EX_EXPECTED_CALLS.get(f, []):
-            fail(f"body {f:#x} has unexpected calls {[(hex(a), k) for a, k, _ in calls]}")
+            fail(f"body {f:#x} has unexpected calls {[(strict_hex(a), k) for a, k, _ in calls]}")
         op, what = ex_role(f)
         gate = next((EX_HANDLERS[o][3] for o in EX_OPS if EX_HANDLERS[o][0] == f), None)
         arity = next((EX_HANDLERS[o][2] for o in EX_OPS if EX_HANDLERS[o][0] == f), None)
@@ -2957,14 +2985,14 @@ def case_row(fam, i, c, want, got, ok, oc):
     """One tab-separated case row: operands and results as hex or short SHA-256 tags."""
     kind = c["op"]
     if isinstance(kind, str):  # direct call of a callee body
-        ops = [v for k, v in c.items() if k not in ("op", "mode") and isinstance(v, int)]
+        ops = [v for k, v in c.items() if k not in ("op", "mode") and strict_isinstance_int(v)]
         if "error" in got:
             res = got["error"]
         elif "panic" in got:
             res = "panic=" + got["panic"]
         else:
             res = ",".join(f"{k}={wtag(v)}" for k, v in got.items()
-                           if not k.endswith("_ok") and isinstance(v, int) and not isinstance(v, bool))
+                           if not k.endswith("_ok") and strict_isinstance_int(v) and not isinstance(v, bool))
         n, mode = "-", c["mode"]
     else:
         st = c["stack"]

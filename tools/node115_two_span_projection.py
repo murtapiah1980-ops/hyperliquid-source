@@ -1,5 +1,11 @@
 #!/usr/bin/env python3
 """Recover an FDE-backed two-span projection from authenticated node #115."""
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
 import argparse
 import hashlib
 import json
@@ -126,7 +132,7 @@ def check_sections(data):
     strings = section(strings_index)
     names = data[strings[4]:strings[4] + strings[5]]
     found = {}
-    for i in range(count):
+    for i in strict_range(count):
         sh = section(i)
         end = names.find(b'\0', sh[0])
         if end < 0:

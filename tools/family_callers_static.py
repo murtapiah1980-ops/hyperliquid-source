@@ -23,6 +23,12 @@ reproduce the #2598 result exactly.  Every string or file offset
 resolves through the section table (.rodata identity-mapped,
 .text delta 0x1000, .data.rel.ro delta 0x2000).
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
 import bisect
 import hashlib
 import json
@@ -109,7 +115,7 @@ def _raw_ref_scan(data, secs, targets, slots):
             if slot in slots:
                 kind = 'slot_call' if b1 == 0x15 else 'slot_jmp'
                 out[slots[slot]][kind].append(va)
-    for i in range(size - 7):
+    for i in strict_range(size - 7):
         va = va0 + i
         b0, b1 = blob[i], blob[i + 1]
         if 0x48 <= b0 <= 0x4F and b1 in (0x8B, 0x8D) \

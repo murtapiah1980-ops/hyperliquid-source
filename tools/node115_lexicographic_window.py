@@ -1,5 +1,17 @@
 #!/usr/bin/env python3
 """Static, digest-pinned RE-001 binding for one node #115 leaf (Python 3.10+)."""
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
 import argparse
 import hashlib
 import json
@@ -47,16 +59,16 @@ def need(value, msg):
 def decode(body):
     rows, pos = [], 0
     for pattern, mnemonic in FORMS:
-        tokens = [pattern[i:i+2] for i in range(0, len(pattern), 2)]
+        tokens = [pattern[i:i+2] for i in strict_range(0, len(pattern), 2)]
         part = body[pos:pos+len(tokens)]
         need(len(part) == len(tokens), 'truncated instruction')
         need(all(t == '..' or int(t,16) == b for t,b in zip(tokens,part)), 'unexpected instruction encoding')
         pc = START + pos
-        row = {'address':hex(pc), 'bytes':part.hex(), 'operation':mnemonic}
+        row = {'address':strict_hex(pc), 'bytes':part.hex(), 'operation':mnemonic}
         if '..' in tokens:
             dest = pc + len(part) + struct.unpack('b',part[-1:])[0]
             need(BRANCHES.get(pc) == dest, 'unexpected branch target')
-            row['target'] = hex(dest)
+            row['target'] = strict_hex(dest)
         rows.append(row)
         pos += len(part)
     need(pos == len(body), 'unconsumed body bytes')
@@ -90,9 +102,9 @@ def frame(data):
     need(data[fde+16] == 0, 'unexpected FDE augmentation')
     cie = fde+4-cp
     need(data[cie:cie+24] == bytes.fromhex('1400000000000000017a5200017810011b0c070890010000'), 'unexpected CIE')
-    return {'fde_va':hex(fde), 'fde_file_offset':hex(fde), 'fde_hex':data[fde:fde+length+4].hex(),
-            'cie_va':hex(cie), 'cie_file_offset':hex(cie), 'cie_hex':data[cie:cie+24].hex(),
-            'unwind_index_entry_offset':hex(entry), 'next_index_start':hex(following), 'lsda':None}
+    return {'fde_va':strict_hex(fde), 'fde_file_offset':strict_hex(fde), 'fde_hex':data[fde:fde+length+4].hex(),
+            'cie_va':strict_hex(cie), 'cie_file_offset':strict_hex(cie), 'cie_hex':data[cie:cie+24].hex(),
+            'unwind_index_entry_offset':strict_hex(entry), 'next_index_start':strict_hex(following), 'lsda':None}
 
 
 def caller_scan(data):
@@ -106,7 +118,7 @@ def caller_scan(data):
             va = TEXT_START+p-start
             target = va+5+struct.unpack_from('<i',data,p+1)[0]
             if target == START:
-                result.append({'site':hex(va), 'kind':'call' if opcode == 0xe8 else 'jmp',
+                result.append({'site':strict_hex(va), 'kind':'call' if opcode == 0xe8 else 'jmp',
                                'bytes':data[p:p+5].hex()})
             p = data.find(bytes([opcode]),p+1,end-4)
     return sorted(result,key=lambda x:int(x['site'],16))
@@ -128,8 +140,8 @@ def source_context(data):
     loc = data[0x64748a8:0x64748a8+24]
     need(struct.unpack('<QQII',loc) == (0,19,163,38), 'Location data changed')
     return {'caller_fde_start':'0x517b760', 'caller_fde_end':'0x517c03d',
-            'caller_fde_offset':hex(fde), 'caller_fde_hex':data[fde:fde+length+4].hex(),
-            'lea_site':hex(site), 'lea_bytes':lea.hex(), 'location_va':hex(location),
+            'caller_fde_offset':strict_hex(fde), 'caller_fde_hex':data[fde:fde+length+4].hex(),
+            'lea_site':strict_hex(site), 'lea_bytes':lea.hex(), 'location_va':strict_hex(location),
             'location_file_offset':'0x64748a8', 'location_hex':loc.hex(),
             'relocation_file_offset':'0xa29d8', 'relocation_hex':relocation.hex(),
             'path':'l1/src/perp_meta.rs', 'line':163, 'column':38, 'call_site':'0x517beb5'}
@@ -144,10 +156,10 @@ def derive(data):
     need(padding == b'\xcc'*12, 'padding changed')
     callers = caller_scan(data)
     need(any(x['site'] == '0x517beb5' and x['kind'] == 'call' for x in callers), 'source-associated caller absent')
-    return {'target_sha256':SHA, 'window':{'start':hex(START), 'end':hex(END), 'size':len(body),
-            'file_offset':hex(off), 'sha256':hashlib.sha256(body).hexdigest(), 'padding_hex':padding.hex()},
+    return {'target_sha256':SHA, 'window':{'start':strict_hex(START), 'end':strict_hex(END), 'size':len(body),
+            'file_offset':strict_hex(off), 'sha256':hashlib.sha256(body).hexdigest(), 'padding_hex':padding.hex()},
             'frame':fde, 'caller_source_context':source_context(data), 'instructions':instructions, 'callees':[], 'direct_transfer_candidates':callers,
-            'scan':{'start':hex(TEXT_START), 'end':hex(TEXT_END), 'opcodes':['e8','e9'],
+            'scan':{'start':strict_hex(TEXT_START), 'end':strict_hex(TEXT_END), 'opcodes':['e8','e9'],
                     'candidate_count':len(callers)}, 'instruction_count':len(instructions)}
 
 

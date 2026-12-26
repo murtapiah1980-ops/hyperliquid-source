@@ -1,5 +1,17 @@
 #!/usr/bin/env python3
 """Bind node #115 EVM JSON byte serialization to its exact hex/JSON helpers."""
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
 import argparse
 import hashlib
 import json
@@ -119,7 +131,7 @@ def relocation_targets(data, secs):
             '.rela.dyn span is outside file')
     require(section['size'] % 24 == 0, '.rela.dyn size is not a multiple of Elf64_Rela')
     found = {}
-    for pos in range(section['offset'], section['offset'] + section['size'], 24):
+    for pos in strict_range(section['offset'], section['offset'] + section['size'], 24):
         slot, info, addend = struct.unpack_from('<QQq', data, pos)
         if slot not in SLOT_TARGETS:
             continue
@@ -128,7 +140,7 @@ def relocation_targets(data, secs):
                 f'{slot:#x}: expected symbol-free R_X86_64_RELATIVE')
         found[slot] = addend
     require(found == SLOT_TARGETS, f'relocation target mismatch: {found!r}')
-    return [{'slot': hex(slot), 'type': 'R_X86_64_RELATIVE', 'addend': hex(target)}
+    return [{'slot': strict_hex(slot), 'type': 'R_X86_64_RELATIVE', 'addend': strict_hex(target)}
             for slot, target in sorted(found.items())]
 
 
@@ -150,17 +162,17 @@ def extract(data, *, expected_digest=TARGET_SHA256):
     for va, expected in TEXT_WITNESSES.items():
         raw = read_at(data, text, va, len(bytes.fromhex(expected)))
         require(raw.hex() == expected, f'instruction witness mismatch at {va:#x}: {raw.hex()}')
-        instructions[hex(va)] = raw.hex()
+        instructions[strict_hex(va)] = raw.hex()
     literals = {}
     for va, expected in RODATA_WITNESSES.items():
         raw = read_at(data, rodata, va, len(expected))
         require(raw == expected, f'rodata witness mismatch at {va:#x}: {raw!r}')
-        literals[hex(va)] = raw.decode('ascii')
+        literals[strict_hex(va)] = raw.decode('ascii')
     return {
         'target': {'release': 115, 'size': len(data), 'sha256': digest,
                    'coordinate': 'ELF virtual address'},
         'scope': 'static trace of the node #115 EVM JSON bytes writer and its existing hex formatter',
-        'fdes': [{'start': hex(start), 'end': hex(end), 'bytes': end - start,
+        'fdes': [{'start': strict_hex(start), 'end': strict_hex(end), 'bytes': end - start,
                   'sha256': hashlib.sha256(read_at(data, text, start, end - start)).hexdigest()}
                  for start, end in sorted(EXPECTED_FDES.items())],
         'observations': [

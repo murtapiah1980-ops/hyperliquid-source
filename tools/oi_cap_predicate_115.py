@@ -8,6 +8,10 @@ iterator side effect. Deliberately wrong specifications, corrupted code bytes an
 objdump or readelf output is parsed and the binary is never executed. Standard library only.
 """
 
+
+def _strict_zip(*iterables):
+    return zip(*iterables, strict=True)
+
 import argparse
 import bisect
 import collections
@@ -2399,7 +2403,7 @@ def analyse(image, full=True):
         raise EvidenceError("spec mismatch: %s" % mismatches[0])
 
     def pairs():
-        return zip(case_stream(), ran)
+        return _strict_zip(case_stream(), ran)
 
     controls = []
     for bug in SPEC_BUGS:

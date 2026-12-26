@@ -21,6 +21,18 @@ the host, never by this checker.
 Exit status: 0 when every recorded value matches the saved packet evidence,
 1 with an AssertionError otherwise (including a not-yet-written packet file).
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
 import hashlib
 import json
 import struct
@@ -193,7 +205,7 @@ def section_table(blob):
         raise AssertionError("unexpected section header size: " + str(shentsize))
     if shoff + shnum * shentsize > len(blob):
         raise AssertionError("section table extends past end of file")
-    rows = [SHDR.unpack_from(blob, shoff + index * shentsize) for index in range(shnum)]
+    rows = [SHDR.unpack_from(blob, shoff + index * shentsize) for index in strict_range(shnum)]
     name_off = rows[shstrndx][4]
     name_size = rows[shstrndx][5]
     if rows[shstrndx][1] != 3 or name_off + name_size > len(blob):
@@ -297,7 +309,7 @@ def run_counts(blob, table):
     if total != EXPECTED_TOTAL_RUNS:
         raise AssertionError("total printable runs is " + str(total) + ", recorded " + str(EXPECTED_TOTAL_RUNS))
     if rmp_vas != [PATH_VA]:
-        raise AssertionError("rmp_signable runs at " + repr([hex(va) for va in rmp_vas]) + ", recorded [0x4470c4]")
+        raise AssertionError("rmp_signable runs at " + repr([strict_hex(va) for va in rmp_vas]) + ", recorded [0x4470c4]")
     print("RMP_RUNS va=" + ",".join("0x{:x}".format(va) for va in rmp_vas))
     return counts, per_section, total
 
@@ -320,7 +332,7 @@ def path_record(body, base_va, base_offset):
         raise AssertionError("path length is " + str(len(text)) + ", recorded " + str(PATH_LENGTH))
     if rel > 0 and 0x20 <= body[rel - 1] <= 0x7E:
         raise AssertionError("path does not start a printable run")
-    return {"va": hex(PATH_VA), "file_offset": hex(base_offset + rel), "length": len(text), "text": text.decode("ascii")}
+    return {"va": strict_hex(PATH_VA), "file_offset": strict_hex(base_offset + rel), "length": len(text), "text": text.decode("ascii")}
 
 
 def derive(blob, table):
@@ -332,8 +344,8 @@ def derive(blob, table):
     observed = {
         "target": {"sha256": TARGET_SHA256, "bytes": TARGET_BYTES},
         "sections": {
-            ".rodata": {"addr": hex(RODATA["addr"]), "offset": hex(RODATA["offset"]), "size": RODATA["size"]},
-            ".data.rel.ro": {"addr": hex(DATAREL["addr"]), "offset": hex(DATAREL["offset"]), "size": DATAREL["size"]},
+            ".rodata": {"addr": strict_hex(RODATA["addr"]), "offset": strict_hex(RODATA["offset"]), "size": RODATA["size"]},
+            ".data.rel.ro": {"addr": strict_hex(DATAREL["addr"]), "offset": strict_hex(DATAREL["offset"]), "size": DATAREL["size"]},
         },
         "printable_runs": {
             ".rodata": per_section[".rodata"],

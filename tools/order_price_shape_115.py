@@ -10,6 +10,30 @@ against a separately written specification.
     python3 tools/order_price_shape_115.py --out research/work-items/RE-006-order-price-shape-115
 """
 
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
+
+
+def strict_bin(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_bin() refuses bool packet integers")
+    return bin(value)
+
+
+def strict_abs(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_abs() refuses bool packet integers")
+    return abs(value)
+
 import bisect
 import hashlib
 import math
@@ -100,7 +124,7 @@ class Image:
     def relocations(self):
         """Yield (slot, type, addend, symbol index) for .rela.dyn."""
         rela = self.named[".rela.dyn"]
-        for at in range(rela["offset"], rela["offset"] + rela["size"], 24):
+        for at in strict_range(rela["offset"], rela["offset"] + rela["size"], 24):
             slot, info, addend = struct.unpack_from("<QQq", self.blob, at)
             yield slot, info & 0xFFFFFFFF, addend, info >> 32
 
@@ -796,7 +820,7 @@ class Machine:
     def read_code(self, va, count):
         offset = self.image.offset(va)
         data = bytearray(self.image.blob[offset:offset + count])
-        for index in range(count):
+        for index in strict_range(count):
             if va + index in self.patches:
                 data[index] = self.patches[va + index]
         return data
@@ -845,7 +869,7 @@ class Machine:
         self.cf = self.of = False
         self.zf = result & MASK[width] == 0
         self.sf = bool(result & SIGN[width])
-        self.pf = bin(result & 0xFF).count("1") % 2 == 0
+        self.pf = strict_bin(result & 0xFF).count("1") % 2 == 0
 
     def add_sub(self, left, right, carry, width, subtract):
         mask = MASK[width]
@@ -860,7 +884,7 @@ class Machine:
             self.of = bool(~(left ^ right) & (left ^ result) & SIGN[width])
         self.zf = result == 0
         self.sf = bool(result & SIGN[width])
-        self.pf = bin(result & 0xFF).count("1") % 2 == 0
+        self.pf = strict_bin(result & 0xFF).count("1") % 2 == 0
         return result
 
     def push(self, value, width=8):
@@ -1217,7 +1241,7 @@ class Machine:
                 self.put(row.a, width, value)
                 self.zf = value == 0
                 self.sf = bool(value & SIGN[width])
-                self.pf = bin(value & 0xFF).count("1") % 2 == 0
+                self.pf = strict_bin(value & 0xFF).count("1") % 2 == 0
                 if count == 1:
                     self.of = bool(high & SIGN[width]) != bool(value & SIGN[width])
             else:  # a zero count still clears the upper half of a 32-bit register
@@ -1388,7 +1412,7 @@ class Machine:
                 size = {"punpckhbw": 1, "punpckhwd": 2, "punpckhdq": 4}[op]
                 count = 8 // size
                 lanes = []
-                for index in range(count):
+                for index in strict_range(count):
                     shift = 64 + 8 * size * index
                     lanes.append((left_vec >> shift) & MASK[size])
                     lanes.append((right_vec >> shift) & MASK[size])
@@ -1403,7 +1427,7 @@ class Machine:
                 high = (1 << (8 * dst_size - 1)) - 1 if op != "packuswb" else 255
                 lanes = []
                 for value in (left_vec, right_vec):
-                    for index in range(16 // src_size):
+                    for index in strict_range(16 // src_size):
                         lane = (value >> (8 * src_size * index)) & MASK[src_size]
                         if lane & SIGN[src_size]:
                             lane -= 1 << (8 * src_size)
@@ -1429,7 +1453,7 @@ class Machine:
                          "pcmpgtd": 4}[op]
                 bits = 8 * size
                 lanes = 0
-                for at in range(0, 128, bits):
+                for at in strict_range(0, 128, bits):
                     lv = (left_vec >> at) & MASK[size]
                     rv = (right_vec >> at) & MASK[size]
                     if op == "pcmpeqw":
@@ -1475,7 +1499,7 @@ class Machine:
         elif op in ("pcmpeqb", "pcmpeqd"):
             size = 1 if op == "pcmpeqb" else 4
             left, right = self.xmm[row.a[1]].to_bytes(16, "little"), self.vector(row.b).to_bytes(16, "little")
-            lanes = (b"\xff" * size if left[at:at + size] == right[at:at + size] else bytes(size) for at in range(0, 16, size))
+            lanes = (b"\xff" * size if left[at:at + size] == right[at:at + size] else bytes(size) for at in strict_range(0, 16, size))
             self.xmm[row.a[1]] = int.from_bytes(b"".join(lanes), "little")
         elif op == "pmovmskb":
             data = self.xmm[row.b[1]].to_bytes(16, "little")
@@ -1495,7 +1519,7 @@ class Machine:
             source = self.get(row.b, row.width)
             self.cf = self.of = self.sf = self.pf = self.af = False
             self.zf = source == 0
-            self.put(row.a, row.width, bin(source).count("1"))
+            self.put(row.a, row.width, strict_bin(source).count("1"))
         elif op == "movhps":
             self.xmm[row.a[1]] = (self.xmm[row.a[1]] & MASK[8]) | self.get(row.b, 8) << 64
         elif op == "movlhps":
@@ -1696,7 +1720,7 @@ def round_away(x):
     if x != x or x in (math.inf, -math.inf):
         return x
     whole = math.trunc(x)
-    if abs(x - whole) >= 0.5:
+    if strict_abs(x - whole) >= 0.5:
         whole += 1 if x > 0 else -1
     return float(whole) if whole != 0 else math.copysign(0.0, x)
 
@@ -1969,7 +1993,7 @@ def spec(case, flaw=None):
     log.append(("band",))
     if not case.band_exempt:
         r = fdiv(float(price), ref_float) + (-1.0)
-        if (p >= abs(r)) if flaw == "p_ge" else (p > abs(r)):
+        if (p >= strict_abs(r)) if flaw == "p_ge" else (p > strict_abs(r)):
             pass
         elif flaw != "no_upper" and r > 0.0 and 1.0 > p and (fdiv(1.0, 1.0 - p) + (-1.0)) >= r:
             pass
@@ -2363,7 +2387,7 @@ def group_equal_band():
         if seen is None:
             continue
         r = fdiv(float(seen["price"]), seen["ref"]) + (-1.0)
-        for p in (abs(r), math.nextafter(abs(r), math.inf), math.nextafter(abs(r), 0.0)):
+        for p in (strict_abs(r), math.nextafter(strict_abs(r), math.inf), math.nextafter(strict_abs(r), 0.0)):
             yield "equal band", base.changed(p=p)
         if r > 0.0 and r < 1.0:
             edge = fdiv(1.0, 1.0 - r) + (-1.0)
@@ -2396,12 +2420,12 @@ def group_random(count, seed):
     def pick(values):
         return values[next(seq) % len(values)]
 
-    for index in range(count):
+    for index in strict_range(count):
         row = pick(PRICES[:15])
         c = Case(
             label="random", user=pick(USERS), blocked=int(next(seq) % 40 == 0), ref_tag=pick((TAG_REF_OK,) * 12 + (0x77, 0x1A3, 0)),
             asset=pick(ASSETS), markets=pick((1, 2, 3, 3, 3, 3)), second=pick((1, 2, 3, 3, 3, 3)),
-            rows=tuple(pick(PRICES[:15]) if next(seq) % 3 else row for _ in range(pick((1, 2, 3, 4)))), flag_a=pick((0, 0, 1, 1, 2)),
+            rows=tuple(pick(PRICES[:15]) if next(seq) % 3 else row for _ in strict_range(pick((1, 2, 3, 4)))), flag_a=pick((0, 0, 1, 1, 2)),
             side=pick((0, 0, 1, 1, 2)), flag_b=pick((0, 1)), junk=pick((0, 0, 0, 5, M64 >> 8)), delta=pick(DELTAS), size=pick(SIZES),
             optref=pick((0, 0, 0) + PRICES[:15]), tick=pick(TICKS[:9] + (M64,)), avail=pick(AVAILS) if next(seq) % 3 == 0 else 1 << 62,
             q0=pick((0, 0, 5, 300, 10 ** 9)), q1=pick((0, 0, 5, 300, 10 ** 9)), gate=pick((0, 0, 0, 1)), band_exempt=pick((0, 0, 1)),
@@ -2498,7 +2522,7 @@ def spread(indices, count):
     if len(indices) <= count:
         return list(indices)
     step = len(indices) / count
-    return sorted({indices[int(i * step)] for i in range(count)} | {indices[-1]})
+    return sorted({indices[int(i * step)] for i in strict_range(count)} | {indices[-1]})
 
 
 def run_mutants(image, copy, cases, reach, first_pass=70, second_pass=700):
@@ -2655,7 +2679,7 @@ def copy_rows(image):
         for x, y in zip(base, other):
             if len(base) == len(other) and key(x, first_start) != key(y, start):
                 different += 1
-        rows.append((copy["name"], hex(start), hex(end), len(other), len(base) == len(other), different))
+        rows.append((copy["name"], strict_hex(start), strict_hex(end), len(other), len(base) == len(other), different))
     return rows
 
 
@@ -2708,34 +2732,34 @@ def render(result, image):
     functions = []
     for copy in COPIES:
         start, end = image.exact_fde(copy["start"])
-        functions.append(dict(copy=copy["name"], start=hex(start), end=hex(end), bytes=end - start, instructions=len(decode_range(image, start, end)),
-                              reference_lookup=hex(copy["ref"]), second_lookup=hex(copy["look"]), tick=hex(copy["tick"]), third_drop=hex(copy["drop_third"]),
-                              market_list=hex(copy["layout"].ptr), market_count=hex(copy["layout"].count), second_count=hex(copy["layout"].second),
-                              time_triple=hex(copy["layout"].tri), limit=hex(copy["layout"].lim), band_p=hex(copy["layout"].band)))
+        functions.append(dict(copy=copy["name"], start=strict_hex(start), end=strict_hex(end), bytes=end - start, instructions=len(decode_range(image, start, end)),
+                              reference_lookup=strict_hex(copy["ref"]), second_lookup=strict_hex(copy["look"]), tick=strict_hex(copy["tick"]), third_drop=strict_hex(copy["drop_third"]),
+                              market_list=strict_hex(copy["layout"].ptr), market_count=strict_hex(copy["layout"].count), second_count=strict_hex(copy["layout"].second),
+                              time_triple=strict_hex(copy["layout"].tri), limit=strict_hex(copy["layout"].lim), band_p=strict_hex(copy["layout"].band)))
     outcome_counts = {"%s: %s" % key: value for key, value in sorted(result["counts"].items())}
     evidence = dict(
         target=dict(node=115, sha256=SHA256), functions=functions, runs=runs, group_counts=dict(sorted(group_counts.items())),
-        outcomes=outcome_counts, status_names={hex(k): v for k, v in sorted(STATUS_NAMES.items())},
-        slots={"exempt": hex(SLOT_EXEMPT), "available": hex(SLOT_AVAIL), "gate": hex(SLOT_GATE), "band_exempt": hex(SLOT_BAND), "stamp": hex(SLOT_STAMP),
-               "round": hex(SLOT_ROUND), "panic_text": hex(SLOT_PANIC_A), "panic_bounds": hex(SLOT_PANIC_B)},
-        slot_targets={hex(s): hex(image.relative()[s]) for s in (SLOT_EXEMPT, SLOT_AVAIL, SLOT_GATE, SLOT_BAND, SLOT_STAMP, SLOT_ROUND, SLOT_PANIC_A, SLOT_PANIC_B)},
-        constants={hex(va): name for va, size, name in CONSTANTS},
+        outcomes=outcome_counts, status_names={strict_hex(k): v for k, v in sorted(STATUS_NAMES.items())},
+        slots={"exempt": strict_hex(SLOT_EXEMPT), "available": strict_hex(SLOT_AVAIL), "gate": strict_hex(SLOT_GATE), "band_exempt": strict_hex(SLOT_BAND), "stamp": strict_hex(SLOT_STAMP),
+               "round": strict_hex(SLOT_ROUND), "panic_text": strict_hex(SLOT_PANIC_A), "panic_bounds": strict_hex(SLOT_PANIC_B)},
+        slot_targets={strict_hex(s): strict_hex(image.relative()[s]) for s in (SLOT_EXEMPT, SLOT_AVAIL, SLOT_GATE, SLOT_BAND, SLOT_STAMP, SLOT_ROUND, SLOT_PANIC_A, SLOT_PANIC_B)},
+        constants={strict_hex(va): name for va, size, name in CONSTANTS},
         system_users=[u.hex() for u in SYSTEM_USERS],
-        limits=dict(notional_cap=hex(NOTIONAL_CAP), size_cap=hex(SIZE_CAP), min_notional=hex(MIN_NOTIONAL), fraction=FRACTION),
+        limits=dict(notional_cap=strict_hex(NOTIONAL_CAP), size_cap=strict_hex(SIZE_CAP), min_notional=strict_hex(MIN_NOTIONAL), fraction=FRACTION),
         totals=dict(undetected=undetected, cases=total_cases, negative_controls=controls, detected=detected, equivalent=equivalent, mutants_made=len(mutants),
                     mutants_killed=killed, not_mutated=len(NOT_MUTATED)),
     )
     files["evidence.json"] = json.dumps(evidence, indent=1, sort_keys=True) + "\n"
     files["runs.tsv"] = "copy\tcase\tgroup\tlabel\toutcome\n" + "\n".join(result["listing"]) + "\n"
     files["mutations.tsv"] = "address\tkind\tbyte_address\tkilled_by_case\tcases_tried\tstatus\n" + tsv(
-        (hex(va), kind, hex(at), "" if k is None else k, tried, "killed" if k is not None else ("equivalent" if va in EQUIVALENT else "SURVIVED"))
+        (strict_hex(va), kind, strict_hex(at), "" if k is None else k, tried, "killed" if k is not None else ("equivalent" if va in EQUIVALENT else "SURVIVED"))
         for va, kind, at, k, tried in mutants)
     files["wrong-implementations.tsv"] = "wrong_rule\tfirst_case_that_separates\n" + tsv(flaws)
     files["corrupted-constants.tsv"] = "address\tconstant\tbyte_flipped\tfirst_case_that_separates\tstatus\n" + tsv(
-        (hex(a), n, f, "" if k is None else k, "separated" if k is not None else ("equivalent" if (a, f) in EQUIVALENT_CONSTANTS else "NOT SEPARATED")) for a, n, f, k in constants)
+        (strict_hex(a), n, f, "" if k is None else k, "separated" if k is not None else ("equivalent" if (a, f) in EQUIVALENT_CONSTANTS else "NOT SEPARATED")) for a, n, f, k in constants)
     files["rejected-inputs.tsv"] = "input\trejected\n" + tsv(rejected)
-    files["not-mutated.tsv"] = "address\treason\n" + tsv((hex(a), r) for a, r in sorted(NOT_MUTATED.items()))
-    files["equivalent-mutants.tsv"] = "mutant\taddress\treason\n" + tsv([(name, hex(va), reason) for va, (name, reason) in sorted(EQUIVALENT.items())] + [("constant " + EQUIVALENT_CONSTANTS_NAME(va), hex(va), reason) for (va, flip), reason in sorted(EQUIVALENT_CONSTANTS.items())])
+    files["not-mutated.tsv"] = "address\treason\n" + tsv((strict_hex(a), r) for a, r in sorted(NOT_MUTATED.items()))
+    files["equivalent-mutants.tsv"] = "mutant\taddress\treason\n" + tsv([(name, strict_hex(va), reason) for va, (name, reason) in sorted(EQUIVALENT.items())] + [("constant " + EQUIVALENT_CONSTANTS_NAME(va), strict_hex(va), reason) for (va, flip), reason in sorted(EQUIVALENT_CONSTANTS.items())])
     files["copies.tsv"] = "copy\tstart\tend\tinstructions\tsame_length_as_first\trows_that_differ\n" + tsv(result["copy_rows"])
     files["measure.json"] = json.dumps(dict(cases=total_cases, negative_controls=controls, negative_detected=detected, equivalent=equivalent,
                                             mutants_made=len(mutants), mutants_killed=killed), indent=1, sort_keys=True) + "\n"
@@ -2757,13 +2781,13 @@ def main(argv=None):
     print(json.dumps(totals, sort_keys=True))
     bad = [m for m in result["mutants"] if m[3] is None and m[0] not in EQUIVALENT]
     for va, kind, at, k, tried in bad:
-        print("survivor", hex(va), kind, hex(at), tried)
+        print("survivor", strict_hex(va), kind, strict_hex(at), tried)
     for row in result["flaws"]:
         if row[1] is None:
             print("flaw not separated", row[0])
     for row in result["constants"]:
         if row[3] is None and (row[0], row[2]) not in EQUIVALENT_CONSTANTS:
-            print("constant not separated", hex(row[0]), row[1], row[2])
+            print("constant not separated", strict_hex(row[0]), row[1], row[2])
     return 0 if not bad and all(r["mismatches"] == 0 for r in result["runs"].values()) else 1
 
 

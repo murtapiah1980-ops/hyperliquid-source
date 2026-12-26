@@ -1,5 +1,17 @@
 #!/usr/bin/env python3
 """Node115 GossipRpcRequest static relation; no capture execution or emulation."""
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
 import argparse
 import hashlib
 import json
@@ -66,33 +78,33 @@ def analyze(data, authenticate=True):
             va = frame[name]
             length = int.from_bytes(read(data, secs, va, 4)[1], 'little')
             need(0 < length < 4096, 'unexpected frame record length')
-            metadata[name] = {'imageVA': hex(va), 'bytesHex': read(data, secs, va, length+4)[1].hex()}
-        bodies.append({'start': hex(start), 'end': hex(end), 'bytes': len(raw),
-                       'fileOffset': hex(offset), 'bodySHA256': sha(raw),
+            metadata[name] = {'imageVA': strict_hex(va), 'bytesHex': read(data, secs, va, length+4)[1].hex()}
+        bodies.append({'start': strict_hex(start), 'end': strict_hex(end), 'bytes': len(raw),
+                       'fileOffset': strict_hex(offset), 'bodySHA256': sha(raw),
                        'frame': frame, 'unwindRecords': metadata})
     anchors = []
     for va, expected in ANCHORS.items():
         off, raw = read(data, secs, va, len(bytes.fromhex(expected)))
-        need(raw.hex() == expected, 'native operand mismatch at '+hex(va))
-        anchors.append({'imageVA': hex(va), 'fileOffset': hex(off), 'bytesHex': expected})
+        need(raw.hex() == expected, 'native operand mismatch at '+strict_hex(va))
+        anchors.append({'imageVA': strict_hex(va), 'fileOffset': strict_hex(off), 'bytesHex': expected})
     bindings = []
     for s in secs:
         if s['type'] == 4:
             need(s['size'] % 24 == 0, 'invalid RELA size')
-            for off in range(s['offset'], s['offset']+s['size'], 24):
+            for off in strict_range(s['offset'], s['offset']+s['size'], 24):
                 where, info, addend = struct.unpack_from('<QQq', data, off)
                 if where in SLOTS:
                     need(info == 8 and addend == SLOTS[where], 'read helper RELA differs')
-                    need(not any(b['slotVA'] == hex(where) for b in bindings), 'duplicate selected RELA')
-                    bindings.append({'slotVA': hex(where), 'targetVA': hex(addend),
-                                     'type': 8, 'recordFileOffset': hex(off)})
+                    need(not any(b['slotVA'] == strict_hex(where) for b in bindings), 'duplicate selected RELA')
+                    bindings.append({'slotVA': strict_hex(where), 'targetVA': strict_hex(addend),
+                                     'type': 8, 'recordFileOffset': strict_hex(off)})
     need(len(bindings) == 3, 'all three actual helper bindings required')
     tables = []
     for va, expected in TABLES.items():
         off, raw = read(data, secs, va, 16)
         targets = [va+v for v in struct.unpack('<iiii', raw)]
         need(targets == expected, 'native dispatch table differs')
-        tables.append({'imageVA': hex(va), 'fileOffset': hex(off), 'bytesHex': raw.hex(),
+        tables.append({'imageVA': strict_hex(va), 'fileOffset': strict_hex(off), 'bytesHex': raw.hex(),
                        'targets': list(map(hex, targets))})
     need(read(data, secs, 0x4519b0, 16)[1] == b'GossipRpcRequest', 'actual type literal differs')
     return {'targetSHA256': SHA, 'coordinateSystem': 'ELF image virtual address',
@@ -217,12 +229,12 @@ def cases():
                 streams.add(tag+tail)
     for marker in range(256):
         for length in (0,1,2,3,4,5,7,8,9,12):
-            part=bytes([marker])+bytes(range(length))
+            part=bytes([marker])+bytes(strict_range(length))
             streams.update((part,b'\x00'+part,b'\x00\x00'+part))
     for a in (0,251,(1<<32)-1,U64):
         for b in (0,251,(1<<32)-1,U64):
             wire=forms(0,32)[-1]+forms(a,64)[-1]+forms(b,64)[-1]
-            streams.update(wire[:n] for n in range(len(wire)+1))
+            streams.update(wire[:n] for n in strict_range(len(wire)+1))
     result={(0,0,0,s) for s in streams}
     representatives=[b'',b'\x00',b'\x00\x00',b'\x00\x00\x00',b'\x01',b'\x02',b'\x03',
                      b'\xfb',b'\xfb\x01',b'\xfb\x01\x00',b'\xfc\x01\x00\x00\x00',

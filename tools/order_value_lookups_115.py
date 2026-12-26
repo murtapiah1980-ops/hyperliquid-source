@@ -17,6 +17,10 @@ recorded stubs; their arguments are checked in every run.
 
 Usage: python3 tools/order_value_lookups_115.py --out <folder>
 """
+
+
+def _strict_zip(*iterables):
+    return zip(*iterables, strict=True)
 import argparse
 import collections
 import hashlib
@@ -252,9 +256,9 @@ class Machine(cpu.Machine):
         if left is None or right is None:
             fail("vector operation on an unknown value")
         if op == 0x74:
-            self.xmm[reg] = bytes(0xff if a == b else 0 for a, b in zip(left, right))
+            self.xmm[reg] = bytes(0xff if a == b else 0 for a, b in _strict_zip(left, right))
         else:
-            self.xmm[reg] = bytes(a & b for a, b in zip(left, right))
+            self.xmm[reg] = bytes(a & b for a, b in _strict_zip(left, right))
 
 
 def new_machine(image, hooks):

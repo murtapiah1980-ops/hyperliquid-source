@@ -9,6 +9,59 @@ It does not execute the captured node or the reconstructed function.
 
 from __future__ import annotations
 
+
+def _exact_json_loads(value):
+    if isinstance(value, (bytes, bytearray)):
+        text = bytes(value).decode("utf-8")
+    elif isinstance(value, str):
+        text = value
+    else:
+        raise TypeError(
+            f"exact JSON requires str or UTF-8 bytes, "
+            f"not {type(value).__name__}")
+    if text.startswith("\ufeff"):
+        raise ValueError("exact JSON refuses a byte-order mark")
+
+    def unique_object(pairs):
+        obj = {}
+        for key, item in pairs:
+            if key in obj:
+                raise ValueError(f"duplicate JSON object key: {key!r}")
+            obj[key] = item
+        return obj
+
+    def refuse_constant(name):
+        raise ValueError(f"non-finite JSON constant refused: {name}")
+
+    def finite_float(text_value):
+        number = float(text_value)
+        if number != number or abs(number) == float("inf"):
+            raise ValueError(
+                f"non-finite JSON number refused: {text_value}")
+        return number
+
+    parsed = json.loads(
+        text, object_pairs_hook=unique_object,
+        parse_constant=refuse_constant, parse_float=finite_float)
+
+    def refuse_surrogates(node):
+        if isinstance(node, str):
+            try:
+                node.encode("utf-8")
+            except UnicodeEncodeError:
+                raise ValueError(
+                    "exact JSON refuses lone-surrogate text") from None
+        elif isinstance(node, dict):
+            for key, item in node.items():
+                refuse_surrogates(key)
+                refuse_surrogates(item)
+        elif isinstance(node, list):
+            for item in node:
+                refuse_surrogates(item)
+
+    refuse_surrogates(parsed)
+    return parsed
+
 import hashlib
 import json
 import struct
@@ -103,7 +156,7 @@ def _rel32_target(data: bytes, site: int, opcode: bytes, length: int) -> int:
 
 
 def _packet_records() -> tuple[dict, dict]:
-    census = json.loads(VENDOR_CENSUS.read_text(encoding="utf-8"))
+    census = _exact_json_loads(VENDOR_CENSUS.read_text(encoding="utf-8"))
     matching = [row for row in census["records"]
                 if row.get("start") == AVX2_BODY[0]
                 and row.get("end") == AVX2_BODY[1]
@@ -115,7 +168,7 @@ def _packet_records() -> tuple[dict, dict]:
               and row.get("crate") == "const-hex"]
     _require(len(caller) == 1, "vendor census no longer identifies the caller FDE")
 
-    fields = json.loads(FIELD_MAP.read_text(encoding="utf-8"))
+    fields = _exact_json_loads(FIELD_MAP.read_text(encoding="utf-8"))
     a15 = [row for row in fields["field_map"]
            if row.get("word") == "A" and row.get("bit") == 15]
     _require(len(a15) == 1, "CPUID map must contain exactly one A bit 15 record")

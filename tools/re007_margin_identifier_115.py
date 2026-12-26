@@ -29,6 +29,10 @@ out-of-range inputs must all be caught.
 Only the standard library and the repository's shared ELF/unwind parsers are
 used.  The capture is never executed; no external program is invoked.
 """
+
+
+def _strict_zip(*iterables):
+    return zip(*iterables, strict=True)
 import argparse
 import hashlib
 import json
@@ -596,7 +600,7 @@ def body_roles(rows):
             keys.append(call_key(r))
     if len(keys) != len(ROLE_ORDER):
         raise Reject('body has %d distinct callees, expected %d' % (len(keys), len(ROLE_ORDER)))
-    return dict(zip(ROLE_ORDER, keys))
+    return dict(_strict_zip(ROLE_ORDER, keys))
 
 
 def visitor_callees(rows, form):

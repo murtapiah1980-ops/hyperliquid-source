@@ -1,5 +1,58 @@
 #!/usr/bin/env python3
 """Static named binding/version joins for three node115 imports; never executes it."""
+
+
+def _exact_json_loads(value):
+    if isinstance(value, (bytes, bytearray)):
+        text = bytes(value).decode("utf-8")
+    elif isinstance(value, str):
+        text = value
+    else:
+        raise TypeError(
+            f"exact JSON requires str or UTF-8 bytes, "
+            f"not {type(value).__name__}")
+    if text.startswith("\ufeff"):
+        raise ValueError("exact JSON refuses a byte-order mark")
+
+    def unique_object(pairs):
+        obj = {}
+        for key, item in pairs:
+            if key in obj:
+                raise ValueError(f"duplicate JSON object key: {key!r}")
+            obj[key] = item
+        return obj
+
+    def refuse_constant(name):
+        raise ValueError(f"non-finite JSON constant refused: {name}")
+
+    def finite_float(text_value):
+        number = float(text_value)
+        if number != number or abs(number) == float("inf"):
+            raise ValueError(
+                f"non-finite JSON number refused: {text_value}")
+        return number
+
+    parsed = json.loads(
+        text, object_pairs_hook=unique_object,
+        parse_constant=refuse_constant, parse_float=finite_float)
+
+    def refuse_surrogates(node):
+        if isinstance(node, str):
+            try:
+                node.encode("utf-8")
+            except UnicodeEncodeError:
+                raise ValueError(
+                    "exact JSON refuses lone-surrogate text") from None
+        elif isinstance(node, dict):
+            for key, item in node.items():
+                refuse_surrogates(key)
+                refuse_surrogates(item)
+        elif isinstance(node, list):
+            for item in node:
+                refuse_surrogates(item)
+
+    refuse_surrogates(parsed)
+    return parsed
 import argparse
 import json
 from pathlib import Path
@@ -81,7 +134,7 @@ def main():
     args = parser.parse_args()
     result = observe(Path(elf.target_path()).read_bytes())
     if args.check:
-        elf.need(result == json.loads(PACKET.read_text()), "packet differs from authenticated target")
+        elf.need(result == _exact_json_loads(PACKET.read_text()), "packet differs from authenticated target")
         print("packet matches authenticated target: %d selected imports" % len(result["derived"]["imports"]))
     else:
         print(json.dumps(result, indent=2, sort_keys=True))

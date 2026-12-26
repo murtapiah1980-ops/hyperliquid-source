@@ -77,6 +77,12 @@ reference (the same body shape was natively executed for the 128-bit
 pair, PR #5598).
 """
 
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
 import argparse
 import hashlib
 import json
@@ -205,15 +211,15 @@ def _hashlong_64b_with_secret(data, secret):
     block_bytes = nb_per_block << 6
     acc = list(INIT_ACC)
     nb_blocks = (n - 1) // block_bytes
-    for b in range(nb_blocks):
-        for s in range(nb_per_block):
+    for b in strict_range(nb_blocks):
+        for s in strict_range(nb_per_block):
             _accumulate_512(acc, data[b * block_bytes + s * 64:
                                      b * block_bytes + s * 64 + 64],
                             secret[s * 8: s * 8 + 64])
         _scramble_acc(acc, secret[secret_limit:secret_limit + 64])
     rem = ((n - 1) % block_bytes) >> 6
     base = nb_blocks * block_bytes
-    for s in range(rem):
+    for s in strict_range(rem):
         _accumulate_512(acc, data[base + s * 64: base + s * 64 + 64],
                         secret[s * 8: s * 8 + 64])
     _accumulate_512(acc, data[n - 64:],
@@ -262,7 +268,7 @@ def _ref_hashlong_64b_with_secret(data, secret):
     nb = (n - 1) // 64
     pos = 0
     while nb >= nb_per_block:
-        for s in range(nb_per_block):
+        for s in strict_range(nb_per_block):
             _ref_accumulate(acc, data[pos + s * 64: pos + s * 64 + 64],
                             secret[s * 8: s * 8 + 64])
         for i in range(8):
@@ -271,7 +277,7 @@ def _ref_hashlong_64b_with_secret(data, secret):
                       * PRIME32_1) & M64
         pos += block_bytes
         nb -= nb_per_block
-    for s in range(nb):
+    for s in strict_range(nb):
         _ref_accumulate(acc, data[pos + s * 64: pos + s * 64 + 64],
                         secret[s * 8: s * 8 + 64])
     _ref_accumulate(acc, data[n - 64:],
@@ -360,7 +366,7 @@ def _case_secrets():
                         bytes(rng.randrange(256) for _ in range(192))))
     for size in (136, 144, 160, 176, 200, 208, 224, 256):
         secrets.append(("rand%d" % size,
-                        bytes(rng.randrange(256) for _ in range(size))))
+                        bytes(rng.randrange(256) for _ in strict_range(size))))
     return secrets
 
 
@@ -385,13 +391,13 @@ def generate_cases():
             elif i % 5 == 1:
                 data = b"\xff" * length
             elif i % 5 == 2:
-                data = bytes((j * 7 + 3) & 0xFF for j in range(length))
+                data = bytes((j * 7 + 3) & 0xFF for j in strict_range(length))
             elif i % 5 == 3:
-                data = bytes(j & 0xFF for j in range(length))
+                data = bytes(j & 0xFF for j in strict_range(length))
             else:
-                data = bytes(rng.randrange(256) for _ in range(length))
+                data = bytes(rng.randrange(256) for _ in strict_range(length))
         else:
-            data = bytes(rng.randrange(256) for _ in range(length))
+            data = bytes(rng.randrange(256) for _ in strict_range(length))
         value = hashlong_64b_with_secret(data, secret)
         cases.append({"function": "hashlong_64b_withSecret",
                       "length": length,

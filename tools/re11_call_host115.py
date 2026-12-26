@@ -25,6 +25,12 @@ the ELF file, runs the real machine code with the repository's concrete x86-64 e
 here with lock, por, movmskps, not, div and the signed condition codes), and compares every case
 with one pure-Python model.  The binary is never executed.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
 import argparse
 import hashlib
 import json
@@ -592,7 +598,7 @@ MUTANTS = ("err36", "inc2", "nodrop", "spec6", "spec4", "len17", "off2", "nodel"
 
 def stream_cases(n, label, keccak_empty):
     s = Stream(label)
-    for i in range(n):
+    for i in strict_range(n):
         yield i, make_case(s, keccak_empty)
 
 

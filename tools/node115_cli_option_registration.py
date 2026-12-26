@@ -1,5 +1,17 @@
 #!/usr/bin/env python3
 """Extract the digest-bound Node115 option-registration contract without execution."""
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
 import argparse
 import hashlib
 import json
@@ -69,7 +81,7 @@ class Image:
             if s['name'] != '.rela.dyn':
                 continue
             require(s['size'] % 24 == 0, 'RELA size')
-            for p in range(s['offset'], s['offset'] + s['size'], 24):
+            for p in strict_range(s['offset'], s['offset'] + s['size'], 24):
                 address, info, addend = struct.unpack_from('<QQq', self.data, p)
                 if address == slot:
                     writers.append((info & 0xffffffff, info >> 32, addend))
@@ -124,12 +136,12 @@ def lsda_table(image, function):
                 'LSDA ordered call interval')
         require(not landing or function['start'] <= function['start'] + landing < function['end'],
                 'LSDA landing interval')
-        sites.append({'start': hex(low), 'end': hex(high),
-                      'landing': hex(function['start'] + landing) if landing else None,
+        sites.append({'start': strict_hex(low), 'end': strict_hex(high),
+                      'landing': strict_hex(function['start'] + landing) if landing else None,
                       'action': action})
         previous_end = high
     require(pos == table_end, 'LSDA exact table end')
-    return {'va': hex(va), 'callSiteEncodingVA': hex(encoding_va),
+    return {'va': strict_hex(va), 'callSiteEncodingVA': strict_hex(encoding_va),
             'typeEncoding': type_encoding, 'typeOffset': type_offset,
             'raw': bytes(image.data[start:pos]).hex(), 'sites': sites,
             'limits': 'Action/type chains and arbitrary callee unwinding remain unresolved.'}
@@ -170,7 +182,7 @@ def derive(image, spec):
             require(row['form'] == 'rip' and image.read(site, 2) == b'\xff\x15', 'RIP call opcode')
             target = site + 6 + struct.unpack('<i', image.read(site + 2, 4))[0]
         require(target == int(row['target'], 16), 'call binding')
-        calls.append(dict(row, actualTarget=hex(target)))
+        calls.append(dict(row, actualTarget=strict_hex(target)))
     for row in spec['relativeWriters']:
         expected = (8, 0, int(row['target'], 16))
         require(image.relative_writers(int(row['slot'], 16)) == [expected], 'unique RELATIVE writer')

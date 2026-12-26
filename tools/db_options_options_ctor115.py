@@ -285,6 +285,18 @@ bytes the ctor never writes are modelled as zero (the binary leaves
 them uninitialized). ``make verify`` / ``test`` / ``catalogue-check``
 in a tooled environment is still owed upstream.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
 import hashlib
 import json
 import os
@@ -874,7 +886,7 @@ def run_case(inputs):
     if group == "containers":
         src = _source_with_overrides(inputs["overrides"])
         result = copy_db_options(src)
-        heap_hex = {hex(k): v.hex() for k, v in
+        heap_hex = {strict_hex(k): v.hex() for k, v in
                     sorted(result["heap"].items())}
         return {
             "image_sha256": result["image_sha256"],
@@ -933,7 +945,7 @@ _STR_POOL = [
 def _gen_group(rng, group, n):
     _require_fields('CALLERS', 'DEFAULT_HOST_ID', 'FIELDS', 'SHARED_PTR_FIELDS', '_LISTENER_POOL', '_PATH_POOL', '_STR_POOL', '_jsonable', '_shared', 'run_case')
     rows = []
-    for i in range(n):
+    for i in strict_range(n):
         case_id = "%s-%03d" % (group, i)
         inputs = {"case_id": case_id, "group": group}
         if group == "fields":
@@ -948,11 +960,11 @@ def _gen_group(rng, group, n):
                 overrides["db_paths"] = [
                     {"path": rng.choice(_PATH_POOL),
                      "target_size": rng.choice([0, 1, 1 << 30, 1 << 40])}
-                    for _ in range(k)]
+                    for _ in strict_range(k)]
             if mode in (0, 2):
                 k = rng.choice([1, 2, 3])
                 overrides["listeners"] = [
-                    dict(rng.choice(_LISTENER_POOL)) for _ in range(k)]
+                    dict(rng.choice(_LISTENER_POOL)) for _ in strict_range(k)]
             if mode in (0, 3):
                 overrides["db_log_dir"] = rng.choice(_STR_POOL)
                 overrides["wal_dir"] = rng.choice(_STR_POOL)
@@ -1174,7 +1186,7 @@ def _caller_scan(data, secs):
         return False
 
     sites = []
-    for i in range(len(text) - 4):
+    for i in strict_range(len(text) - 4):
         if text[i] in (0xE8, 0xE9):
             rel = int.from_bytes(text[i + 1:i + 5], "little", signed=True)
             if tva + i + 5 + rel == CTOR_START:
@@ -1182,7 +1194,7 @@ def _caller_scan(data, secs):
                 if validated(tva + i, kind):
                     sites.append((tva + i, kind))
     lea_refs = []
-    for i in range(len(text) - 6):
+    for i in strict_range(len(text) - 6):
         if text[i] in (0x48, 0x4C) and text[i + 1] == 0x8D and \
                 (text[i + 2] & 0xC7) == 0x05:
             rel = int.from_bytes(text[i + 3:i + 7], "little", signed=True)
@@ -1319,7 +1331,7 @@ def _covered(ranges, off, size):
     for start, length in ranges:
         lo = max(0, start - off)
         hi = min(size, start + length - off)
-        for k in range(lo, hi):
+        for k in strict_range(lo, hi):
             covered[k] = True
     return all(covered)
 

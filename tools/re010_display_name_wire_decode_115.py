@@ -4,6 +4,18 @@
 This digest-specific static profile reads ELF bytes, relocations and unwind
 records. It does not execute or emulate the captured node.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
 import argparse
 import csv
 import hashlib
@@ -53,7 +65,7 @@ def rela_dyn(data, secs):
         raise ValueError('Unsupported .rela.dyn layout')
     off = sec['offset']
     return [struct.unpack_from('<QQq', data, p)
-            for p in range(off, off + sec['size'], 24)]
+            for p in strict_range(off, off + sec['size'], 24)]
 
 
 def rel32_target(data, secs, call_va):
@@ -163,16 +175,16 @@ def extract(data):
 
     edges = [
         ('wire name', '0x2ba0d54', '0x2ba19af', '14-byte setDisplayName compare; writes index 19'),
-        ('length switch', hex(matcher_table_slot), hex(matcher_arm), 'length 14 signed-relative table entry'),
-        ('variant table', hex(table_slot), hex(action_arm), 'index 19 signed-relative table entry'),
-        ('payload helper', hex(action_arm + 0x21), hex(call_target), 'direct call from selected Action arm'),
-        ('field descriptor', hex(fields_va), hex(field_name_va), 'R_X86_64_RELATIVE addend; displayName length 11'),
-        ('internal action tag', hex(tag_store_va), '0x99', 'normal path after payload helper'),
+        ('length switch', strict_hex(matcher_table_slot), strict_hex(matcher_arm), 'length 14 signed-relative table entry'),
+        ('variant table', strict_hex(table_slot), strict_hex(action_arm), 'index 19 signed-relative table entry'),
+        ('payload helper', strict_hex(action_arm + 0x21), strict_hex(call_target), 'direct call from selected Action arm'),
+        ('field descriptor', strict_hex(fields_va), strict_hex(field_name_va), 'R_X86_64_RELATIVE addend; displayName length 11'),
+        ('internal action tag', strict_hex(tag_store_va), '0x99', 'normal path after payload helper'),
         ('allocated Action object', 'offset 0', '0x99 / size 0xf0', 'first qword is tag; returned pointer in rdx'),
     ]
     functions = []
     for name, (start, end) in FUNCTIONS.items():
-        functions.append((name, hex(start), hex(end), end - start,
+        functions.append((name, strict_hex(start), strict_hex(end), end - start,
                           hashlib.sha256(read_va(data, secs, start, end-start)).hexdigest()))
     windows = [
         ('name_compare_and_ordinal', compare_start, compare_start + 0x22),
@@ -191,10 +203,10 @@ def extract(data):
     return {
         'binary_sha256': digest,
         'wire_name': recovered_name.decode(), 'variant_index': index,
-        'matcher_length_arm': hex(matcher_arm),
-        'action_arm': hex(action_arm), 'action_type': type_name.decode(),
+        'matcher_length_arm': strict_hex(matcher_arm),
+        'action_arm': strict_hex(action_arm), 'action_type': type_name.decode(),
         'field_name': field_name.decode(), 'field_name_length': descriptor_len,
-        'payload_helper': hex(call_target), 'payload_helper_fde': [hex(FUNCTIONS['payload_decoder'][0]), hex(FUNCTIONS['payload_decoder'][1])],
+        'payload_helper': strict_hex(call_target), 'payload_helper_fde': [strict_hex(FUNCTIONS['payload_decoder'][0]), strict_hex(FUNCTIONS['payload_decoder'][1])],
         'internal_tag': '0x99', 'action_output_size': 0xf0, 'action_output_pointer_register': 'rdx',
         'limitations': 'Static edge evidence only; does not reconstruct every malformed-input branch or prove runtime reachability beyond the observed decoder/dispatch bytes.',
     }, edges, functions, windows, data, secs
@@ -219,7 +231,7 @@ def generate(binary, out):
     win_rows = []
     for name, start, end in windows:
         raw = read_va(data, secs, start, end-start)
-        win_rows.append((name, hex(start), hex(end), len(raw), raw.hex()))
+        win_rows.append((name, strict_hex(start), strict_hex(end), len(raw), raw.hex()))
     write_tsv(out / 'windows.tsv', ['name', 'start_va', 'end_va', 'bytes', 'hex'], win_rows)
     manifest = []
     for path in sorted(p for p in out.iterdir() if p.is_file() and p.name != 'MANIFEST.sha256'):

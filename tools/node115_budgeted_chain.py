@@ -1,5 +1,11 @@
 #!/usr/bin/env python3
 """Bind a bounded chain walk from node #115 without executing it."""
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
 import argparse
 import hashlib
 import json
@@ -122,7 +128,7 @@ def sections(data):
     size, count, names = struct.unpack_from('<HHH', data, 58)
     if size != 64 or names >= count or offset+size*count > len(data):
         raise ValueError('invalid section table')
-    hdrs = [struct.unpack_from('<IIQQQQIIQQ', data, offset+i*size) for i in range(count)]
+    hdrs = [struct.unpack_from('<IIQQQQIIQQ', data, offset+i*size) for i in strict_range(count)]
     table = hdrs[names]
     strings = data[table[4]:table[4]+table[5]]
     found = {}

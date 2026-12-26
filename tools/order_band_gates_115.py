@@ -15,6 +15,24 @@ binary is never executed. Standard library only.
 """
 
 
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_bin(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_bin() refuses bool packet integers")
+    return bin(value)
+
+
+def strict_abs(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_abs() refuses bool packet integers")
+    return abs(value)
+
+
 import argparse
 import bisect
 import collections
@@ -111,7 +129,7 @@ class Image:
     def relocations(self):
         """Yield (slot, type, addend, symbol index) for .rela.dyn."""
         rela = self.named[".rela.dyn"]
-        for at in range(rela["offset"], rela["offset"] + rela["size"], 24):
+        for at in strict_range(rela["offset"], rela["offset"] + rela["size"], 24):
             slot, info, addend = struct.unpack_from("<QQq", self.blob, at)
             yield slot, info & 0xFFFFFFFF, addend, info >> 32
 
@@ -682,7 +700,7 @@ class Machine:
     def read_code(self, va, count):
         offset = self.image.offset(va)
         data = bytearray(self.image.blob[offset:offset + count])
-        for index in range(count):
+        for index in strict_range(count):
             if va + index in self.patches:
                 data[index] = self.patches[va + index]
         return data
@@ -726,7 +744,7 @@ class Machine:
         self.cf = self.of = False
         self.zf = result & MASK[width] == 0
         self.sf = bool(result & SIGN[width])
-        self.pf = bin(result & 0xFF).count("1") % 2 == 0
+        self.pf = strict_bin(result & 0xFF).count("1") % 2 == 0
 
     def add_sub(self, left, right, carry, width, subtract):
         mask = MASK[width]
@@ -741,7 +759,7 @@ class Machine:
             self.of = bool(~(left ^ right) & (left ^ result) & SIGN[width])
         self.zf = result == 0
         self.sf = bool(result & SIGN[width])
-        self.pf = bin(result & 0xFF).count("1") % 2 == 0
+        self.pf = strict_bin(result & 0xFF).count("1") % 2 == 0
         return result
 
     def push(self, value, width=8):
@@ -999,7 +1017,7 @@ class Machine:
             source = self.get(row.b, width)
             self.cf = self.of = self.sf = self.pf = False
             self.zf = source == 0
-            self.put(row.a, width, bin(source).count("1"))
+            self.put(row.a, width, strict_bin(source).count("1"))
         elif op == "bswap":
             self.put(row.a, width, int.from_bytes(self.get(row.a, width).to_bytes(width, "little"), "big"))
         elif op == "lahf":
@@ -1046,7 +1064,7 @@ class Machine:
                 self.put(row.a, width, value)
                 self.zf = value == 0
                 self.sf = bool(value & SIGN[width])
-                self.pf = bin(value & 0xFF).count("1") % 2 == 0
+                self.pf = strict_bin(value & 0xFF).count("1") % 2 == 0
                 if count == 1:
                     self.of = bool(high & SIGN[width]) != bool(value & SIGN[width])
             else:  # flags stay; a 32-bit register's upper half clears
@@ -1081,7 +1099,7 @@ class Machine:
             else:
                 dividend = (self.regs[RDX] & MASK[width]) << bits | (self.regs[RAX] & MASK[width])
                 dividend -= (dividend >> (2 * bits - 1)) << (2 * bits)
-            quotient = abs(dividend) // abs(divisor)
+            quotient = strict_abs(dividend) // strict_abs(divisor)
             if (dividend < 0) != (divisor < 0):
                 quotient = -quotient
             remainder = dividend - quotient * divisor
@@ -1309,7 +1327,7 @@ class Machine:
                 size = {"punpckhbw": 1, "punpckhwd": 2, "punpckhdq": 4}[op]
                 count = 8 // size
                 lanes = []
-                for index in range(count):
+                for index in strict_range(count):
                     shift = 64 + 8 * size * index
                     lanes.append((left_vec >> shift) & MASK[size])
                     lanes.append((right_vec >> shift) & MASK[size])
@@ -1324,7 +1342,7 @@ class Machine:
                 high = (1 << (8 * dst_size - 1)) - 1 if op != "packuswb" else 255
                 lanes = []
                 for value in (left_vec, right_vec):
-                    for index in range(16 // src_size):
+                    for index in strict_range(16 // src_size):
                         lane = (value >> (8 * src_size * index)) & MASK[src_size]
                         if lane & SIGN[src_size]:
                             lane -= 1 << (8 * src_size)
@@ -1350,7 +1368,7 @@ class Machine:
                          "pcmpgtd": 4}[op]
                 bits = 8 * size
                 lanes = 0
-                for at in range(0, 128, bits):
+                for at in strict_range(0, 128, bits):
                     lv = (left_vec >> at) & MASK[size]
                     rv = (right_vec >> at) & MASK[size]
                     if op == "pcmpeqw":
@@ -1396,7 +1414,7 @@ class Machine:
         elif op in ("pcmpeqb", "pcmpeqd"):
             size = 1 if op == "pcmpeqb" else 4
             left, right = self.xmm[row.a[1]].to_bytes(16, "little"), self.vector(row.b).to_bytes(16, "little")
-            lanes = (b"\xff" * size if left[at:at + size] == right[at:at + size] else bytes(size) for at in range(0, 16, size))
+            lanes = (b"\xff" * size if left[at:at + size] == right[at:at + size] else bytes(size) for at in strict_range(0, 16, size))
             self.xmm[row.a[1]] = int.from_bytes(b"".join(lanes), "little")
         elif op == "pmovmskb":
             data = self.xmm[row.b[1]].to_bytes(16, "little")
@@ -1522,7 +1540,7 @@ def band_ratio(a, b):
 
 def band_admits(a, b, p):
     ratio = band_ratio(a, b)
-    if abs(ratio) < p:
+    if strict_abs(ratio) < p:
         return True
     if p < 1.0 and ratio > 0.0:
         return 1.0 / (1.0 - p) - 1.0 >= ratio
@@ -1663,10 +1681,10 @@ class Harness:
         memory.write(at + NODE_LEN, 2, len(keys))
         for index, key in enumerate(keys):
             memory.write(at + NODE_KEYS + 8 * index, 8, key)
-        for index in range(len(keys) + 1):
+        for index in strict_range(len(keys) + 1):
             if edges is not None:
                 memory.write(at + NODE_EDGES + 8 * index, 8, edges[index])
-        for index in range(len(keys), 11):
+        for index in strict_range(len(keys), 11):
             memory.write(at + NODE_KEYS + 8 * index, 8, case_decoy(self.case.token) if fill is None else fill)
         return at
 
@@ -1677,7 +1695,7 @@ class Harness:
         self.events = []
         memory.write(CONTEXT + META_POINTER, 8, META)
         memory.write(CONTEXT + META_COUNT, 8, case.count)
-        for row in range(min(case.count, 8)):
+        for row in strict_range(min(case.count, 8)):
             memory.write(META + row * META_STRIDE, 8, case.token if row == case.index else DECOY + row)
         t = case.token
         small, large = t - 3, t + 3
@@ -1715,7 +1733,7 @@ class Harness:
         memory.write(CONTEXT + FIRST_COUNT, 8, count1)
         memory.write(CONTEXT + FIRST_ENTRIES, 8, FIRST_ROWS)
         hit_at = {"single_hit": 0, "multi_hit": 1, "multi_last": 2}.get(case.first)
-        for row in range(count1):
+        for row in strict_range(count1):
             memory.write(FIRST_ROWS + FIRST_STRIDE * row + 8, 8, t if row == hit_at else t ^ 0x100)
             memory.write(FIRST_ROWS + FIRST_STRIDE * row + 0x10, 8, case.value if row == hit_at else DECOY)
         memory.write(CONTEXT + FIRST_HASHER, 8, HASH_KEYS[FIRST_HASHER][0])
@@ -1724,7 +1742,7 @@ class Harness:
         memory.write(CONTEXT + SECOND_COUNT, 8, count2)
         memory.write(CONTEXT + SECOND_ENTRIES, 8, 0 if case.second == "multi_null" else SECOND_ROWS)
         hit2 = {"single_hit": 0, "multi_hit": 2}.get(case.second)
-        for row in range(count2):
+        for row in strict_range(count2):
             memory.write(SECOND_ROWS + SECOND_STRIDE * row + SECOND_VALUE, 8, case.value if row == hit2 else case.value ^ 0x40)
         memory.write(CONTEXT + SECOND_HASHER, 8, HASH_KEYS[SECOND_HASHER][0])
         memory.write(CONTEXT + SECOND_HASHER + 8, 8, HASH_KEYS[SECOND_HASHER][1])
@@ -2012,7 +2030,7 @@ def grid_cases(values=GRID_U64, distances=GRID_P):
 def random_cases(count, seed=0x9E3779B97F4A7C15):
     source = lcg(seed)
     rows = []
-    for _ in range(count):
+    for _ in strict_range(count):
         b = next(source) >> (next(source) % 64)
         kind = next(source) % 3
         if kind == 0:
@@ -2274,30 +2292,30 @@ def edited_case(case, **changes):
 
 
 def closed_lower(a, b, p):
-    return abs(band_ratio(a, b)) <= p or band_admits_true(a, b, p)
+    return strict_abs(band_ratio(a, b)) <= p or band_admits_true(a, b, p)
 
 
 def open_upper(a, b, p):
     ratio = band_ratio(a, b)
-    return abs(ratio) < p or (p < 1.0 and ratio > 0.0 and 1.0 / (1.0 - p) - 1.0 > ratio)
+    return strict_abs(ratio) < p or (p < 1.0 and ratio > 0.0 and 1.0 / (1.0 - p) - 1.0 > ratio)
 
 
 def no_upper(a, b, p):
-    return abs(band_ratio(a, b)) < p
+    return strict_abs(band_ratio(a, b)) < p
 
 
 def always_upper(a, b, p):
     ratio = band_ratio(a, b)
-    return abs(ratio) < p or (ratio > 0.0 and (math.inf if p == 1.0 else 1.0 / (1.0 - p) - 1.0) >= ratio)
+    return strict_abs(ratio) < p or (ratio > 0.0 and (math.inf if p == 1.0 else 1.0 / (1.0 - p) - 1.0) >= ratio)
 
 
 def symmetric(a, b, p):
     ratio = band_ratio(a, b)
-    return abs(ratio) < p or (p < 1.0 and ratio > 0.0 and ratio <= p)
+    return strict_abs(ratio) < p or (p < 1.0 and ratio > 0.0 and ratio <= p)
 
 
 def difference_band(a, b, p):
-    return abs(float(a) - float(b)) < p * float(b)
+    return strict_abs(float(a) - float(b)) < p * float(b)
 
 
 def mult_ratio(a, b, p):

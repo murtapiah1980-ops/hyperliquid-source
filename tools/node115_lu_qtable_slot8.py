@@ -50,6 +50,24 @@ exactly.  Importing this module mutates nothing and reads
 nothing.
 """
 
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
+
+
+def strict_abs(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_abs() refuses bool packet integers")
+    return abs(value)
+
 import hashlib
 import json
 import os
@@ -409,7 +427,7 @@ def _json_value(value, what, exact, seen, depth):
                          "values, not %s" % (what, type(value).__name__))
     elif value is not None and type(value) is not bool and not (
             type(value) is float and value == value
-            and abs(value) != float("inf")):
+            and strict_abs(value) != float("inf")):
         raise ValueError("%s carries a non-JSON value: %r" % (what, value))
     return value
 
@@ -603,7 +621,7 @@ def _elf_sections(data):
     _int(e_shstrndx, "section-name table index", 0, e_shnum - 1)
     if e_shoff + e_shnum * 64 > len(data):
         raise ValueError("ELF section header table is truncated")
-    raw = [header(i) for i in range(e_shnum)]
+    raw = [header(i) for i in strict_range(e_shnum)]
     strtab = raw[e_shstrndx]
     if strtab[1] != 3:
         raise ValueError("section-name table is not a string table")
@@ -889,7 +907,7 @@ def _rela_entries(data):
     if entsize != 24 or size % entsize:
         raise ValueError(".rela.dyn entry identity is not exact")
     return [struct.unpack_from("<QQq", data, off + i * entsize)
-            for i in range(size // entsize)]
+            for i in strict_range(size // entsize)]
 
 
 def _reloc_addends(data):
@@ -1422,7 +1440,7 @@ def _check_packet(packet):
     packet = _packet_dir(packet)
     records = _validate_records(_read_records(
         _read_file(packet / "records.json", "records.json")))
-    _require(records["table"]["address"] == hex(TABLE)
+    _require(records["table"]["address"] == strict_hex(TABLE)
              and {int(off[1:], 16): int(target, 16)
                   for off, target in records["table"]["slots"].items()}
              == TABLE_SLOTS,
@@ -1432,10 +1450,10 @@ def _check_packet(packet):
              == GOT_EXPECTED,
              "records GOT resolutions are not exact")
     loc = records["panic_location"]
-    _require(loc["file_ptr"] == hex(PANIC_FILE_ADDR)
+    _require(loc["file_ptr"] == strict_hex(PANIC_FILE_ADDR)
              and loc["file"] == PANIC_FILE
              and loc["file_len"] == PANIC_FILE_LEN
-             and loc["message_addr"] == hex(PANIC_MSG_ADDR)
+             and loc["message_addr"] == strict_hex(PANIC_MSG_ADDR)
              and loc["message_len"] == PANIC_MSG_LEN
              and loc["message"] == PANIC_MESSAGE,
              "records panic Location is not exact")
@@ -1449,13 +1467,13 @@ def _check_packet(packet):
     for name, (lo, hi, sha) in BODIES.items():
         body_rec = records["bodies"][name]
         strict, cont, ret = EXHIBITS[name]
-        _require(body_rec["lo"] == hex(lo)
-                 and body_rec["hi"] == hex(hi)
+        _require(body_rec["lo"] == strict_hex(lo)
+                 and body_rec["hi"] == strict_hex(hi)
                  and body_rec["bytes"] == hi - lo
                  and body_rec["instructions"] == strict + cont
                  and body_rec["sha256"] == sha,
                  "records %s identity is not exact" % name)
-        _require(records["fde"][name]["range"] == [hex(lo), hex(hi)],
+        _require(records["fde"][name]["range"] == [strict_hex(lo), strict_hex(hi)],
                  "records %s FDE identity is not exact" % name)
         claimed = _hex_exhibit(
             _read_file(packet / ("%s.hex" % name), "%s.hex" % name),
@@ -1478,7 +1496,7 @@ def _check_packet(packet):
         _require(jumps == list(JUMPS[name]),
                  "%s exhibited jumps are not exact" % name)
         _require(rets == ([] if ret is None else [ret]),
-                 "%s ret sites: %s" % (name, [hex(x) for x in rets]))
+                 "%s ret sites: %s" % (name, [strict_hex(x) for x in rets]))
         # Every rip-relative comment target must agree with the
         # disp32 in its own byte column; the exhibited GOT load
         # slots are collected for the relocation check in main().
@@ -1528,7 +1546,7 @@ def _census(text, base_va):
     lea_hits = []
     e8 = {key: [] for key, _target in E8_TARGETS}
     targets = {target: key for key, target in E8_TARGETS}
-    for i in range(len(text) - 7):
+    for i in strict_range(len(text) - 7):
         if text[i] in (0x48, 0x4C, 0x49, 0x4D) \
                 and text[i + 1] == 0x8D \
                 and (text[i + 2] & 0xC7) == 0x05:
@@ -1633,7 +1651,7 @@ def main():
         for name, (lo, hi, _sha) in BODIES.items():
             if (lo, hi) not in fde_set:
                 fail(f"FDE range missing for {name}: "
-                     f"{hex(lo)}..{hex(hi)}")
+                     f"{strict_hex(lo)}..{strict_hex(hi)}")
         print("FDE ranges OK")
 
         msg_off = _va_offset(sections, PANIC_MSG_ADDR, PANIC_MSG_LEN,
@@ -1651,11 +1669,11 @@ def main():
         text = data[TEXT_OFF:TEXT_OFF + TEXT_LEN]
         lea_hits, e8 = _census(text, TEXT_VA)
         if lea_hits != list(CENSUS_LEA):
-            fail(f"lea census mismatch: {[hex(x) for x in lea_hits]}")
+            fail(f"lea census mismatch: {[strict_hex(x) for x in lea_hits]}")
         for key, _target in E8_TARGETS:
             if e8[key] != list(CENSUS_E8[key]):
                 fail(f"{key} census mismatch: "
-                     f"{[hex(x) for x in e8[key]]}")
+                     f"{[strict_hex(x) for x in e8[key]]}")
         print(f"lea sites: {len(lea_hits)}, E8: slot0 0, slot8 0, "
               f"slot2 {len(e8['e8_slot2_wake_by_ref'])}, "
               f"slot3 {len(e8['e8_slot3_drop'])}, "

@@ -9,6 +9,10 @@ machine states with all callees replaced by recording stubs, and compares the
 observable behaviour with an independent pure-Python model.  Nothing is
 executed from the binary: bytes are only read and interpreted.
 """
+
+
+def _strict_zip(*iterables):
+    return zip(*iterables, strict=True)
 import argparse
 import hashlib
 import json
@@ -514,7 +518,7 @@ class Machine:
         _require_fields('Fail', 'RET_MAGIC', 'STACK')
         self.r[4] = STACK
         self.push(RET_MAGIC)
-        for i, v in zip((7, 6, 2, 1), args):
+        for i, v in _strict_zip((7, 6, 2, 1), args):
             self.r[i] = v
         self.rip = entry
         saved = list(self.r[i] for i in (3, 5, 12, 13, 14, 15))

@@ -20,6 +20,22 @@ pins those facts, and regenerates the packet. It does not execute the
 node.
 """
 
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
+
+
+def strict_isinstance_int(value):
+    return isinstance(value, int) and not isinstance(value, bool)
+
 import hashlib
 import json
 import os
@@ -253,7 +269,7 @@ def hx(value):
     # address ('0x-1' / 17+ hex digits), so refuse it too.
     if type(value) is not int or not 0 <= value < 1 << 64:
         raise ValueError('hx requires exact int value in qword range')
-    return hex(value)
+    return strict_hex(value)
 
 
 def sha(body):
@@ -265,7 +281,7 @@ def relative_relocations(data):
     for section in sections(data):
         if section['name'] == '.rela.dyn':
             blob = data[section['offset']:section['offset'] + section['size']]
-            for cursor in range(0, len(blob), 24):
+            for cursor in strict_range(0, len(blob), 24):
                 offset, info, addend = struct.unpack_from('<QQq', blob, cursor)
                 if info & 0xFFFFFFFF == 8:
                     result[offset] = addend
@@ -382,7 +398,7 @@ def analyze(data):
     left, right = bodies['unlink_a'], bodies['unlink_b']
     covered = set()
     for offset, length, _kind in DIFF_SITES:
-        span = set(range(offset, offset + length))
+        span = set(strict_range(offset, offset + length))
         require(not covered & span, f'Overlapping diff site at {hx(offset)}')
         require(left[offset:offset + length] != right[offset:offset + length],
                 f'Classified site is identical at {hx(offset)}')
@@ -508,7 +524,7 @@ def analyze(data):
             'event_element_bytes': ['0x2c8', '0x2b8'],
             'same_resolved_targets': [
                 hx(kind) for _offset, _length, kind in DIFF_SITES
-                if isinstance(kind, int)
+                if strict_isinstance_int(kind)
             ],
         },
         'slots': bindings,

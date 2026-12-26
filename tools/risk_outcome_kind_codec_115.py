@@ -28,6 +28,10 @@ must be caught.
 Only the standard library and the repository's shared ELF/unwind parsers are
 used.  The capture is never executed; no external program is invoked.
 """
+
+
+def _strict_zip(*iterables):
+    return zip(*iterables, strict=True)
 import argparse
 import hashlib
 import json
@@ -1121,7 +1125,7 @@ def build(data):
         if len(stores) != len(READER_EXITS[kind]):
             raise Reject('reader 0x%x has %d code stores' % (va, len(stores)))
         codes = {}
-        for exit_name, r in zip(READER_EXITS[kind], stores):
+        for exit_name, r in _strict_zip(READER_EXITS[kind], stores):
             codes[exit_name] = r.imm
             code_rows.append(('0x%x' % va, fam, kind, exit_name, '0x%x' % r.va, '%d' % r.imm))
         masks = [r for r in rows if r.op == 'movimm' and r.size == 8 and r.imm == sum(1 << b for b in WS_MASK_BITS)]

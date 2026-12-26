@@ -10,6 +10,12 @@ RE-021 admission tool extended by the few opcodes these bodies add (the binary i
 never executed), and compares every case with an independent pure-Python model.
 Negative controls show that wrong models and corrupted code bytes are detected.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
 import argparse
 import hashlib
 import json
@@ -209,7 +215,7 @@ def grow_stub(m):
     new_begin = HEAP_AT + m.heap_next
     m.heap_next += 4 * new_cap + 16
     m.regions[-1][2][new_begin - HEAP_AT:new_begin - HEAP_AT + 4 * count] = b"".join(
-        m.load(begin + 4 * i, 4).to_bytes(4, "little") for i in range(count))
+        m.load(begin + 4 * i, 4).to_bytes(4, "little") for i in strict_range(count))
     m.store(new_begin + 4 * count, 4, value)
     m.store(vec, 8, new_begin)
     m.store(vec + 8, 8, new_begin + 4 * (count + 1))
@@ -297,7 +303,7 @@ def probe(data, off, num_probes, h, log2_line, mut=()):
     count = num_probes - 1 if "probes-1" in mut else num_probes + 1 if "probes+1" in mut else num_probes
     if num_probes <= 0 and "neg_false" in mut:
         return False
-    for _ in range(count):
+    for _ in strict_range(count):
         pos = h & mask
         byte = data[off + (pos >> 3)]
         bit = (byte >> (7 - (pos & 7))) & 1 if "msb" in mut else (byte >> (pos & 7)) & 1
@@ -365,7 +371,7 @@ def set_bits(data, num_lines, log2_line, key, num_probes):
     off = line_offset(h, num_lines, log2_line)
     delta = rol32(h, 15)
     mask = (1 << (log2_line + 3)) - 1
-    for _ in range(num_probes):
+    for _ in strict_range(num_probes):
         pos = h & mask
         data[off + (pos >> 3)] |= 1 << (pos & 7)
         h = (h + delta) & M32
@@ -435,7 +441,7 @@ class Harness:
             at += len(key) + 8
         self.put_bytes(m, KEYS_AT + 0x6000, ptrs)
         self.call(MULTI, SELF_AT, len(keys), KEYS_AT + 0x6000, OUT_AT)
-        outs = [m.load(OUT_AT + i, 1) for i in range(len(keys))]
+        outs = [m.load(OUT_AT + i, 1) for i in strict_range(len(keys))]
         return outs, m.steps
 
     def run_addkey(self, entries, cap, key):
@@ -448,7 +454,7 @@ class Harness:
         slice_at = self.put_key(m, 0, key, 0)
         self.call(ADDKEY, SELF_AT, slice_at)
         b2, e2 = m.load(SELF_AT + 0x10, 8), m.load(SELF_AT + 0x18, 8)
-        got = [m.load(b2 + 4 * i, 4) for i in range((e2 - b2) // 4)]
+        got = [m.load(b2 + 4 * i, 4) for i in strict_range((e2 - b2) // 4)]
         return got, len(m.grow_calls), m.steps
 
 
@@ -482,7 +488,7 @@ def static_rows(image, rows):
 # ---------------------------------------------------------------- cases
 def rand_key(rng):
     n = rng.choice([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 13, 16, 17, 20, 24, 31, 40])
-    return bytes(rng.randrange(256) if rng.random() < 0.6 else rng.choice([0, 0x7f, 0x80, 0xff]) for _ in range(n))
+    return bytes(rng.randrange(256) if rng.random() < 0.6 else rng.choice([0, 0x7f, 0x80, 0xff]) for _ in strict_range(n))
 
 
 def geometry(rng):
@@ -495,7 +501,7 @@ def geometry(rng):
 def make_filter(rng, probes, num_lines, log2_line, keys_in):
     data = bytearray(num_lines << log2_line)
     density = rng.choice([0.0, 0.15, 0.5, 0.85, 1.0])
-    for i in range(len(data)):
+    for i in strict_range(len(data)):
         data[i] = 0xff if density == 1.0 else sum(1 << b for b in range(8) if rng.random() < density)
     for k in keys_in:
         set_bits(data, num_lines, log2_line, k, probes)
@@ -503,33 +509,33 @@ def make_filter(rng, probes, num_lines, log2_line, keys_in):
 
 
 def hash_cases(rng, count):
-    for i in range(count):
+    for i in strict_range(count):
         n = i % 42 if i < 42 * 20 else rng.randrange(0, 70)
-        yield bytes(rng.randrange(256) for _ in range(n)), rng.choice([SEED, SEED, 0, 1, 0xffffffff, rng.randrange(1 << 32)])
+        yield bytes(rng.randrange(256) for _ in strict_range(n)), rng.choice([SEED, SEED, 0, 1, 0xffffffff, rng.randrange(1 << 32)])
 
 
 def single_cases(rng, count):
-    for _ in range(count):
+    for _ in strict_range(count):
         probes, num_lines, log2_line = geometry(rng)
-        pool = [rand_key(rng) for _ in range(rng.randrange(1, 6))]
+        pool = [rand_key(rng) for _ in strict_range(rng.randrange(1, 6))]
         data = make_filter(rng, probes, num_lines, log2_line, pool[:rng.randrange(0, len(pool) + 1)])
         yield data, probes, num_lines, log2_line, rng.choice(pool + [rand_key(rng)])
 
 
 def multi_cases(rng, count):
-    for _ in range(count):
+    for _ in strict_range(count):
         probes, num_lines, log2_line = geometry(rng)
-        pool = [rand_key(rng) for _ in range(rng.randrange(1, 12))]
+        pool = [rand_key(rng) for _ in strict_range(rng.randrange(1, 12))]
         data = make_filter(rng, probes, num_lines, log2_line, pool[:rng.randrange(0, len(pool) + 1)])
         n = rng.randrange(1, MAX_BATCH + 1)
-        yield data, probes, num_lines, log2_line, [rng.choice(pool + [rand_key(rng)]) for _ in range(n)]
+        yield data, probes, num_lines, log2_line, [rng.choice(pool + [rand_key(rng)]) for _ in strict_range(n)]
 
 
 def addkey_cases(rng, count):
-    for _ in range(count):
+    for _ in strict_range(count):
         keys = [rand_key(rng) for _ in range(4)]
         length = rng.randrange(0, 5)
-        entries = [hash32(rng.choice(keys)) for _ in range(length)]
+        entries = [hash32(rng.choice(keys)) for _ in strict_range(length)]
         cap = length + rng.choice([0, 0, 1, 1, 2, 5])
         yield entries, cap, rng.choice(keys)
 
@@ -605,7 +611,7 @@ def battery(image, override=None, mut=()):
 def find(image, start, end, pattern, which=0):
     body = image.code(start, end - start)
     at = -1
-    for _ in range(which + 1):
+    for _ in strict_range(which + 1):
         at = body.find(pattern, at + 1)
         if at < 0:
             fail(f"pattern {pattern.hex()} missing in {start:#x}")

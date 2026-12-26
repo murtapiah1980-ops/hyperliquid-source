@@ -34,6 +34,18 @@ at VA-0x2000); GOT slots are resolved from .rela.dyn
 addends, and the one GLOB_DAT slot from .dynsym.
 """
 
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
+
 import hashlib
 import json
 import re
@@ -231,8 +243,8 @@ def owners(data):
                 offset = section['offset'] + (start
                                               - section['address'])
         records[role] = {
-            'start': hex(start), 'end': hex(end),
-            'file_offset': hex(offset), 'bytes': end - start,
+            'start': strict_hex(start), 'end': strict_hex(end),
+            'file_offset': strict_hex(offset), 'bytes': end - start,
             'sha256': digest}
     return records
 
@@ -260,7 +272,7 @@ def exports(data, role):
     start, end = OWNERS[role]
     text = subprocess.run(
         ['objdump', '-d', '-M', 'intel', '--no-show-raw-insn',
-         '--start-address', hex(start), '--stop-address', hex(end),
+         '--start-address', strict_hex(start), '--stop-address', strict_hex(end),
          str(TARGET)],
         check=True, capture_output=True, text=True).stdout
     return text.replace(str(TARGET), SNAPSHOT, 1)
@@ -273,8 +285,8 @@ def disasm_rows(data, start, end):
         name = tmp.name
     try:
         text = subprocess.run(
-            ['objdump', '-d', '--start-address', hex(start),
-             '--stop-address', hex(end), name],
+            ['objdump', '-d', '--start-address', strict_hex(start),
+             '--stop-address', strict_hex(end), name],
             check=True, capture_output=True, text=True).stdout
     finally:
         Path(name).unlink()
@@ -327,7 +339,7 @@ def store_census(data, start, end, bases=None):
                 disp = int(raw_disp, 0)
         if bases is not None and base not in bases:
             continue
-        found.append({'site': hex(va), 'base': base, 'disp': disp})
+        found.append({'site': strict_hex(va), 'base': base, 'disp': disp})
     return found
 
 
@@ -434,7 +446,7 @@ def rela_entries(data):
             continue
         blob = data[section['offset']:
                     section['offset'] + section['size']]
-        for i in range(0, len(blob) - 23, 24):
+        for i in strict_range(0, len(blob) - 23, 24):
             off, info, addend = struct.unpack_from('<QQq', blob, i)
             entries[off] = (info & 0xFFFFFFFF, info >> 32, addend)
     return entries
@@ -474,12 +486,12 @@ def slots_census(data):
         check(typ == 8, f'slot {slot:#x} is not RELATIVE')
         check(addend == target,
               f'slot {slot:#x} resolves to {addend:#x}')
-        records[hex(slot)] = hex(target)
+        records[strict_hex(slot)] = strict_hex(target)
     typ, sym, _ = entries[CLOCK_SLOT]
     check(typ == 6, 'clock slot is not GLOB_DAT')
     name = dynsym_name(data, sym)
     check(name == CLOCK_SYMBOL, f'clock slot names {name}')
-    records[hex(CLOCK_SLOT)] = f'{CLOCK_SYMBOL}@GLOB_DAT'
+    records[strict_hex(CLOCK_SLOT)] = f'{CLOCK_SYMBOL}@GLOB_DAT'
     return records
 
 
@@ -488,7 +500,7 @@ def strings_census(data):
     for role, (va, size, text) in STRINGS.items():
         raw = read(va, data, size)
         check(raw.decode() == text, f'string drift {role}')
-        records[role] = {'va': hex(va), 'bytes': size, 'text': text}
+        records[role] = {'va': strict_hex(va), 'bytes': size, 'text': text}
     return records
 
 
@@ -500,13 +512,13 @@ def statics_census(data):
           f'wheel location drift {wheel}')
     return {
         'descriptor_0x644dc28': {
-            'qwords': [hex(q) for q in desc],
+            'qwords': [strict_hex(q) for q in desc],
             'note': 'two panic Location statics {ptr relocated to '
                     '0x4326c1, len 14, packed line/col}: '
                     '0x50000004b = line 75 col 5, '
                     '0x390000004a = line 74 col 57'},
         'wheel_location_0x64c6a48': {
-            'qwords': [hex(q) for q in wheel],
+            'qwords': [strict_hex(q) for q in wheel],
             'note': 'panic Location static {ptr relocated to '
                     '0x446310, len 73, packed 0x1100000082 = '
                     'line 130 col 17}'},
@@ -518,7 +530,7 @@ def pins_census(data):
     for site, want in PINS.items():
         raw = read(site, data, len(bytes.fromhex(want)))
         check(raw.hex() == want, f'pin drift at {site:#x}')
-        records[hex(site)] = want
+        records[strict_hex(site)] = want
     return records
 
 

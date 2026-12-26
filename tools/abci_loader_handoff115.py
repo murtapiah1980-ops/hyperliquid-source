@@ -3,6 +3,18 @@
 
 This is a static evidence extractor, not an x86 decoder or node emulator.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
 import argparse
 import csv
 import hashlib
@@ -469,7 +481,7 @@ def _hex_field(value):
         number = int(value, 16)
     except ValueError:
         raise ValueError('invalid hex field')
-    if number < 0 or value != hex(number):
+    if number < 0 or value != strict_hex(number):
         raise ValueError('invalid hex field')
     return number
 
@@ -551,8 +563,8 @@ def selected_fdes(data, secs):
         if sec['name'] != '.text' or not sec['flags'] & 4:
             raise ValueError('FDE not in executable .text')
         raw = read_va(data, secs, start, end - start)
-        out.append([label, hex(start), hex(end), hex(off), str(len(raw)),
-                    hex(f['fde']), hex(f['cie']), hex(f['lsda']) if f['lsda'] else '',
+        out.append([label, strict_hex(start), strict_hex(end), strict_hex(off), str(len(raw)),
+                    strict_hex(f['fde']), strict_hex(f['cie']), strict_hex(f['lsda']) if f['lsda'] else '',
                     hashlib.sha256(raw).hexdigest()])
     return out
 
@@ -577,7 +589,7 @@ def windows_table(data, secs):
         label, va, _ = entry
         raw = verify_window(data, secs, entry)
         _, off = mapping(secs, va, len(raw))
-        out.append([label, hex(va), hex(off), str(len(raw)), raw.hex()])
+        out.append([label, strict_hex(va), strict_hex(off), str(len(raw)), raw.hex()])
     return out
 
 
@@ -591,7 +603,7 @@ def fields_table(data, secs):
             raise ValueError('invalid field operand')
         disp = int.from_bytes(raw[offset:offset + width], 'little', signed=False)
         _, off = mapping(secs, va, len(raw))
-        out.append([label, hex(va), hex(off), raw.hex(), hex(disp)])
+        out.append([label, strict_hex(va), strict_hex(off), raw.hex(), strict_hex(disp)])
     return out
 
 
@@ -634,7 +646,7 @@ def edges_table(data, secs):
         if target != expected:
             raise ValueError('selected transfer target changed: ' + label)
         _, off = mapping(secs, va, len(raw))
-        out.append([label, hex(va), hex(off), kind, raw.hex(), hex(target)])
+        out.append([label, strict_hex(va), strict_hex(off), kind, raw.hex(), strict_hex(target)])
     return out
 
 
@@ -647,7 +659,7 @@ def selected_relocations(data, secs):
         raise ValueError('truncated relocation table')
     wanted = {x[1] for x in RELOCATIONS} | {x[1] for x in LOCATIONS}
     found = {}
-    for off in range(sec['offset'], sec['offset'] + sec['size'], 24):
+    for off in strict_range(sec['offset'], sec['offset'] + sec['size'], 24):
         slot, info, addend = struct.unpack_from('<QQq', data, off)
         if slot in wanted:
             if slot in found:
@@ -660,7 +672,7 @@ def selected_relocations(data, secs):
         off, actual_type, actual_sym, actual_addend = found[slot]
         if (actual_type, actual_sym, actual_addend) != (rtype, sym, addend):
             raise ValueError('relocation changed: ' + label)
-        rows.append([label, hex(slot), hex(off), str(actual_type), str(actual_sym), hex(actual_addend)])
+        rows.append([label, strict_hex(slot), strict_hex(off), str(actual_type), str(actual_sym), strict_hex(actual_addend)])
     dynsym = unique_section(secs, '.dynsym')
     dynstr = unique_section(secs, '.dynstr')
     if dynsym['offset'] + dynsym['size'] > len(data) \
@@ -700,7 +712,7 @@ def locations_table(data, secs, relocations):
         actual = read_va(data, secs, string_va, length)
         if actual != path:
             raise ValueError('Location path changed: ' + label)
-        rows.append([label, hex(va), hex(file_off), hex(reloc_off), hex(string_va),
+        rows.append([label, strict_hex(va), strict_hex(file_off), strict_hex(reloc_off), strict_hex(string_va),
                      str(length), str(line), str(col), actual.decode('ascii')])
     return rows
 
@@ -716,7 +728,7 @@ def references_table(data, secs):
         if target != expected:
             raise ValueError('Location reference changed: ' + label)
         _, off = mapping(secs, va, len(raw))
-        rows.append([label, hex(va), hex(off), raw.hex(), hex(target)])
+        rows.append([label, strict_hex(va), strict_hex(off), raw.hex(), strict_hex(target)])
     return rows
 
 
@@ -734,7 +746,7 @@ def tables_table(data, secs):
             if sec['name'] != '.text' or not sec['flags'] & 4:
                 raise ValueError('jump-table target is not executable')
             _, off = mapping(secs, slot, 4)
-            rows.append([label, hex(base), str(index), hex(slot), hex(off), raw.hex(), hex(target)])
+            rows.append([label, strict_hex(base), str(index), strict_hex(slot), strict_hex(off), raw.hex(), strict_hex(target)])
     return rows
 
 
@@ -750,7 +762,7 @@ def literals_table(data, secs):
             if framing != bytes([len(raw)]) + raw + b'\xc0\x00':
                 raise ValueError('version descriptor changed')
         _, off = mapping(secs, va, len(raw))
-        rows.append([label, hex(va), hex(off), str(len(raw)), raw.hex(), raw.decode('ascii')])
+        rows.append([label, strict_hex(va), strict_hex(off), str(len(raw)), raw.hex(), raw.decode('ascii')])
     return rows
 
 
@@ -783,9 +795,9 @@ def copies_table(data, secs):
         if slot != 0x64df508:
             raise ValueError('copy slot changed: ' + label)
         _, off = mapping(secs, imm_va, len(imm))
-        rows.append([label, hex(imm_va), hex(off), imm.hex(), str(length),
-                     hex(load_va) if load_va is not None else '', load.hex(),
-                     hex(call_va), call.hex(), hex(slot)])
+        rows.append([label, strict_hex(imm_va), strict_hex(off), imm.hex(), str(length),
+                     strict_hex(load_va) if load_va is not None else '', load.hex(),
+                     strict_hex(call_va), call.hex(), strict_hex(slot)])
     return rows
 
 
@@ -812,8 +824,8 @@ def projection_table(fields, copies):
         relative = destination_offset - base
         if relative < 0 or relative + width > copied:
             raise ValueError('projection outside copied record')
-        rows.append([label, src[1], hex(source_offset), dst[1], hex(destination_offset),
-                     hex(relative), str(width)])
+        rows.append([label, src[1], strict_hex(source_offset), dst[1], strict_hex(destination_offset),
+                     strict_hex(relative), str(width)])
     return rows
 
 
@@ -836,8 +848,8 @@ def stitch_table(data, secs, copies):
         length = sizes[copy_name]
         if length != (0x380 if label.endswith('outer') else 0x3b8):
             raise ValueError('result copy length changed: ' + label)
-        rows.append([label, hex(base_va), base_raw.hex(), hex(base), hex(slot_va),
-                     slot_raw.hex(), hex(slot), hex(relative), str(length)])
+        rows.append([label, strict_hex(base_va), base_raw.hex(), strict_hex(base), strict_hex(slot_va),
+                     slot_raw.hex(), strict_hex(slot), strict_hex(relative), str(length)])
     return rows
 
 
@@ -863,8 +875,8 @@ def expanded_projection_table(fields, copies):
         relative = destination - base
         if relative < 0 or relative + length > total:
             raise ValueError('expanded projection outside output')
-        rows.append([label, fields[src][1], hex(source), fields[dst][1],
-                     hex(destination), hex(relative), str(length)])
+        rows.append([label, fields[src][1], strict_hex(source), fields[dst][1],
+                     strict_hex(destination), strict_hex(relative), str(length)])
     for one, two in zip(rows, rows[1:]):
         if int(one[2], 16) + int(one[6]) != int(two[2], 16):
             raise ValueError('expanded source ranges are not contiguous')
@@ -892,7 +904,7 @@ def forwarding_table(fields, expanded):
         source, destination = _hex_field(src[4]), _hex_field(dst[4])
         if source != destination or destination != _hex_field(projection_row[2]):
             raise ValueError('clone forwarding offset changed')
-        rows.append([suffix, src[1], hex(source), dst[1], hex(destination),
+        rows.append([suffix, src[1], strict_hex(source), dst[1], strict_hex(destination),
                      projection_row[1], projection_row[3], projection_row[5], '16'])
     return rows
 
@@ -924,8 +936,8 @@ def clone_guard_table(data, secs):
     limit = sentinel + adjust
     max_count = min(limit >> shift, (1 << high_shift) - 1)
     _, off = mapping(secs, 0x55ea0b8, len(initial))
-    return [[hex(0x55ea0b8), hex(off), hex(count_offset), hex(pointer_offset),
-             str(1 << shift), str(high_shift), hex(limit), hex(max_count)]]
+    return [[hex(0x55ea0b8), strict_hex(off), strict_hex(count_offset), strict_hex(pointer_offset),
+             str(1 << shift), str(high_shift), strict_hex(limit), strict_hex(max_count)]]
 
 
 def collect(data, check_digest=True):

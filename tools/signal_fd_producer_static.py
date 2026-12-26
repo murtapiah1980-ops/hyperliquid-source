@@ -62,6 +62,18 @@ open edge of this packet, as are the source
 identities of the two table consumers.
 """
 
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
+
 import hashlib
 import json
 import re
@@ -168,7 +180,7 @@ def _segments(data):
     e_phentsize = struct.unpack_from('<H', data, 0x36)[0]
     e_phnum = struct.unpack_from('<H', data, 0x38)[0]
     segs = []
-    for i in range(e_phnum):
+    for i in strict_range(e_phnum):
         off = e_phoff + i * e_phentsize
         p_type, _fl, p_offset, p_vaddr, _pa, p_filesz, _ms = \
             struct.unpack_from('<IIQQQQQ', data, off)
@@ -184,7 +196,7 @@ def va2off(data, va):
     for vaddr, offset, filesz in _segments(data):
         if vaddr <= va < vaddr + filesz:
             return offset + (va - vaddr)
-    raise ValueError(hex(va))
+    raise ValueError(strict_hex(va))
 
 
 def read(data, va, size):
@@ -211,7 +223,7 @@ def _sections(data):
         if e_shstrndx == 0xffff:
             e_shstrndx = _sh0_link
     raw = []
-    for i in range(e_shnum):
+    for i in strict_range(e_shnum):
         off = e_shoff + i * e_shentsize
         raw.append(struct.unpack_from('<IIQQQQIIQQ', data, off))
     str_off, str_size = raw[e_shstrndx][4], raw[e_shstrndx][5]
@@ -234,7 +246,7 @@ def _rela_map(data):
     secs = _sections(data)
     relas = {}
     s = secs['.rela.dyn']
-    for i in range(s[5] // s[9]):
+    for i in strict_range(s[5] // s[9]):
         r_off, r_info, r_add = struct.unpack_from(
             '<QQq', data, s[4] + i * s[9])
         relas[r_off] = (r_info >> 32, r_info & 0xffffffff, r_add)
@@ -282,10 +294,10 @@ def resolve_got(data, relas, secs, va):
         return {'kind': 'none'}
     symidx, typ, add = r
     if typ == 8:
-        return {'kind': 'relative', 'target': hex(add)}
+        return {'kind': 'relative', 'target': strict_hex(add)}
     if symidx:
         return {'kind': 'dynsym', 'symbol': _sym_name(data, secs, symidx)}
-    return {'kind': 'type%d' % typ, 'addend': hex(add)}
+    return {'kind': 'type%d' % typ, 'addend': strict_hex(add)}
 
 
 _FDE_CACHE = None
@@ -310,7 +322,7 @@ def body_record(data, extents, start, end):
     if extents.get(start) != end:
         raise ValueError('FDE extent drift at %#x' % start)
     blob = read(data, start, end - start)
-    return {'start': hex(start), 'end': hex(end),
+    return {'start': strict_hex(start), 'end': strict_hex(end),
             'bytes': end - start,
             'sha256': hashlib.sha256(blob).hexdigest()}
 
@@ -335,8 +347,8 @@ def rip_census(data):
     tsec = secs['.text']
     tva, toff, tsize = tsec[3], tsec[4], tsec[5]
     text = data[toff:toff + tsize]
-    final = {hex(t): [] for t in FIELD_VAS}
-    trailing = {hex(t): [] for t in FIELD_VAS}
+    final = {strict_hex(t): [] for t in FIELD_VAS}
+    trailing = {strict_hex(t): [] for t in FIELD_VAS}
     targets = set(FIELD_VAS)
     for modrm in RIP_MODRM:
         pos = 0
@@ -351,7 +363,7 @@ def rip_census(data):
             disp = struct.unpack_from('<i', text, disp_pos)[0]
             ref = tva + disp_pos + 4
             if ref + disp in targets:
-                final[hex(ref + disp)].append(hex(tva + disp_pos))
+                final[strict_hex(ref + disp)].append(strict_hex(tva + disp_pos))
             # Imm-trailing form: count it only when the opcode
             # before the ModRM (skipping one REX prefix) is an
             # imm-bearing opcode; otherwise a disp-final hit on
@@ -366,8 +378,8 @@ def rip_census(data):
                 elif text[op] in (0xc7, 0x81, 0x69):
                     imm = 4
             if imm is not None and ref + imm + disp in targets:
-                trailing[hex(ref + imm + disp)].append(
-                    hex(tva + disp_pos))
+                trailing[strict_hex(ref + imm + disp)].append(
+                    strict_hex(tva + disp_pos))
     return {'disp_final': {k: sorted(v) for k, v in final.items()},
             'disp_imm_trailing': {k: sorted(v)
                                   for k, v in trailing.items()}}
@@ -387,7 +399,7 @@ def e8_census(data, target):
         pos = i + 1
         disp = struct.unpack_from('<i', text, i + 1)[0]
         if tva + i + 5 + disp == target:
-            hits.append(hex(tva + i))
+            hits.append(strict_hex(tva + i))
     return hits
 
 
@@ -412,7 +424,7 @@ def _location(data, relas, static_va):
     packed = struct.unpack_from(
         '<Q', read(data, static_va + 0x10, 8), 0)[0]
     raw = read(data, file_ptr, file_len)
-    return {'static': hex(static_va), 'file_ptr': hex(file_ptr),
+    return {'static': strict_hex(static_va), 'file_ptr': strict_hex(file_ptr),
             'file': raw.decode(), 'file_len': file_len,
             'line': packed & 0xffffffff,
             'col': (packed >> 32) & 0xffffffff}
@@ -429,14 +441,14 @@ def analyze(data):
               for name, (s, e) in OWNERS.items()}
     pinned = {name: body_record(data, extents, s, e)
               for name, (s, e) in PINNED_BODIES.items()}
-    words = [hex(w) for w in struct.unpack_from(
+    words = [strict_hex(w) for w in struct.unpack_from(
         '<8I', read(data, GLOBAL_BASE, 32), 0)]
-    got = {hex(va): resolve_got(data, relas, secs, va)
+    got = {strict_hex(va): resolve_got(data, relas, secs, va)
            for va in GOT_SLOTS}
     vtable = {
         'base': '0x64c5760',
-        'plus_0x18': hex(resolve_pointer(data, relas, 0x64c5778)),
-        'plus_0x20': hex(resolve_pointer(data, relas, 0x64c5780)),
+        'plus_0x18': strict_hex(resolve_pointer(data, relas, 0x64c5778)),
+        'plus_0x20': strict_hex(resolve_pointer(data, relas, 0x64c5780)),
     }
     locations = {
         'once_panic_location': _location(data, relas, 0x64c5788),
@@ -450,7 +462,7 @@ def analyze(data):
             '0x475b160': e8_census(data, 0x475b160),
             '0x5c87d50': e8_census(data, 0x5c87d50),
         },
-        'imm64': {hex(t): imm64_census(data, t)
+        'imm64': {strict_hex(t): imm64_census(data, t)
                   for t in (0x64fee20, 0x64fee24, 0x64fee38)},
     }
     pins = []
@@ -458,14 +470,14 @@ def analyze(data):
         got_bytes = read(data, va, len(bytes.fromhex(want)))
         if got_bytes != bytes.fromhex(want):
             raise ValueError('instruction pin drift at %#x' % va)
-        pins.append({'va': hex(va), 'bytes': want, 'role': role})
+        pins.append({'va': strict_hex(va), 'bytes': want, 'role': role})
     return {'artifact': {'snapshot': 'node/115',
                          'size': TARGET_SIZE,
                          'sha256': TARGET_SHA256},
             'work_item': WORK_ITEM,
             'owners': owners,
             'pinned_bodies': pinned,
-            'global_state': {'base': hex(GLOBAL_BASE),
+            'global_state': {'base': strict_hex(GLOBAL_BASE),
                              'initial_u32': words},
             'got_resolutions': got,
             'vtable': vtable,

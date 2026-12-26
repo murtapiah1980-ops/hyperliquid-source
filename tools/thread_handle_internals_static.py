@@ -80,6 +80,18 @@ word PR #3204 pinned; its boundary is closed.
 
 from __future__ import annotations
 
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
+
 import hashlib
 import json
 import struct
@@ -323,7 +335,7 @@ class Elf:
         shentsize, shnum, shstrndx = struct.unpack_from(
             '<HHH', d, 0x3a)
         self.loads = []
-        for i in range(phnum):
+        for i in strict_range(phnum):
             p_type, _f, p_off, p_va, _pa, p_filesz, _ms, _al = \
                 struct.unpack_from('<IIQQQQQQ', d,
                                    phoff + i * phentsize)
@@ -335,7 +347,7 @@ class Elf:
         if str_off + str_size > len(d):
             raise ValueError('.shstrtab escapes ELF image')
         str_end = str_off + str_size
-        for i in range(shnum):
+        for i in strict_range(shnum):
             sh = shoff + i * shentsize
             name_off, _t = struct.unpack_from('<II', d, sh)
             addr, off, size = struct.unpack_from('<QQQ', d,
@@ -408,7 +420,7 @@ class Elf:
         """va -> (type, addend) for every .rela.dyn entry."""
         _addr, off, size = self.sections['.rela.dyn']
         out = {}
-        for i in range(size // 24):
+        for i in strict_range(size // 24):
             r_off, r_info, r_add = struct.unpack_from(
                 '<QQq', self.data, off + i * 24)
             out[r_off] = (r_info & 0xffffffff, r_add)
@@ -439,7 +451,7 @@ class Elf:
             if e < 0:
                 raise ValueError('unterminated section name in .shstrtab')
             return d[o:e].decode()
-        secs = {secname(shdr(i)): shdr(i) for i in range(shnum)}
+        secs = {secname(shdr(i)): shdr(i) for i in strict_range(shnum)}
         dsym = secs['.dynsym']
         if dsym['link'] >= shnum:
             raise ValueError(f"invalid .dynsym sh_link {dsym['link']}")
@@ -464,7 +476,7 @@ class Elf:
             if secn not in secs:
                 continue
             s = secs[secn]
-            for o in range(s['off'], s['off'] + s['size'], 24):
+            for o in strict_range(s['off'], s['off'] + s['size'], 24):
                 r_off, r_info, _add = struct.unpack_from(
                     '<QQq', d, o)
                 if r_info >> 32:
@@ -493,7 +505,7 @@ def owners(data, elf):
         check(fde.get(start) == end, f'{role}: FDE extent moved')
         off = elf.va2off(start)
         body = data[off:off + (end - start)]
-        out[role] = {'start': hex(start), 'end': hex(end),
+        out[role] = {'start': strict_hex(start), 'end': strict_hex(end),
                      'offset': off, 'bytes': end - start,
                      'sha256': sha(body)}
     return out
@@ -539,7 +551,7 @@ def direct_xrefs(elf, target):
 def _disp8_store(window, disp):
     """True if window holds a REX 89 /r store with disp8 == disp
     to base register rax (the fresh allocation pointer)."""
-    for i in range(len(window) - 3):
+    for i in strict_range(len(window) - 3):
         if window[i] in (0x48, 0x4c) and window[i + 1] == 0x89 \
                 and window[i + 2] & 0xc7 == 0x40 \
                 and window[i + 3] == disp:
@@ -583,18 +595,18 @@ def construction_census(data, elf):
             and not _disp8_store(window, 0x20)
         check(named != unnamed,
               f'site {site:#x}: variant not classifiable')
-        records.append({'mov': hex(site), 'call': hex(call),
-                        'owner': hex(own[0]),
+        records.append({'mov': strict_hex(site), 'call': strict_hex(call),
+                        'owner': strict_hex(own[0]),
                         'variant': 'named' if named else 'unnamed'})
-    check([hex(s) for s in sorted(got_owners)]
-          == [hex(s) for s in want_owners],
+    check([strict_hex(s) for s in sorted(got_owners)]
+          == [strict_hex(s) for s in want_owners],
           'malloc(0x30) owners are not the expected 16 bodies')
     named = [r for r in records if r['variant'] == 'named']
     unnamed = [r for r in records if r['variant'] == 'unnamed']
     check(len(named) == 14 and len(unnamed) == 2,
           'named/unnamed split moved')
     check(sorted(r['owner'] for r in unnamed)
-          == sorted([hex(MAIN_CTOR), hex(SCOPED_CTOR)]),
+          == sorted([strict_hex(MAIN_CTOR), strict_hex(SCOPED_CTOR)]),
           'unnamed constructions are not the two initialisers')
     all_malloc = slot_calls(elf, MALLOC_SLOT)
     check(len(all_malloc) == 17, 'malloc slot call count moved')
@@ -609,8 +621,8 @@ def construction_census(data, elf):
         'named_variant': len(named),
         'unnamed_variant': len(unnamed),
         'other_malloc_call': {
-            'site': hex(other[0]),
-            'owner': hex(o_own[0]) if o_own else None},
+            'site': strict_hex(other[0]),
+            'owner': strict_hex(o_own[0]) if o_own else None},
     }
 
 
@@ -625,7 +637,7 @@ def glue_census(data, elf):
         owner_set.add(own[0])
     check(len(sites) == 108, 'glue call site count moved')
     check(len(owner_set) == 77, 'glue owner count moved')
-    return {'slot': hex(GLUE_SLOT), 'target': hex(GLUE),
+    return {'slot': strict_hex(GLUE_SLOT), 'target': strict_hex(GLUE),
             'call_sites': len(sites),
             'distinct_owners': len(owner_set),
             'main_ctor_unwind_site': '0x5c9d315',
@@ -640,11 +652,11 @@ def id_shim_census(data, elf):
     for s in sites:
         own = fde_owner(fdes, starts, s)
         check(own is not None, f'id shim caller {s:#x} ownerless')
-        records.append({'site': hex(s), 'owner': hex(own[0])})
+        records.append({'site': strict_hex(s), 'owner': strict_hex(own[0])})
     check(len(records) == 22, 'id shim caller count moved')
     owner_set = {r['owner'] for r in records}
     for want in (MAIN_CTOR, SCOPED_CTOR, SPAWN_CTOR):
-        check(hex(want) in owner_set,
+        check(strict_hex(want) in owner_set,
               f'constructor {want:#x} does not call the id shim')
     msg_hits = find_all(data, ID_MESSAGE)
     check(len(msg_hits) == 1
@@ -654,12 +666,12 @@ def id_shim_census(data, elf):
     check(len(name_hits) == 1
           and elf.off2va(name_hits[0]) == NAME_MESSAGE_VA,
           'thread-name panic message moved')
-    return {'target': hex(ID_SHIM), 'direct_callers': records,
+    return {'target': strict_hex(ID_SHIM), 'direct_callers': records,
             'count': len(records),
             'id_message': {'text': ID_MESSAGE.decode(),
-                           'va': hex(ID_MESSAGE_VA)},
+                           'va': strict_hex(ID_MESSAGE_VA)},
             'name_message': {'text': NAME_MESSAGE.decode(),
-                             'va': hex(NAME_MESSAGE_VA),
+                             'va': strict_hex(NAME_MESSAGE_VA),
                              'len': len(NAME_MESSAGE)}}
 
 
@@ -675,7 +687,7 @@ def locations(data, elf):
         off = elf.va2off(add)
         end = data.index(b'\0', off)
         path = data[off:end].decode()
-        rec = {'record': hex(loc), 'file': path,
+        rec = {'record': strict_hex(loc), 'file': path,
                'len': elf.u64(loc + 8),
                'line': elf.u32(loc + 16),
                'col': elf.u32(loc + 20)}
@@ -697,13 +709,13 @@ def slots(data, elf):
                        ('name_validator', VALIDATOR_SLOT),
                        ('futex_syscall', FUTEX_SLOT)):
         typ, add = relocs[slot]
-        rec = {'slot': hex(slot), 'type': typ}
+        rec = {'slot': strict_hex(slot), 'type': typ}
         if typ == 8:
-            rec['target'] = hex(add)
+            rec['target'] = strict_hex(add)
         else:
             rec['symbol'] = syms.get(slot)
         out[name] = rec
-    check(out['thread_field_drop']['target'] == hex(GLUE),
+    check(out['thread_field_drop']['target'] == strict_hex(GLUE),
           'field-drop slot target moved')
     check(out['malloc']['symbol'] == 'malloc',
           'malloc slot symbol moved')
@@ -711,7 +723,7 @@ def slots(data, elf):
           'free slot symbol moved')
     check(out['dealloc']['target'] == '0x635de30',
           'dealloc slot target moved')
-    check(out['name_validator']['target'] == hex(VALIDATOR),
+    check(out['name_validator']['target'] == strict_hex(VALIDATOR),
           'validator slot target moved')
     check(out['futex_syscall']['symbol'] == 'syscall',
           'futex slot symbol moved')
@@ -723,7 +735,7 @@ def check_pins(data, elf):
     for name, (va, want) in PINS.items():
         raw = elf.read(va, len(bytes.fromhex(want)))
         check(raw.hex() == want, f'pin {name} moved')
-        out[name] = {'va': hex(va), 'bytes': want}
+        out[name] = {'va': strict_hex(va), 'bytes': want}
     # both inlined ThreadId cmpxchg loops resolve to the counter
     for name in ('main_id_cmpxchg', 'spawn_id_cmpxchg'):
         va = PINS[name][0]
@@ -809,7 +821,7 @@ def analyze(data):
         'pins': check_pins(data, elf),
         'slots': slots(data, elf),
         'locations': locations(data, elf),
-        'thread_id_counter': {'address': hex(ID_COUNTER)},
+        'thread_id_counter': {'address': strict_hex(ID_COUNTER)},
         'layout': LAYOUT,
         'construction_census': construction_census(data, elf),
         'glue_census': glue_census(data, elf),
@@ -823,8 +835,8 @@ def analyze(data):
 
 def objdump_range(start, end):
     text = subprocess.run(
-        ['objdump', '-d', '--start-address', hex(start),
-         '--stop-address', hex(end), str(TARGET)],
+        ['objdump', '-d', '--start-address', strict_hex(start),
+         '--stop-address', strict_hex(end), str(TARGET)],
         check=True, capture_output=True, text=True).stdout
     return text.replace(str(TARGET), SNAPSHOT, 1)
 

@@ -81,6 +81,12 @@ binary's create/reset/update/digest call sequence, once as the
 one-shot reference -- and cross-checks them on 2400 deterministic
 cases. The node binary is never executed.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
 import argparse
 import hashlib
 import json
@@ -493,12 +499,12 @@ def generate_cases(count=CASE_COUNT, seed=CASE_SEED):
     rng = random.Random(seed)
     cases = []
     for length in BOUNDARY_LENGTHS:
-        cases.append((bytes(rng.randrange(256) for _ in range(length)),
+        cases.append((bytes(rng.randrange(256) for _ in strict_range(length)),
                       rng.randrange(256)))
     while len(cases) < count:
         length = rng.choice([rng.randrange(0, 64), rng.randrange(0, 1024),
                              rng.randrange(0, 8192)])
-        cases.append((bytes(rng.randrange(256) for _ in range(length)),
+        cases.append((bytes(rng.randrange(256) for _ in strict_range(length)),
                       rng.randrange(256)))
     return cases[:count]
 

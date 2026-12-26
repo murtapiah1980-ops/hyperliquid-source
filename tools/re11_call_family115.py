@@ -13,6 +13,10 @@ The tool reads every relocation, FDE extent and code byte from the ELF file, run
 concrete x86-64 evaluator (no external programs, the binary is never executed), compares each case with one
 pure-Python reconstruction and shows that wrong reconstructions and corrupted code bytes are detected.
 """
+
+
+def _strict_zip(*iterables):
+    return zip(*iterables, strict=True)
 import argparse
 import hashlib
 import json
@@ -1324,7 +1328,7 @@ def setup(m, c, fill=STACK_FILL):
 def run_case(m, c, fill=STACK_FILL):
     m.reset()
     events, cap = setup(m, c, fill)
-    for k, v in zip((3, 12, 13, 14, 15, 5), SAVED):
+    for k, v in _strict_zip((3, 12, 13, 14, 15, 5), SAVED):
         m.regs[k] = v
     m.regs[7], m.regs[6] = INTERP_AT, HOST_AT
     reg = lambda base: next(buf for lo, hi, buf in m.regions if lo == base)
@@ -1521,9 +1525,9 @@ def static_evidence(image):
         a, b = ENTRIES[(fam, "alt")], ENTRIES[(fam, "ord")]
         la = [x for x in decoded[a] if x[1] is not None]
         lb = [x for x in decoded[b] if x[1] is not None]
-        same_len = len(la) == len(lb) and all(x[1]["len"] == y[1]["len"] for x, y in zip(la, lb))
-        diff = [f"{x[0] - a:#x}" for x, y in zip(la, lb) if mask_form(x[1]) != mask_form(y[1])]
-        ind = [(slots[f"{a:#x}"][f"{x[0]:#x}"], slots[f"{b:#x}"][f"{y[0]:#x}"]) for x, y in zip(la, lb)
+        same_len = len(la) == len(lb) and all(x[1]["len"] == y[1]["len"] for x, y in _strict_zip(la, lb))
+        diff = [f"{x[0] - a:#x}" for x, y in _strict_zip(la, lb) if mask_form(x[1]) != mask_form(y[1])]
+        ind = [(slots[f"{a:#x}"][f"{x[0]:#x}"], slots[f"{b:#x}"][f"{y[0]:#x}"]) for x, y in _strict_zip(la, lb)
                if x[1]["bytes"][:2] == b"\xff\x15"]
         twins[fam] = {"alt": f"{a:#x}", "ord": f"{b:#x}", "same_instruction_lengths": same_len, "instructions": len(la),
                       "differing_after_masking_displacements": diff,

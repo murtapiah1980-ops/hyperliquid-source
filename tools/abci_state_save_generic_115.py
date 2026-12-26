@@ -14,6 +14,10 @@ reconstructions. Every conditional jump is flipped and must be caught, and delib
 reconstructions are negative controls. The target is read, never executed. Every number in the
 output comes from ELF bytes or from these runs.
 """
+
+
+def _strict_zip(*iterables):
+    return zip(*iterables, strict=True)
 import argparse
 import copy
 import hashlib
@@ -164,7 +168,7 @@ def eq_ignore_ascii_case(a, b):
     if type(a) is not bytes or type(b) is not bytes:
         raise Fail("ascii-case equality requires exact bytes operands")
     return len(a) == len(b) and all((x | 0x20 if 0x41 <= x <= 0x5A else x) == (y | 0x20 if 0x41 <= y <= 0x5A else y)
-                                    for x, y in zip(a, b))
+                                    for x, y in _strict_zip(a, b))
 
 
 # ---------------------------------------------------------------- case records
@@ -752,7 +756,7 @@ def model_eq(a, b, variant=None):
     fold = (lambda x: x) if variant == "case_sensitive" else (lambda x: x | 0x20 if 0x41 <= x <= 0x5A else x)
     if variant == "alpha_range_wide":
         fold = lambda x: x | 0x20 if 0x40 <= x <= 0x5B else x
-    return int(all(fold(x) == fold(y) for x, y in zip(a, b)))
+    return int(all(fold(x) == fold(y) for x, y in _strict_zip(a, b)))
 
 
 def reconstruct(image, start, case, variant=None):

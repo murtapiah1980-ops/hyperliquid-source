@@ -1,4 +1,16 @@
 """Interpret only our compiled Rust scalar body, never the captured target."""
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
 from pathlib import Path
 import sys
 
@@ -115,11 +127,11 @@ def beginning(year):
 
 def fixtures():
     # Fixed integer generator: the fixture set is independent of Python RNG versions.
-    values=set(range(-146097-365,146097-365))
+    values=set(strict_range(-146097-365, 146097-365))
     for year in (-262144,-262143,-262142,-401,-400,-1,0,1,399,400,1600,1900,1970,2000,2400,262141,262142,262143):
         values.update(beginning(year)+delta for delta in (-2,-1,0,1,2))
-    values.update(range(-(1<<31),-(1<<31)+367))
-    values.update(range((1<<31)-367,(1<<31)))
+    values.update(strict_range(-(1<<31), -(1<<31)+367))
+    values.update(strict_range((1<<31)-367, 1<<31))
     state=0x1628f50
     def next_word():
         nonlocal state
@@ -188,7 +200,7 @@ def verify(rustc,output):
         obj=build(name,source.replace(old,new,1));model,mutant,_=own_machine(obj)
         expected=oracle.date(day);actual=evaluate_day(model,day)
         if actual==expected:raise ValueError('Source corruption was not detected')
-        controls.append(dict(control=name,day=day,target_expected=hex(expected),mutant_actual=hex(actual),
+        controls.append(dict(control=name,day=day,target_expected=strict_hex(expected),mutant_actual=strict_hex(actual),
                              rejected=True,mutant_code_sha256=hashlib.sha256(mutant).hexdigest()))
     native_controls=[]
     for name,va,new,raw in [('offset',0x1628f55,(364).to_bytes(4,'little'),719163),('cycle',0x1628f7b,(146096).to_bytes(4,'little'),145732),('year_bias',0x162904d,(-262144).to_bytes(4,'little',signed=True),beginning(-262143)),('year_flag',target.TABLE2_VA+370,bytes([oracle.flags[370]^1]),719163)]:
@@ -198,14 +210,14 @@ def verify(rustc,output):
         else:raise ValueError('Mutated native target accepted')
         expected=oracle.date(raw);actual=NativeDateOracle(bytes(patched),strict=False).date(raw)
         if expected==actual:raise ValueError('Inactive native operand counterexample '+name)
-        native_controls.append(dict(control=name,va=hex(va),raw_day=raw,expected=expected,changed=actual,rejected=True))
+        native_controls.append(dict(control=name,va=strict_hex(va),raw_day=raw,expected=expected,changed=actual,rejected=True))
     _,fdes=eh_frame_records(data);owner=[f for f in fdes if f['start']==target.START]
     if len(owner)!=1 or owner[0]['end']!=target.END:raise ValueError('Original constructor FDE changed')
-    reader=oracle.reader;native_owner=dict(start=hex(target.START),end_exclusive=hex(target.END),
+    reader=oracle.reader;native_owner=dict(start=strict_hex(target.START),end_exclusive=strict_hex(target.END),
                                         sha256=hashlib.sha256(reader.read(target.START,target.END-target.START)).hexdigest())
     for kind in ('fde','cie'):
         va=owner[0][kind];size=struct.unpack('<I',reader.read(va,4))[0]+4
-        native_owner[kind]=hex(va);native_owner[kind+'_raw']=reader.read(va,size).hex()
+        native_owner[kind]=strict_hex(va);native_owner[kind+'_raw']=reader.read(va,size).hex()
     record=dict(target_sha256=target.SHA256,native_owner=native_owner,
                 source_sha256={name:hashlib.sha256((CRATE/name).read_bytes()).hexdigest() for name in ('Cargo.toml','Cargo.lock','src/lib.rs')},
                 checker_source_sha256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),

@@ -75,6 +75,18 @@ Answers, all static and re-derived by analyze() below:
 This is not a call graph, a type recovery or a field naming.
 Captured code is never executed.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
 import bisect
 import hashlib
 import json
@@ -814,7 +826,7 @@ def read(va, data, size=None):
             end = (section['offset'] + section['size'] if size is None
                    else offset + size)
             return offset, bytes(data[offset:end])
-    raise ValueError(hex(va))
+    raise ValueError(strict_hex(va))
 
 
 def read_string(va, data):
@@ -856,8 +868,8 @@ def owners(data):
                   read(fva, data, size)[1].hex() == want['bytes_hex'],
                   f'frame mismatch {role} {kind}')
         records[role] = {
-            'start': hex(start), 'end': hex(end),
-            'file_offset': hex(offset), 'bytes': end - start,
+            'start': strict_hex(start), 'end': strict_hex(end),
+            'file_offset': strict_hex(offset), 'bytes': end - start,
             'sha256': digest}
     return records
 
@@ -872,7 +884,7 @@ def check_pins(data):
             check(got.hex() == expected,
                   f'byte pin mismatch {role} at +{rel:#x}')
         if role in EXPORTED:
-            records[role] = {hex(int(OWNERS[role][0], 16) + rel): expected
+            records[role] = {strict_hex(int(OWNERS[role][0], 16) + rel): expected
                              for rel, expected, _ in rows}
     return records
 
@@ -1002,7 +1014,7 @@ def _counts(table):
 
 
 def _hexsites(table):
-    return {reg: {off.lstrip('+'): [hex(va) for va in vas]
+    return {reg: {off.lstrip('+'): [strict_hex(va) for va in vas]
                   for off, vas in sorted(offs.items())}
             for reg, offs in sorted(table.items())}
 
@@ -1029,7 +1041,7 @@ def caller_census(data):
         target = va + 5 + struct.unpack_from('<i', body, i + 1)[0]
         if target in CENSUS_SUBJECTS:
             calls[CENSUS_SUBJECTS[target]].append(
-                {'site': hex(va), 'containing_fde': containing(va)})
+                {'site': strict_hex(va), 'containing_fde': containing(va)})
         i = body.find(b'\xe8', i + 1)
     tails = {name: [] for name in CENSUS_SUBJECTS.values()}
     i = body.find(b'\xe9')
@@ -1037,7 +1049,7 @@ def caller_census(data):
         va = base + i
         target = va + 5 + struct.unpack_from('<i', body, i + 1)[0]
         if target in CENSUS_SUBJECTS:
-            tails[CENSUS_SUBJECTS[target]].append(hex(va))
+            tails[CENSUS_SUBJECTS[target]].append(strict_hex(va))
         i = body.find(b'\xe9', i + 1)
     lea_refs = {name: [] for name in CENSUS_SUBJECTS.values()}
     for rex in (b'\x48', b'\x4c', b'\x49', b'\x4d'):
@@ -1049,7 +1061,7 @@ def caller_census(data):
                           struct.unpack_from('<i', body, j + 3)[0])
                 if target in CENSUS_SUBJECTS:
                     lea_refs[CENSUS_SUBJECTS[target]].append(
-                        hex(base + j))
+                        strict_hex(base + j))
             j = body.find(rex, j + 1)
     lea_refs = {k: sorted(set(v)) for k, v in lea_refs.items()}
     for name, sites in calls.items():
@@ -1067,8 +1079,7 @@ def rela_entries(data):
     for section in sections(data):
         if section['name'] != '.rela.dyn':
             continue
-        for i in range(section['offset'],
-                       section['offset'] + section['size'], 24):
+        for i in strict_range(section['offset'], section['offset'] + section['size'], 24):
             off, info, addend = struct.unpack_from('<QQq', data, i)
             entries[off] = (info & 0xFFFFFFFF, info >> 32, addend)
     return entries
@@ -1082,7 +1093,7 @@ def rip_references(data, target):
                        text_sec['size'])
     body = bytes(data[off:off + size])
     refs = set()
-    for idx in range(size - 6):
+    for idx in strict_range(size - 6):
         word = body[idx]
         if word in (0x48, 0x4C, 0x49, 0x4D) \
                 and body[idx + 1] in (0x8D, 0x8B, 0x89, 0x88, 0x39,
@@ -1131,7 +1142,7 @@ def ff15_sites_in_body(data, role, slot):
     while i != -1:
         va = start + i
         if va + 6 + struct.unpack_from('<i', body, i + 2)[0] == slot:
-            sites.append(hex(va))
+            sites.append(strict_hex(va))
         i = body.find(b'\xff\x15', i + 1)
     return sites
 
@@ -1146,12 +1157,12 @@ def got_census(data):
               got[2] == spec['callee'],
               f'GOT slot {slot:#x} relocation mismatch')
         refs = rip_references(data, slot)
-        sites = [hex(va) for va in refs]
+        sites = [strict_hex(va) for va in refs]
         check(sites == spec['ff15_sites'],
               f'GOT slot {slot:#x} reference census mismatch: {sites}')
         records[name] = {
-            'slot': hex(slot), 'relocation': 'R_X86_64_RELATIVE',
-            'callee': hex(spec['callee']),
+            'slot': strict_hex(slot), 'relocation': 'R_X86_64_RELATIVE',
+            'callee': strict_hex(spec['callee']),
             'rip_relative_references': sites}
     got = entries.get(COPY_SLOT)
     check(got is not None and got[0] == 6 and got[2] == 0,
@@ -1162,13 +1173,13 @@ def got_census(data):
     check(sites == COPY_CALL_SITES,
           f'copy call sites in lvl4_c mismatch: {sites}')
     records['copy_slot'] = {
-        'slot': hex(COPY_SLOT), 'relocation': 'R_X86_64_GLOB_DAT',
+        'slot': strict_hex(COPY_SLOT), 'relocation': 'R_X86_64_GLOB_DAT',
         'symbol': symbol, 'lvl4_c_ff15_sites': sites}
     got = entries.get(CONFIG_SLOT)
     check(got is not None and got[0] == 8 and got[2] == 0x1506840,
           'config slot relocation mismatch')
     records['config_slot'] = {
-        'slot': hex(CONFIG_SLOT), 'relocation': 'R_X86_64_RELATIVE',
+        'slot': strict_hex(CONFIG_SLOT), 'relocation': 'R_X86_64_RELATIVE',
         'callee': hex(0x1506840)}
     return records
 
@@ -1180,10 +1191,10 @@ def key_cell_census(data):
     _, raw = read(KEY_CELL, data, 8)
     check(struct.unpack('<Q', raw)[0] == 0,
           'key cell file contents are not zero')
-    refs = [hex(va) for va in rip_references(data, KEY_CELL)]
+    refs = [strict_hex(va) for va in rip_references(data, KEY_CELL)]
     check(refs == ['0x2cef902'],
           f'key cell reference census mismatch: {refs}')
-    return {'cell': hex(KEY_CELL), 'file_qword': '0x0',
+    return {'cell': strict_hex(KEY_CELL), 'file_qword': '0x0',
             'relocation': None, 'rip_relative_references': refs}
 
 
@@ -1211,16 +1222,16 @@ def lvl4c_frame_census(data):
                     continue
                 key = f'{r}_{label}'
                 records.setdefault(key, {})[off.lstrip('+')] = \
-                    [hex(va) for va in vas]
+                    [strict_hex(va) for va in vas]
     for key, want in LVL4C_FRAME.items():
         if key.startswith('entry_slot'):
             continue
         check(records.get(key, {}) == want,
               f'lvl4_c frame census mismatch {key}: '
               f'{records.get(key, {})}')
-    entry_stores = [hex(va) for va in
+    entry_stores = [strict_hex(va) for va in
                     stores.get('rsp', {}).get('+0x18', [])]
-    entry_loads = [hex(va) for va in
+    entry_loads = [strict_hex(va) for va in
                    loads.get('rsp', {}).get('+0x18', [])]
     check(entry_stores == LVL4C_FRAME['entry_slot_stores'],
           f'entry slot stores mismatch: {entry_stores}')
@@ -1278,12 +1289,12 @@ def analyze(data):
                      'snapshot': SNAPSHOT},
         'packet': WORK_ITEM,
         'captured_code_executed': False,
-        'copy_slot': hex(COPY_SLOT),
+        'copy_slot': strict_hex(COPY_SLOT),
         'owners': owner_records,
         'pins': pin_records,
         'got_census': got_census(data),
         'key_cell': key_cell_census(data),
-        'builder_key_string': {'va': hex(KEY_STRING), 'length': 7,
+        'builder_key_string': {'va': strict_hex(KEY_STRING), 'length': 7,
                                'value': key_string,
                                'note': 'length-prefixed in the '
                                        'code (edi = 0x7 at the '

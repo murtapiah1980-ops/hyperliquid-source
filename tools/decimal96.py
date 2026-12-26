@@ -1,5 +1,17 @@
 #!/usr/bin/env python3
 """Static Node115 Decimal96 scalar relation. Never executes or emulates captures."""
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
 import argparse
 import hashlib
 import json
@@ -153,8 +165,8 @@ def analyze(data, authenticate=True):
     anchors = []
     for va, expected in ANCHORS.items():
         fileoff, raw = mapped(data, secs, va, len(bytes.fromhex(expected)))
-        need(raw.hex() == expected, 'operand/instruction mismatch at '+hex(va))
-        anchors.append({'va': hex(va), 'file_offset': hex(fileoff), 'bytes_hex': expected})
+        need(raw.hex() == expected, 'operand/instruction mismatch at '+strict_hex(va))
+        anchors.append({'va': strict_hex(va), 'file_offset': strict_hex(fileoff), 'bytes_hex': expected})
     # A real relative relocation in the one .rela.dyn, not the raw
     # on-disk GOT word or a record in some other RELA section, binds
     # the converter.
@@ -163,13 +175,13 @@ def analyze(data, authenticate=True):
          'converter requires one actual RELA binding')
     info, addend, record_off = records[_CONVERTER_SLOT]
     need(info == 8 and addend == START, 'converter relocation mismatch')
-    bindings = [{'slot_va': hex(_CONVERTER_SLOT), 'type': 8,
-                 'target_va': hex(addend),
-                 'record_file_offset': hex(record_off)}]
+    bindings = [{'slot_va': strict_hex(_CONVERTER_SLOT), 'type': 8,
+                 'target_va': strict_hex(addend),
+                 'record_file_offset': strict_hex(record_off)}]
     return {'target_sha256': SHA, 'coordinate_system': 'ELF image virtual address',
-            'start': hex(START), 'end': hex(END), 'bytes': len(body),
-            'file_offset': hex(off), 'body_sha256': digest(body), 'fde': frame,
-            'cut_start': hex(CUT), 'cut_end': hex(STOP), 'cut_bytes': len(cut),
+            'start': strict_hex(START), 'end': strict_hex(END), 'bytes': len(body),
+            'file_offset': strict_hex(off), 'body_sha256': digest(body), 'fde': frame,
+            'cut_start': strict_hex(CUT), 'cut_end': strict_hex(STOP), 'cut_bytes': len(cut),
             'cut_sha256': digest(cut), 'anchors': anchors, 'converter_binding': bindings,
             'scope': 'Scalar value relation after opaque parsers and before opaque formatter; not whole function or original ABI'}
 
@@ -179,7 +191,7 @@ def parameters(data):
     values = []
     for site, prefix, size in _PARAMETER_SITES:
         need(mapped(data, secs, site, len(prefix))[1] == prefix,
-             'parameter instruction changed at ' + hex(site))
+             'parameter instruction changed at ' + strict_hex(site))
         values.append(int.from_bytes(
             mapped(data, secs, site+len(prefix), size)[1], 'little'))
     return tuple(values)
@@ -255,7 +267,7 @@ def cases():
     maximum = (1 << 96)-1
     values = set(range(101))
     for edge in [1 << k for k in (16, 31, 32, 33, 63, 64, 65, 95, 96)]+[10**k for k in range(1, 29)]:
-        values.update(n for n in range(edge-2, edge+3) if 0 <= n <= maximum)
+        values.update(n for n in strict_range(edge-2, edge+3) if 0 <= n <= maximum)
     values.update((maximum, maximum-1, maximum//10*10))
     flags = [0, 0x80000000, 0x40000001, 0xc0000001]
     flags += [(s << 16) | sign | reserved for s in (1, 2, 8, 27, 28, 29, 255)

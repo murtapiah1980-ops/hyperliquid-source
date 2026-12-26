@@ -1,5 +1,17 @@
 #!/usr/bin/env python3
 """Extract one authenticated node #115 arithmetic leaf, without target execution."""
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
 import argparse
 import hashlib
 import json
@@ -52,7 +64,7 @@ def sections(data):
     entsize, count, names_index = struct.unpack_from('<HHH', data, 58)
     require(entsize == 64 and 0 < names_index < count, 'section table')
     require(off + entsize * count <= len(data), 'section table truncated')
-    rows = [struct.unpack_from('<IIQQQQIIQQ', data, off + i * 64) for i in range(count)]
+    rows = [struct.unpack_from('<IIQQQQIIQQ', data, off + i * 64) for i in strict_range(count)]
     names = rows[names_index]
     require(names[4] + names[5] <= len(data), 'section names truncated')
     strings = data[names[4]:names[4] + names[5]]
@@ -82,8 +94,8 @@ def decode_body(body):
     rows, p = [], 0
     for encoding, asm in GRAMMAR:
         raw = bytes.fromhex(encoding)
-        require(body[p:p + len(raw)] == raw, 'unsupported or altered instruction at ' + hex(START + p))
-        rows.append({'address': hex(START + p), 'bytes': raw.hex(), 'instruction': asm})
+        require(body[p:p + len(raw)] == raw, 'unsupported or altered instruction at ' + strict_hex(START + p))
+        rows.append({'address': strict_hex(START + p), 'bytes': raw.hex(), 'instruction': asm})
         p += len(raw)
     require(p == len(body) == END - START, 'instruction coverage')
     return rows
@@ -105,12 +117,12 @@ def decode_fde(data, frame):
     require(next_length == 76 and next_fde + 4 - next_delta == CIE and
             next_fde + 8 + next_displacement == NEXT and next_size == 1052,
             'neighboring FDE')
-    return {'fde_va': hex(FDE), 'fde_file_offset': hex(frame['offset'] + FDE - frame['address']),
-            'fde_hex': raw.hex(), 'cie_va': hex(cie),
-            'cie_file_offset': hex(frame['offset'] + cie - frame['address']), 'cie_hex': cie_raw.hex(),
-            'start': hex(start), 'end': hex(start + size), 'lsda': None,
-            'next_fde_va': hex(next_fde), 'next_fde_header_hex': next_header.hex(),
-            'next_start': hex(NEXT), 'next_end': hex(NEXT + next_size)}
+    return {'fde_va': strict_hex(FDE), 'fde_file_offset': strict_hex(frame['offset'] + FDE - frame['address']),
+            'fde_hex': raw.hex(), 'cie_va': strict_hex(cie),
+            'cie_file_offset': strict_hex(frame['offset'] + cie - frame['address']), 'cie_hex': cie_raw.hex(),
+            'start': strict_hex(start), 'end': strict_hex(start + size), 'lsda': None,
+            'next_fde_va': strict_hex(next_fde), 'next_fde_header_hex': next_header.hex(),
+            'next_start': strict_hex(NEXT), 'next_end': strict_hex(NEXT + next_size)}
 
 
 def decode_call(data, text, address):
@@ -123,12 +135,12 @@ def decode_call(data, text, address):
     suffix = read_va(data, text, address + 5, 8)
     require(prefix == bytes.fromhex('480f45d0488dbc24b0000000488db42430010000') and
             suffix == bytes.fromhex('80bc24d000000000'), 'caller context changed')
-    return {'address': hex(address), 'bytes': raw.hex(), 'target': hex(target),
+    return {'address': strict_hex(address), 'bytes': raw.hex(), 'target': strict_hex(target),
             'context_before': [
-                {'address': hex(address - 20), 'bytes': prefix[:4].hex(), 'instruction': 'cmovne rdx, rax'},
-                {'address': hex(address - 16), 'bytes': prefix[4:12].hex(), 'instruction': 'lea rdi, [rsp+0xb0]'},
-                {'address': hex(address - 8), 'bytes': prefix[12:].hex(), 'instruction': 'lea rsi, [rsp+0x130]'}],
-            'context_after': {'address': hex(address + 5), 'bytes': suffix.hex(),
+                {'address': strict_hex(address - 20), 'bytes': prefix[:4].hex(), 'instruction': 'cmovne rdx, rax'},
+                {'address': strict_hex(address - 16), 'bytes': prefix[4:12].hex(), 'instruction': 'lea rdi, [rsp+0xb0]'},
+                {'address': strict_hex(address - 8), 'bytes': prefix[12:].hex(), 'instruction': 'lea rsi, [rsp+0x130]'}],
+            'context_after': {'address': strict_hex(address + 5), 'bytes': suffix.hex(),
                               'instruction': 'cmp byte [rsp+0xd0], 0'}}
 
 
@@ -162,10 +174,10 @@ def extract(data, authenticate=True):
     callers = scan_calls(data, sec['.text'])
     return {'target_sha256': DIGEST, 'coordinate_system': 'ELF virtual address',
             'text': {'start': '0x1419300', 'end': '0x63f0a00'},
-            'function': {'start': hex(START), 'end': hex(END), 'size': len(body),
-                         'file_offset': hex(sec['.text']['offset'] + START - sec['.text']['address']),
+            'function': {'start': strict_hex(START), 'end': strict_hex(END), 'size': len(body),
+                         'file_offset': strict_hex(sec['.text']['offset'] + START - sec['.text']['address']),
                          'body_sha256': hashlib.sha256(body).hexdigest(),
-                         'fde': fde, 'padding_end': hex(NEXT), 'padding_hex': padding.hex(),
+                         'fde': fde, 'padding_end': strict_hex(NEXT), 'padding_hex': padding.hex(),
                          'instructions': instructions, 'callees': []},
             'direct_rel32_hits': callers,
             'counts': {'body_bytes': len(body), 'instructions': len(instructions),
@@ -205,7 +217,7 @@ def main():
             (args.out / name).write_bytes((PACKET / name).read_bytes())
     (args.out / 'records.json').write_text(json.dumps(result, indent=2) + '\n')
     (args.out / 'MANIFEST.sha256').write_text(manifest(args.out))
-    print('authenticated extraction: ' + hex(START))
+    print('authenticated extraction: ' + strict_hex(START))
 
 
 if __name__ == '__main__':

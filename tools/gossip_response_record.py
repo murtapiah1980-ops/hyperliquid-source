@@ -1,5 +1,17 @@
 #!/usr/bin/env python3
 """Node115 response scalar record: static branch relation, never capture execution."""
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
 import argparse,hashlib,itertools,json,struct
 from pathlib import Path
 from elf_index import sections
@@ -36,24 +48,24 @@ def analyze(data):
   f=next((f for f in frames if f['start']==start),None);need(f is not None and f['end']==end,'actual FDE bounds differ')
   off,raw=read(data,secs,start,end-start);unwind={}
   for name in ('fde','cie'):
-   va=f[name];length=int.from_bytes(read(data,secs,va,4)[1],'little');need(0<length<4096,'unwind record length');unwind[name]={'imageVA':hex(va),'bytesHex':read(data,secs,va,length+4)[1].hex()}
-  bodies.append({'start':hex(start),'end':hex(end),'bodySHA256':sha(raw),'fileOffset':hex(off),'bytes':len(raw),'frame':f,'unwindRecords':unwind,'implementedScope':start in EXTENTS,'contextOnly':start in CONTEXT})
+   va=f[name];length=int.from_bytes(read(data,secs,va,4)[1],'little');need(0<length<4096,'unwind record length');unwind[name]={'imageVA':strict_hex(va),'bytesHex':read(data,secs,va,length+4)[1].hex()}
+  bodies.append({'start':strict_hex(start),'end':strict_hex(end),'bodySHA256':sha(raw),'fileOffset':strict_hex(off),'bytes':len(raw),'frame':f,'unwindRecords':unwind,'implementedScope':start in EXTENTS,'contextOnly':start in CONTEXT})
  anchors=[]
  for va,want in ANCHORS.items():
-  off,actual=read(data,secs,va,len(bytes.fromhex(want)));need(actual.hex()==want,'native operand differs '+hex(va));anchors.append({'imageVA':hex(va),'fileOffset':hex(off),'bytesHex':want})
+  off,actual=read(data,secs,va,len(bytes.fromhex(want)));need(actual.hex()==want,'native operand differs '+strict_hex(va));anchors.append({'imageVA':strict_hex(va),'fileOffset':strict_hex(off),'bytesHex':want})
  bindings=[]
  for s in secs:
   if s['type']!=4:continue
   need(s['size']%24==0,'RELA size')
-  for off in range(s['offset'],s['offset']+s['size'],24):
+  for off in strict_range(s['offset'], s['offset']+s['size'], 24):
    where,info,target=struct.unpack_from('<QQq',data,off)
    if where not in SLOTS:continue
-   need(info==8 and target==SLOTS[where],'selected relative helper differs');need(not any(x['slot']==hex(where) for x in bindings),'duplicate binding')
-   bindings.append({'slot':hex(where),'target':hex(target),'type':8,'recordFileOffset':hex(off)})
+   need(info==8 and target==SLOTS[where],'selected relative helper differs');need(not any(x['slot']==strict_hex(where) for x in bindings),'duplicate binding')
+   bindings.append({'slot':strict_hex(where),'target':strict_hex(target),'type':8,'recordFileOffset':strict_hex(off)})
  need(len(bindings)==2,'missing actual helper bindings')
  tables=[]
  for va,want in TABLES.items():
-  off,raw=read(data,secs,va,16);got=[va+x for x in struct.unpack('<iiii',raw)];need(got==want,'reader table differs');tables.append({'imageVA':hex(va),'fileOffset':hex(off),'bytesHex':raw.hex(),'targets':list(map(hex,got))})
+  off,raw=read(data,secs,va,16);got=[va+x for x in struct.unpack('<iiii',raw)];need(got==want,'reader table differs');tables.append({'imageVA':strict_hex(va),'fileOffset':strict_hex(off),'bytesHex':raw.hex(),'targets':list(map(hex,got))})
  need(read(data,secs,0x93c571,17)[1]==b'GossipRpcResponse','actual response type differs')
  raw_context=read(data,secs,0x9173df,50)[1]
  return {'targetSHA256':SHA,'coordinateSystem':'ELF image virtual address','bodies':bodies,'anchors':anchors,'bindings':sorted(bindings,key=lambda x:x['slot']),'dispatchTables':tables,'optionalMarkerDiagnostic':{'imageVA':'0x9173df','bytesHex':raw_context.hex(),'nativeLengthArgument':50,'formattingNotModeled':True},'sourceContext':{'imageVA':'0x451270','bytesHex':read(data,secs,0x451270,32)[1].hex()},'actualCaller':{'callVA':'0x5aac886','targetVA':'0x5aabd20','parentFDE':'0x5aac7c0','parentType':'GossipRpcResponse','scope':'variant2 outer present branch context only; other response variants/container helpers remain unclosed'},'reusedReaderCommit':'45e91f8499f1a78460407d235f580c1625f44d1a','scope':'Whole selected scalar record logical value/error/cursor/charge relation under canonical limit modes and disjoint valid slices. Not original ABI/padding, field units or whole response decoder.'}
@@ -144,12 +156,12 @@ def cases():
   prefix=bytes(index) if index<4 else bytes(4)+b'\1'
   for marker in range(256):
    for count in (0,1,2,3,4,5,7,8,9,12):
-    part=bytes([marker])+bytes(range(count));streams.add(prefix+part)
+    part=bytes([marker])+bytes(strict_range(count));streams.add(prefix+part)
     if index<4:streams.add(prefix+part+bytes(4-index))
  for marker in range(256):
-  for count in (0,1,4,8,9):streams.add(bytes(4)+bytes([marker])+bytes(range(count)))
+  for count in (0,1,4,8,9):streams.add(bytes(4)+bytes([marker])+bytes(strict_range(count)))
  for row in ((0,1,250,251),(U64,1<<32,65536,65535)):
-  wire=b''.join(forms(v)[-1] for v in row)+b'\1'+forms(U64)[-1];streams.update(wire[:n] for n in range(len(wire)+1))
+  wire=b''.join(forms(v)[-1] for v in row)+b'\1'+forms(U64)[-1];streams.update(wire[:n] for n in strict_range(len(wire)+1))
  result={(0,0,0,s) for s in streams}
  reps=[b'',b'\0',bytes(2),bytes(3),bytes(4),bytes(5),bytes(4)+b'\1',bytes(4)+b'\1\0',bytes(4)+b'\2',bytes(4)+b'\xff',b'\xff',b'\xff'+bytes(9),b'\xfb',b'\xfd'+bytes(3),bytes(4)+b'\1\xff',bytes(4)+b'\1\xff'+bytes(9)]
  for source in reps:

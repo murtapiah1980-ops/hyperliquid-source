@@ -18,6 +18,22 @@ The tool runs the real code bytes of each body in the shared concrete evaluator
 (tools/decimal_scaled_u64.py) with every callee replaced by a recording stub, and
 compares the recorded call log and return value with an independent Python model.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
+
+
+def strict_isinstance_int(value):
+    return isinstance(value, int) and not isinstance(value, bool)
 from pathlib import Path
 import hashlib
 import json
@@ -100,7 +116,7 @@ class Env:
 
     def read(self, at, n):
         _require_fields(self, "case", "log", "next_heap", "mem", "blobs", "queue")
-        return bytes(self.mem.get(at + i, 0) for i in range(n))
+        return bytes(self.mem.get(at + i, 0) for i in strict_range(n))
 
     def alloc(self, data):
         _require_fields(self, "case", "log", "next_heap", "mem", "blobs", "queue")
@@ -387,7 +403,7 @@ class Rig(cpu.Machine):
             self.blob(vec[1])
 
     def bytes_at(self, at, n):
-        return bytes(self.mem.get(at + i, 0) for i in range(n))
+        return bytes(self.mem.get(at + i, 0) for i in strict_range(n))
 
     def call(self, target, where):
         e, t, a = self.env, self.t, self.a
@@ -425,7 +441,7 @@ class Rig(cpu.Machine):
         elif target == MEMCPY:
             dst, src, n = a(cpu.RDI), a(cpu.RSI), a(cpu.RDX)
             e.memcpy(dst, src, n)
-            for i in range(n):
+            for i in strict_range(n):
                 self.mem[dst + i] = self.mem.get(src + i, 0)
             self.ret()
         elif self.body == "A" and target == t["rmp"]:
@@ -559,7 +575,7 @@ DATA_LENS = (0, 1, 5, 0x7f, 0x80, 0x81, 0x100, 300)
 
 
 def blob(n, salt):
-    return bytes((i * 37 + n + salt) & 0xff for i in range(n))
+    return bytes((i * 37 + n + salt) & 0xff for i in strict_range(n))
 
 
 def scenarios(body):
@@ -573,7 +589,7 @@ def scenarios(body):
     for rax, rdx in ((0, 1), (1, 7), (3, 0), (5, 0xffff), (U64, 2)):
         for precap in (0, 9):
             for flag in ((0, 1) if body == "C" else (0,)):
-                for stage in range(2 + flag if body == "C" else 1):
+                for stage in strict_range(2 + flag if body == "C" else 1):
                     out.append(dict(kind="rmp-err%d" % stage, data=b"", cap=0, flag=flag, precap=precap,
                                     rmp_calls=[(2, 0x11)] * stage + [(rax, rdx)]))
     jsons = []
@@ -635,7 +651,7 @@ def jcc_sites(image, body):
     sites, va, end = [], t["entry"], t["entry"] + t["size"]
     while va < end:
         insn = image.fetch(va)
-        if (isinstance(insn.key, int) and 0x70 <= insn.key <= 0x7f and image.data[image.file_offset(va)] == insn.key
+        if (strict_isinstance_int(insn.key) and 0x70 <= insn.key <= 0x7f and image.data[image.file_offset(va)] == insn.key
                 and va in COVER[body]):
             sites.append(va)
         va += insn.size
@@ -743,7 +759,7 @@ def run_all(out_dir=None, probe_step=11):
             if rows and k % 2 == 0:
                 rows.write("%s\t%d\t%s\t%s\t%d\t%d\t%s\t%d\t%d\t%s\t%d\t%s\n" % (
                     body, k, case["path"].hex(), case["name"].hex(), case["ctag"], case["tag"], case["kind"],
-                    case["parent_rc"], case["write_rc"], ret if isinstance(ret, str) else hex(ret), len(log),
+                    case["parent_rc"], case["write_rc"], ret if isinstance(ret, str) else strict_hex(ret), len(log),
                     digest(ret, log)))
             if k % probe_step == 0:
                 probes.append((k, case))
@@ -780,7 +796,7 @@ def main(argv):
         f.write("body\tcontrol\tdetected\n")
         for body, name, det in controls:
             f.write("%s\t%s\t%d\n" % (body, name, int(det)))
-    names = [{"index": i, "address": hex(a), "length": n,
+    names = [{"index": i, "address": strict_hex(a), "length": n,
               "bytes_hex": bytes(image.data[image.file_offset(a):image.file_offset(a) + n]).hex()}
              for i, (a, n) in enumerate(UNIT_NAMES)]
     (out / "unit_names.json").write_text(json.dumps(names, indent=1) + "\n")
@@ -792,7 +808,7 @@ def main(argv):
             every.append(va)
             va += image.fetch(va).size
         miss = [v for v in every if v not in COVER[body]]
-        cover[body] = {"instructions": len(every), "executed": len(every) - len(miss), "not_executed": [hex(v) for v in miss]}
+        cover[body] = {"instructions": len(every), "executed": len(every) - len(miss), "not_executed": [strict_hex(v) for v in miss]}
     summary = {"binary_sha256": SHA, "coverage": cover, "cases": total, "case_digest_chain_sha256": chain, "listed_cases": "every second case index is listed in cases.tsv", "mismatches": bad, "per_body": per,
                "controls_attempted": len(controls), "controls_detected": len(detected),
                "controls_undetected": [c[:2] for c in controls if not c[2]]}

@@ -1,4 +1,57 @@
 """Node115 qualified ready-vector identity relation; captured artifacts stay inert."""
+
+
+def _exact_json_loads(value):
+    if isinstance(value, (bytes, bytearray)):
+        text = bytes(value).decode("utf-8")
+    elif isinstance(value, str):
+        text = value
+    else:
+        raise TypeError(
+            f"exact JSON requires str or UTF-8 bytes, "
+            f"not {type(value).__name__}")
+    if text.startswith("\ufeff"):
+        raise ValueError("exact JSON refuses a byte-order mark")
+
+    def unique_object(pairs):
+        obj = {}
+        for key, item in pairs:
+            if key in obj:
+                raise ValueError(f"duplicate JSON object key: {key!r}")
+            obj[key] = item
+        return obj
+
+    def refuse_constant(name):
+        raise ValueError(f"non-finite JSON constant refused: {name}")
+
+    def finite_float(text_value):
+        number = float(text_value)
+        if number != number or abs(number) == float("inf"):
+            raise ValueError(
+                f"non-finite JSON number refused: {text_value}")
+        return number
+
+    parsed = json.loads(
+        text, object_pairs_hook=unique_object,
+        parse_constant=refuse_constant, parse_float=finite_float)
+
+    def refuse_surrogates(node):
+        if isinstance(node, str):
+            try:
+                node.encode("utf-8")
+            except UnicodeEncodeError:
+                raise ValueError(
+                    "exact JSON refuses lone-surrogate text") from None
+        elif isinstance(node, dict):
+            for key, item in node.items():
+                refuse_surrogates(key)
+                refuse_surrogates(item)
+        elif isinstance(node, list):
+            for item in node:
+                refuse_surrogates(item)
+
+    refuse_surrogates(parsed)
+    return parsed
 from pathlib import Path
 import hashlib,json,random,struct,subprocess
 import evm_amount_scale as engine
@@ -91,7 +144,7 @@ def project(code,rows,key,counter,enabled):
 
 def native_record(data):
  require(len(data)==105896032 and hashlib.sha256(data).hexdigest()==SHA256,'Wrong node115 target')
- report=native.analyze(data);require(report==json.loads((native.PACKET/'records.json').read_bytes()),'Retained native certificate changed')
+ report=native.analyze(data);require(report==_exact_json_loads((native.PACKET/'records.json').read_bytes()),'Retained native certificate changed')
  image=engine.Image(data);_,frames=eh_frame_records(data)
  _,off,size=image.section('.rela.dyn');require(off+size<=len(data) and size%24==0,'Truncated relocation table');relocs=list(struct.iter_unpack('<QQq',data[off:off+size]))
  slots=set(native.BINDINGS)|set(native.LOCATIONS)|{0x64df9f8}

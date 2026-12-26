@@ -80,6 +80,18 @@ then it reads the same packet's result fat pointer at +0x20 /
 std/src/thread/lifecycle.rs (247:14 and 251:14, cells 0x6400550
 and 0x6400568, immediately after the vtable table).
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
 import argparse
 import hashlib
 import json
@@ -314,7 +326,7 @@ def raw_section_headers(data):
     shoff = struct.unpack_from('<Q', data, 40)[0]
     entsize, count = struct.unpack_from('<HH', data, 58)
     rows = []
-    for i in range(count):
+    for i in strict_range(count):
         vals = struct.unpack_from('<IIQQQQIIQQ', data, shoff + i * entsize)
         rows.append({'type': vals[1], 'address': vals[3],
                      'offset': vals[4], 'size': vals[5],
@@ -342,7 +354,7 @@ def relocations(data):
             continue
         dynsym = headers[s['link']]
         strtab = headers[dynsym['link']]
-        for j in range(s['size'] // s['entsize']):
+        for j in strict_range(s['size'] // s['entsize']):
             r_off, r_info, r_add = struct.unpack_from(
                 '<QQq', data, s['offset'] + j * s['entsize'])
             rtype = r_info & 0xffffffff
@@ -397,12 +409,12 @@ def slot_records(data, rel):
         if kind == 'relative':
             require(entry['type'] == 8 and entry['addend'] == want,
                     f'slot {slot:#x} is not RELATIVE to {want:#x}')
-            out.append({'slot': hex(slot), 'kind': 'relative',
-                        'target': hex(want)})
+            out.append({'slot': strict_hex(slot), 'kind': 'relative',
+                        'target': strict_hex(want)})
         else:
             require(entry['type'] in (6, 7) and entry['symbol'] == want,
                     f'slot {slot:#x} does not name {want}')
-            out.append({'slot': hex(slot), 'kind': 'glob_dat',
+            out.append({'slot': strict_hex(slot), 'kind': 'glob_dat',
                         'symbol': want})
     return out
 
@@ -420,7 +432,7 @@ def bodies(data, fdes):
         require(fde is not None, f'{role} is not an FDE start')
         end = fde['end']
         blob = read(data, start, end - start)
-        out.append({'role': role, 'start': hex(start), 'end': hex(end),
+        out.append({'role': role, 'start': strict_hex(start), 'end': strict_hex(end),
                     'bytes': end - start,
                     'sha256': hashlib.sha256(blob).hexdigest()})
     return out
@@ -439,7 +451,7 @@ def all_pins(data):
     for role in sorted(PINS):
         run_pins(data, role)
         for rel, want, label in PINS[role]:
-            out.append({'body': role, 'site': hex(BODIES[role] + rel),
+            out.append({'body': role, 'site': strict_hex(BODIES[role] + rel),
                         'bytes': want, 'label': label})
     return out
 
@@ -463,15 +475,15 @@ def table_records(data, rel, fdes):
         require(drop in fdes, f'vtable drop {drop:#x} is not an FDE start')
         require(method in fdes,
                 f'vtable method {method:#x} is not an FDE start')
-        entries.append({'base': hex(base), 'drop_cell': hex(base),
-                        'drop_in_place': hex(drop),
-                        'size_cell': hex(base + 8), 'size': size,
-                        'align_cell': hex(base + 16), 'align': align,
-                        'method_cell': hex(base + 24),
-                        'method': hex(method)})
+        entries.append({'base': strict_hex(base), 'drop_cell': strict_hex(base),
+                        'drop_in_place': strict_hex(drop),
+                        'size_cell': strict_hex(base + 8), 'size': size,
+                        'align_cell': strict_hex(base + 16), 'align': align,
+                        'method_cell': strict_hex(base + 24),
+                        'method': strict_hex(method)})
     e4 = entries[3]
     require(e4['method_cell'] == '0x6400548'
-            and e4['method'] == hex(DISPATCHER),
+            and e4['method'] == strict_hex(DISPATCHER),
             'the fourth entry does not carry the dispatcher')
     require(rel['dispatcher_addend'] == [0x6400548],
             'dispatcher addend does not land exactly on 0x6400548')
@@ -481,13 +493,13 @@ def table_records(data, rel, fdes):
 def relro_record(data):
     phoff = struct.unpack_from('<Q', data, 32)[0]
     phentsize, phnum = struct.unpack_from('<HH', data, 54)
-    for i in range(phnum):
+    for i in strict_range(phnum):
         p_type, _, _, p_va, _, _, p_memsz, _ = struct.unpack_from(
             '<IIQQQQQQ', data, phoff + i * phentsize)
         if p_type == 0x6474e552:  # PT_GNU_RELRO
             require(p_va <= TABLE_LO and TABLE_HI <= p_va + p_memsz,
                     'PT_GNU_RELRO does not cover the table')
-            return {'start': hex(p_va), 'end': hex(p_va + p_memsz),
+            return {'start': strict_hex(p_va), 'end': strict_hex(p_va + p_memsz),
                     'covers_table': True}
     raise ValueError('no PT_GNU_RELRO segment')
 
@@ -499,7 +511,7 @@ def string_records(data):
         got = read(data, va, length)
         require(got == text.encode(),
                 f'string {role} at {va:#x} changed')
-        out.append({'role': role, 'address': hex(va),
+        out.append({'role': role, 'address': strict_hex(va),
                     'length': length, 'text': text})
     return out
 
@@ -511,7 +523,7 @@ def decode_location(data, rel, va):
     file_ptr = entry['addend'] & 0xffffffffffffffff
     file_len, line, col = struct.unpack('<QII', read(data, va + 8, 16))
     text = read(data, file_ptr, file_len).decode()
-    return {'cell': hex(va), 'file': text, 'file_length': file_len,
+    return {'cell': strict_hex(va), 'file': text, 'file_length': file_len,
             'line': line, 'col': col}
 
 
@@ -546,7 +558,7 @@ def text_census(data, fdes):
         if i >= 0:
             f = fdes[starts[i]]
             if f['start'] <= va < f['end']:
-                return hex(f['start'])
+                return strict_hex(f['start'])
         return None
 
     # Direct rel32 call/jump targets equal to the dispatcher.
@@ -557,7 +569,7 @@ def text_census(data, fdes):
         n = 6 if raw[m.start()] == 0x0f else 5
         disp = struct.unpack_from('<i', raw, m.start() + n - 4)[0]
         if tb + m.start() + n + disp == DISPATCHER:
-            direct.append(hex(tb + m.start()))
+            direct.append(strict_hex(tb + m.start()))
     require(direct == [], 'a direct rel32 branch reaches the dispatcher')
 
     # Rip-relative references into the window around the table.
@@ -570,8 +582,8 @@ def text_census(data, fdes):
         disp = struct.unpack_from('<i', raw, m.start() + 3)[0]
         target = tb + m.start() + 7 + disp
         if WINDOW_LO <= target < WINDOW_HI:
-            refs.append({'site': hex(tb + m.start()),
-                         'target': hex(target),
+            refs.append({'site': strict_hex(tb + m.start()),
+                         'target': strict_hex(target),
                          'kind': RIP_KINDS[raw[m.start() + 1]],
                          'in_body': in_body(tb + m.start())})
     got = [(r['site'], r['target'], r['kind']) for r in refs]
@@ -597,10 +609,10 @@ def text_census(data, fdes):
         pos = j + 1
     slot_sites = {}
     for slot in sorted(wanted):
-        sites = [hex(x) for x in site_lists.get(slot, [])]
-        require(sites == SLOT_CALL_SITES[hex(slot)],
+        sites = [strict_hex(x) for x in site_lists.get(slot, [])]
+        require(sites == SLOT_CALL_SITES[strict_hex(slot)],
                 f'call-site census changed for slot {slot:#x}')
-        slot_sites[hex(slot)] = sites
+        slot_sites[strict_hex(slot)] = sites
 
     # Direct branches inside the dispatcher that target the drain
     # block: exactly the unwind pad's jne.
@@ -612,15 +624,15 @@ def text_census(data, fdes):
         n = 6 if blob[m.start()] == 0x0f else 5
         disp = struct.unpack_from('<i', blob, m.start() + n - 4)[0]
         if body_start + m.start() + n + disp == DRAIN_BLOCK:
-            drain_sources.append(hex(body_start + m.start()))
+            drain_sources.append(strict_hex(body_start + m.start()))
     for m in re.finditer(rb'[\x70-\x7f].', blob):
         disp = struct.unpack_from('<b', blob, m.start() + 1)[0]
         if body_start + m.start() + 2 + disp == DRAIN_BLOCK:
-            drain_sources.append(hex(body_start + m.start()))
+            drain_sources.append(strict_hex(body_start + m.start()))
     for m in re.finditer(rb'\xeb.', blob):
         disp = struct.unpack_from('<b', blob, m.start() + 1)[0]
         if body_start + m.start() + 2 + disp == DRAIN_BLOCK:
-            drain_sources.append(hex(body_start + m.start()))
+            drain_sources.append(strict_hex(body_start + m.start()))
     require(sorted(set(drain_sources)) == ['0x15b91b7'],
             'drain block branch sources changed')
 
@@ -637,8 +649,8 @@ def init_array_record(data, rel, fdes):
         (e['addend'] & 0xffffffffffffffff)
         for e in rel['init'].values() if e['type'] == 8)
     require(len(targets) == 168, '.init_array entry count changed')
-    pinned = {hex(v) for v in BODIES.values()}
-    hits = [hex(t) for t in targets if hex(t) in pinned]
+    pinned = {strict_hex(v) for v in BODIES.values()}
+    hits = [strict_hex(t) for t in targets if strict_hex(t) in pinned]
     require(hits == [], 'an .init_array entry names a pinned body')
     return {'entries': len(targets),
             'targets_that_are_pinned_bodies': hits}
@@ -655,7 +667,7 @@ def analyze(data):
         'bodies': bodies(data, fdes),
         'pins': all_pins(data),
         'slots': slot_records(data, rel),
-        'table': {'window': [hex(WINDOW_LO), hex(WINDOW_HI)],
+        'table': {'window': [strict_hex(WINDOW_LO), strict_hex(WINDOW_HI)],
                   'entries': table_records(data, rel, fdes),
                   'relro': relro_record(data)},
         'census': census,

@@ -22,6 +22,10 @@ The tool runs the real machine code with the concrete evaluator of tools/re16_st
 stubs that scramble caller-saved registers) and compares each case with the pure-Python models, including the call trace.
 The binary is never executed.
 """
+
+
+def _strict_zip(*iterables):
+    return zip(*iterables, strict=True)
 import argparse
 import hashlib
 import json
@@ -584,7 +588,7 @@ def run_case(m, fn, c):
     m.rec = rec
     install(m, fn, c, rec)
     m.regions[0][2][:] = bytes([mat.STACK_FILL]) * len(m.regions[0][2])
-    for k, v in zip(SAVED_REGS, SAVED):
+    for k, v in _strict_zip(SAVED_REGS, SAVED):
         m.regs[k] = v
     out_words = vec_words = None
     if fn in (WA, WB):

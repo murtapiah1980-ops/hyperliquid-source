@@ -98,6 +98,18 @@ Section mapping: .rodata identity, .text VA-0x1000,
 .data.rel.ro VA-0x2000 (via the section table).
 """
 
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
+
 import hashlib
 import json
 import re
@@ -345,8 +357,8 @@ def body_record(data, start, end, want_sha, extents):
                                           + section['size']):
             offset = section['offset'] + (start
                                            - section['address'])
-    return {'start': hex(start), 'end': hex(end),
-            'file_offset': hex(offset), 'bytes': end - start,
+    return {'start': strict_hex(start), 'end': strict_hex(end),
+            'file_offset': strict_hex(offset), 'bytes': end - start,
             'sha256': digest}
 
 
@@ -396,8 +408,8 @@ def exports(data, role):
     text = subprocess.run(
         ['objdump', '-d', '-M', 'intel',
          '--no-show-raw-insn',
-         '--start-address', hex(start),
-         '--stop-address', hex(end), str(TARGET)],
+         '--start-address', strict_hex(start),
+         '--stop-address', strict_hex(end), str(TARGET)],
         check=True, capture_output=True, text=True).stdout
     return text.replace(str(TARGET), SNAPSHOT, 1)
 
@@ -409,8 +421,8 @@ def disasm_rows(data, start, end):
         name = tmp.name
     try:
         text = subprocess.run(
-            ['objdump', '-d', '--start-address', hex(start),
-             '--stop-address', hex(end), name],
+            ['objdump', '-d', '--start-address', strict_hex(start),
+             '--stop-address', strict_hex(end), name],
             check=True, capture_output=True, text=True).stdout
     finally:
         Path(name).unlink()
@@ -432,7 +444,7 @@ def relocations(data):
     out = {}
     for name in ('.rela.dyn', '.rela.plt'):
         sec = secs[name]
-        for i in range(sec['size'] // 24):
+        for i in strict_range(sec['size'] // 24):
             off, info, add = struct.unpack_from(
                 '<QQq', data, sec['offset'] + i * 24)
             out[off] = (info & 0xFFFFFFFF, info >> 32, add)
@@ -473,7 +485,7 @@ def resolve_slots(data):
         check(slot in relocs, f'no relocation for {slot:#x}')
         typ, sym, add = relocs[slot]
         check(typ == 8, f'slot {slot:#x} not RELATIVE')
-        got[hex(slot)] = hex(add)
+        got[strict_hex(slot)] = strict_hex(add)
         check(add == want,
               f'slot {slot:#x} -> {add:#x}, want {want:#x}')
     return got
@@ -489,8 +501,8 @@ def vtable_record(data):
         check(typ == 8, f'vtable slot {slot:#x} not RELATIVE')
         check(add == want,
               f'vtable[{i}] -> {add:#x}, want {want:#x}')
-        entries.append(hex(add))
-    return {'static': hex(VTABLE_VA), 'entries': entries,
+        entries.append(strict_hex(add))
+    return {'static': strict_hex(VTABLE_VA), 'entries': entries,
             'methods': ['clone', 'unpark_then_release',
                         'unpark', 'release']}
 
@@ -511,7 +523,7 @@ def locations_record(data):
             '<QQII', read(va, data, 24))
         check((flen, ln, cl) == (len(PARK_RS_PATH), line, col),
               f'Location {role} fields drift')
-        out[role] = {'static': hex(va),
+        out[role] = {'static': strict_hex(va),
                      'file': PARK_RS_PATH,
                      'line': line, 'col': col}
     return out
@@ -523,8 +535,8 @@ def messages_record(data):
         raw = read(text_va, data, len(text))
         check(raw.decode() == text,
               f'message {role} drift')
-        out[role] = {'lea_target': hex(lea_va),
-                     'text_va': hex(text_va),
+        out[role] = {'lea_target': strict_hex(lea_va),
+                     'text_va': strict_hex(text_va),
                      'text': text}
     return out
 
@@ -628,9 +640,9 @@ def rel32_census(data, target):
                          'call' if buf[i] == 0xE8 else 'jmp'))
     kept = _verified_sites(data, cand, f'{target:x}')
     return {
-        'calls': sorted(hex(v) for v, k in kept
+        'calls': sorted(strict_hex(v) for v, k in kept
                         if k == 'call'),
-        'jmps': sorted(hex(v) for v, k in kept
+        'jmps': sorted(strict_hex(v) for v, k in kept
                        if k == 'jmp'),
     }
 
@@ -653,9 +665,9 @@ def slot_ref_census(data, slot):
                          else 'jmp'))
     kept = _verified_sites(data, cand, f'{slot:x}')
     return {
-        'calls': sorted(hex(v) for v, k in kept
+        'calls': sorted(strict_hex(v) for v, k in kept
                         if k == 'call'),
-        'jmps': sorted(hex(v) for v, k in kept
+        'jmps': sorted(strict_hex(v) for v, k in kept
                        if k == 'jmp'),
     }
 
@@ -684,7 +696,7 @@ def body_structure(data, start, end):
         if mnem == 'call':
             if '*' in ins:
                 m = re.search(r'#\s*([0-9a-f]+)', txt)
-                slot_calls[va] = (hex(int(m.group(1), 16))
+                slot_calls[va] = (strict_hex(int(m.group(1), 16))
                                   if m else None)
             else:
                 direct_calls.append(va)
@@ -694,12 +706,12 @@ def body_structure(data, start, end):
             if '(' in dst:
                 stores.append(va)
     return {
-        'rets': [hex(v) for v in rets],
-        'backward_targets': [hex(v) for v in sorted(backward)],
-        'lock_sites': [hex(v) for v in locks],
-        'slot_calls': {hex(k): v for k, v in slot_calls.items()},
-        'direct_calls': [hex(v) for v in direct_calls],
-        'stores': [hex(v) for v in stores],
+        'rets': [strict_hex(v) for v in rets],
+        'backward_targets': [strict_hex(v) for v in sorted(backward)],
+        'lock_sites': [strict_hex(v) for v in locks],
+        'slot_calls': {strict_hex(k): v for k, v in slot_calls.items()},
+        'direct_calls': [strict_hex(v) for v in direct_calls],
+        'stores': [strict_hex(v) for v in stores],
     }
 
 
@@ -717,10 +729,10 @@ def rela_refs(data, roles):
         va = starts[role]
         out[role] = {
             'addend_hits': sorted(
-                hex(off) for off, (t, s, a) in relocs.items()
+                strict_hex(off) for off, (t, s, a) in relocs.items()
                 if a == va),
             'offset_hits': sorted(
-                hex(off) for off, (t, s, a) in relocs.items()
+                strict_hex(off) for off, (t, s, a) in relocs.items()
                 if off == va),
         }
     return out
@@ -739,7 +751,7 @@ def dispatcher_rows(data):
     out = {}
     for va in DISPATCHER_ROW_VAS:
         check(va in rows, f'dispatcher row {va:#x} lost')
-        out[hex(va)] = rows[va]
+        out[strict_hex(va)] = rows[va]
     check('64e0f38' in out['0x2ae1f1d'],
           'dispatcher notify call slot drift')
     check('64e01f8' in out['0x2ae2005'],

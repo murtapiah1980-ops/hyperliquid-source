@@ -12,6 +12,10 @@ family's array-header writer and of its Compound::end on generated cases, with t
 recording stubs, and compares written bytes, result record and the ordered event list (header lengths, element
 offsets and compound state, buffer allocation and release). The binary is never executed.
 """
+
+
+def _strict_zip(*iterables):
+    return zip(*iterables, strict=True)
 import itertools
 import argparse
 import hashlib
@@ -1459,7 +1463,7 @@ def run_case(m, c):
     areg = m.add_region(ARG_AT, 0x18, bytes(arg))
     name = m.add_region(NAME_AT, 0x40, c["name"] + bytes(0x40 - len(c["name"])))
     heap = m.add_region(HEAP_AT, BUF_CAP)
-    for k, v in zip(SAVED_REGS, SAVED):
+    for k, v in _strict_zip(SAVED_REGS, SAVED):
         m.regs[k] = v
     m.regs[7], m.regs[6], m.regs[2], m.regs[1], m.regs[8] = OUT_AT, SER_AT, NAME_AT, len(c["name"]), ARG_AT
     try:
@@ -1675,7 +1679,7 @@ def run_end_case(m, c, hdr):
     put(comp, 0x20, 4, c["count"])
     put(comp, 0x28, 8, SER_AT)
     creg = m.add_region(ARG_AT, 0x30, bytes(comp))
-    for k, v in zip(SAVED_REGS, SAVED):
+    for k, v in _strict_zip(SAVED_REGS, SAVED):
         m.regs[k] = v
     m.regs[7], m.regs[6] = OUT_AT, ARG_AT
     m.run(c["end"], limit=100000)

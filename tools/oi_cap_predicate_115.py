@@ -8,6 +8,24 @@ iterator side effect. Deliberately wrong specifications, corrupted code bytes an
 objdump or readelf output is parsed and the binary is never executed. Standard library only.
 """
 
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_bin(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_bin() refuses bool packet integers")
+    return bin(value)
+
+
+def strict_abs(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_abs() refuses bool packet integers")
+    return abs(value)
+
 import argparse
 import bisect
 import collections
@@ -129,7 +147,7 @@ class Image:
     def relocations(self):
         """Yield (slot, type, addend, symbol index) for .rela.dyn."""
         rela = self.named[".rela.dyn"]
-        for at in range(rela["offset"], rela["offset"] + rela["size"], 24):
+        for at in strict_range(rela["offset"], rela["offset"] + rela["size"], 24):
             slot, info, addend = struct.unpack_from("<QQq", self.blob, at)
             yield slot, info & 0xFFFFFFFF, addend, info >> 32
 
@@ -758,7 +776,7 @@ class Machine:
     def read_code(self, va, count):
         offset = self.image.offset(va)
         data = bytearray(self.image.blob[offset:offset + count])
-        for index in range(count):
+        for index in strict_range(count):
             if va + index in self.patches:
                 data[index] = self.patches[va + index]
         return data
@@ -802,7 +820,7 @@ class Machine:
         self.cf = self.of = False
         self.zf = result & MASK[width] == 0
         self.sf = bool(result & SIGN[width])
-        self.pf = bin(result & 0xFF).count("1") % 2 == 0
+        self.pf = strict_bin(result & 0xFF).count("1") % 2 == 0
 
     def add_sub(self, left, right, carry, width, subtract):
         mask = MASK[width]
@@ -817,7 +835,7 @@ class Machine:
             self.of = bool(~(left ^ right) & (left ^ result) & SIGN[width])
         self.zf = result == 0
         self.sf = bool(result & SIGN[width])
-        self.pf = bin(result & 0xFF).count("1") % 2 == 0
+        self.pf = strict_bin(result & 0xFF).count("1") % 2 == 0
         return result
 
     def push(self, value, width=8):
@@ -1012,10 +1030,10 @@ class Machine:
             left, right = self.xmm[row.a[1]], self.vector(row.b)
             if op == "paddw":
                 self.xmm[row.a[1]] = sum(((((left >> shift) & MASK[size]) + ((right >> shift) & MASK[size])) & MASK[size]) << shift
-                                         for shift in range(0, 128, 8 * size))
+                                         for shift in strict_range(0, 128, 8 * size))
             else:
                 self.xmm[row.a[1]] = sum(((((left >> shift) & MASK[size]) - ((right >> shift) & MASK[size])) & MASK[size]) << shift
-                                         for shift in range(0, 128, 8 * size))
+                                         for shift in strict_range(0, 128, 8 * size))
         elif op == "movzx":
             self.put(row.a, width, self.get(row.b, row.cc))
         elif op == "set":
@@ -1168,7 +1186,7 @@ class Machine:
             source = self.get(row.b, width)
             self.cf = self.of = self.sf = self.pf = False
             self.zf = source == 0
-            self.put(row.a, width, bin(source).count("1"))
+            self.put(row.a, width, strict_bin(source).count("1"))
         elif op == "bswap":
             self.put(row.a, width, int.from_bytes(self.get(row.a, width).to_bytes(width, "little"), "big"))
         elif op in ("shld", "shrd"):
@@ -1187,7 +1205,7 @@ class Machine:
                 self.put(row.a, width, value)
                 self.zf = value == 0
                 self.sf = bool(value & SIGN[width])
-                self.pf = bin(value & 0xFF).count("1") % 2 == 0
+                self.pf = strict_bin(value & 0xFF).count("1") % 2 == 0
                 if count == 1:
                     self.of = bool(high & SIGN[width]) != bool(value & SIGN[width])
             else:  # a zero count still clears the upper half of a 32-bit register
@@ -1272,7 +1290,7 @@ class Machine:
             else:
                 dividend = (self.regs[RDX] & MASK[width]) << (8 * width) | (self.regs[RAX] & MASK[width])
                 dividend -= (dividend >> (16 * width - 1)) << (16 * width)
-            quotient = abs(dividend) // abs(divisor)
+            quotient = strict_abs(dividend) // strict_abs(divisor)
             if (dividend < 0) != (divisor < 0):
                 quotient = -quotient
             remainder = dividend - quotient * divisor
@@ -1500,7 +1518,7 @@ class Machine:
                 size = {"punpckhbw": 1, "punpckhwd": 2, "punpckhdq": 4}[op]
                 count = 8 // size
                 lanes = []
-                for index in range(count):
+                for index in strict_range(count):
                     shift = 64 + 8 * size * index
                     lanes.append((left_vec >> shift) & MASK[size])
                     lanes.append((right_vec >> shift) & MASK[size])
@@ -1515,7 +1533,7 @@ class Machine:
                 high = (1 << (8 * dst_size - 1)) - 1 if op != "packuswb" else 255
                 lanes = []
                 for value in (left_vec, right_vec):
-                    for index in range(16 // src_size):
+                    for index in strict_range(16 // src_size):
                         lane = (value >> (8 * src_size * index)) & MASK[src_size]
                         if lane & SIGN[src_size]:
                             lane -= 1 << (8 * src_size)
@@ -1541,7 +1559,7 @@ class Machine:
                          "pcmpgtd": 4}[op]
                 bits = 8 * size
                 lanes = 0
-                for at in range(0, 128, bits):
+                for at in strict_range(0, 128, bits):
                     lv = (left_vec >> at) & MASK[size]
                     rv = (right_vec >> at) & MASK[size]
                     if op == "pcmpeqw":
@@ -1588,7 +1606,7 @@ class Machine:
             size = 1 if op == "pcmpeqb" else 4
             left, right = self.xmm[row.a[1]], self.vector(row.b)
             bits = 8 * size
-            self.xmm[row.a[1]] = sum((MASK[size] if (left >> at) & MASK[size] == (right >> at) & MASK[size] else 0) << at for at in range(0, 128, bits))
+            self.xmm[row.a[1]] = sum((MASK[size] if (left >> at) & MASK[size] == (right >> at) & MASK[size] else 0) << at for at in strict_range(0, 128, bits))
         elif op == "pmovmskb":
             source = self.xmm[row.b[1]]
             self.put(row.a, 4, sum(((source >> (8 * at + 7)) & 1) << at for at in range(16)))
@@ -1993,7 +2011,7 @@ class Harness:
             count = bottom + (rng.below(top - bottom + 1) if top > bottom else 0)
             rest = len(items) - (count - 1)
             keys, kids, cursor = [], [], 0
-            for index in range(count):
+            for index in strict_range(count):
                 size = rest // count + (1 if index < rest % count else 0)
                 kids.append(items[cursor:cursor + size])
                 cursor += size
@@ -2031,7 +2049,7 @@ class Harness:
         capacity = len(items) + option % 4 if items else option % 3 * 2
         head = rng.below(capacity) if capacity else 0
         buffer = self.alloc(max(16, 16 * capacity))
-        for slot in range(capacity):
+        for slot in strict_range(capacity):
             self.word(buffer + 16 * slot, filler)
             self.word(buffer + 16 * slot + 8, 0x7E57000000000000 | slot)
         for index, (key, value) in enumerate(items):
@@ -2049,12 +2067,12 @@ class Harness:
         self.brk = POOL
         rng = Lcg(w["stream"])
         filler = w["filler"]
-        memory.put_bytes(DEX, bytes((index * 7 + 3) & 0xFF or 1 for index in range(DEX_SIZE)))
+        memory.put_bytes(DEX, bytes((index * 7 + 3) & 0xFF or 1 for index in strict_range(DEX_SIZE)))
         self.word(DEX + 0x10, w["count"])
         self.word(DEX + 0x50, w["dex"])
         self.map_at(DEX + 0xF0, w["sizes_kind"], w["sizes"], w["sizes_option"], rng, filler)
         for index, price in w["prices"].items():
-            memory.put_bytes(ROWS + ROW_STRIDE * index, bytes((index * 11 + at) & 0xFF or 1 for at in range(ROW_STRIDE)))
+            memory.put_bytes(ROWS + ROW_STRIDE * index, bytes((index * 11 + at) & 0xFF or 1 for at in strict_range(ROW_STRIDE)))
             self.word(ROWS + ROW_STRIDE * index + PRICE_AT, price)
         self.word(DEX + 0x150, ROWS)
         self.word(DEX + 0x158, w["row_len"])
@@ -2137,15 +2155,15 @@ def make_world(rng, kind):
         count = 1 + rng.below(3)
     row_len = count + rng.pick((0, 0, 0, 1, 3)) if rng.below(6) else max(0, count - 1 - rng.below(2))
     row_len = min(row_len, 40)
-    prices = PriceTable((index, pick_value(rng, PRICES_SPECIAL, 500)) for index in range(row_len))
-    assets = [dex * 10000 + local for local in range(count)]
+    prices = PriceTable((index, pick_value(rng, PRICES_SPECIAL, 500)) for index in strict_range(row_len))
+    assets = [dex * 10000 + local for local in strict_range(count)]
     assets = [a for a in assets if a <= MASK[8]]
     def make_table(special, density):
         table = {}
         for asset in assets:
             if rng.below(10) < density:
                 table[asset] = pick_value(rng, special, 3000)
-        for _ in range(rng.below(5)):
+        for _ in strict_range(rng.below(5)):
             table[rng.next() << 8 | rng.below(256) if rng.below(2) else rng.below(30)] = pick_value(rng, special, 3000)
         return table
     w = {
@@ -2170,7 +2188,7 @@ def make_world(rng, kind):
     w["filler"] = w["asset"] if rng.below(3) else (1 << 64) - 3
     if kind == "pred" and rng.below(6) == 0:
         w["mode_set"] = True
-        members = {rng.below(40) + dex * 10000 for _ in range(rng.below(24))}
+        members = {rng.below(40) + dex * 10000 for _ in strict_range(rng.below(24))}
         members = {m for m in members if m <= MASK[8]}
         if rng.below(2) and w["asset"] not in members and rng.below(2):
             members.add(w["asset"])
@@ -2227,7 +2245,7 @@ def make_edge(rng):
     w.update({"mode_set": False, "set": [], "dex": dex, "asset": asset, "filler": asset, "caps_kind": rng.pick(("tree", "flat")), "caps": {asset: cap},
               "sizes_kind": rng.pick(("tree", "flat")), "sizes": {asset: size}, "row_len": local + 1 + rng.below(2), "count": 0 if rng.below(2) else local + 1,
               "total": max(0, int(product / 0.9) + rng.pick((-2, -1, 0, 1, 2)))})
-    w["prices"] = PriceTable((index, price if index == local else 7) for index in range(w["row_len"]))
+    w["prices"] = PriceTable((index, price if index == local else 7) for index in strict_range(w["row_len"]))
     if rng.below(3) == 0:
         w["caps"] = {}
         w["count"] = local + 1
@@ -2253,13 +2271,13 @@ def make_far(rng, kind):
 
 def case_stream():
     rng = Lcg(0x115A11CA9)
-    for index in range(CASE_PREDICATE):
+    for index in strict_range(CASE_PREDICATE):
         yield make_world(rng, "pred")
-    for index in range(CASE_FOLD):
+    for index in strict_range(CASE_FOLD):
         yield make_world(rng, "fold")
-    for index in range(CASE_EDGE):
+    for index in strict_range(CASE_EDGE):
         yield make_edge(rng)
-    for index in range(CASE_FAR):
+    for index in strict_range(CASE_FAR):
         yield make_far(rng, "pred" if index % 2 else "fold")
 
 

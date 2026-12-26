@@ -1,4 +1,16 @@
 """Bind one Node115 signed-scalar family to native bytes; never execute the capture."""
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
 import argparse
 import hashlib
 import json
@@ -62,11 +74,11 @@ def analyze(blob):
         need(sum(f["start"] == start and f["end"] == start + size for f in fdes) == 1,
              "FDE extent mismatch")
         need(hashlib.sha256(read(start, size)).hexdigest() == digest, "body mismatch")
-        records.append({"start": hex(start), "end": hex(start + size),
+        records.append({"start": strict_hex(start), "end": strict_hex(start + size),
                         "size": size, "sha256": digest})
     rel = next(s for s in secs if s["name"] == ".rela.dyn")
     found = {}
-    for off in range(rel["offset"], rel["offset"] + rel["size"], 24):
+    for off in strict_range(rel["offset"], rel["offset"] + rel["size"], 24):
         slot, info, addend = struct.unpack_from("<QQq", blob, off)
         if slot in SLOTS:
             need(info & 0xffffffff == 8 and slot not in found, "relative slot ambiguity")
@@ -76,10 +88,10 @@ def analyze(blob):
     for base, expected in TABLES.items():
         raw = read(base, 16)
         need(raw.hex() == expected, "jump table mismatch")
-        tables.append({"base": hex(base), "raw": raw.hex(),
-                       "destinations": [hex(base + x) for x in struct.unpack("<iiii", raw)]})
+        tables.append({"base": strict_hex(base), "raw": raw.hex(),
+                       "destinations": [strict_hex(base + x) for x in struct.unpack("<iiii", raw)]})
     return {"targetSha256": SHA, "coordinate": "linked ELF VA before load bias",
-            "functions": records, "relativeSlots": {hex(k): hex(v) for k, v in SLOTS.items()},
+            "functions": records, "relativeSlots": {strict_hex(k): strict_hex(v) for k, v in SLOTS.items()},
             "jumpTables": tables, "targetExecuted": False}
 
 

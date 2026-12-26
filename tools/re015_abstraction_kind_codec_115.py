@@ -15,6 +15,12 @@ through the same comparison and must be caught.
 Only the standard library and the repository's shared ELF/unwind parsers are
 used.  The capture is never executed; no external program is invoked.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
 import argparse
 import hashlib
 import json
@@ -105,7 +111,7 @@ class Image:
         _require_fields(self, 'rela', 'data')
         out = {}
         base, size = self.rela['offset'], self.rela['size']
-        for pos in range(base, base + size - size % 24, 24):
+        for pos in strict_range(base, base + size - size % 24, 24):
             r_off, r_info, r_add = struct.unpack_from('<QQq', self.data, pos)
             if r_off in wanted and (r_info & 0xffffffff) == 8:
                 if r_off in out:
@@ -326,7 +332,7 @@ class Machine:
 
     def load(self, addr, n):
         out = bytearray()
-        for k in range(n):
+        for k in strict_range(n):
             a = addr + k
             if a in self.mem:
                 out.append(self.mem[a])
@@ -380,7 +386,7 @@ class Machine:
         self.regs[4] -= 8
         self.store(self.regs[4], RETURN_SENTINEL, 8)
         pc = entry
-        for _ in range(limit):
+        for _ in strict_range(limit):
             ins = decode(self.image, pc)
             self.trace.append(pc)
             nxt = pc + ins.length
@@ -604,7 +610,7 @@ def wrong_order(text):
     t = recon_classify(text)
     if t is None:
         return None
-    ranked = sorted(range(len(NAMES)), key=lambda i: (len(NAMES[i]), NAMES[i]))
+    ranked = sorted(strict_range(len(NAMES)), key=lambda i: (len(NAMES[i]), NAMES[i]))
     return ranked.index(t)
 
 
@@ -657,13 +663,13 @@ def visitor_inputs():
     add(b'')
     for n in NAMES:
         add(n)
-        for k in range(len(n) + 1):
+        for k in strict_range(len(n) + 1):
             add(n[:k])
         add(n + b'x')
         add(n + n[-1:])
         add(n.lower())
         add(n.upper())
-        for pos in range(len(n)):
+        for pos in strict_range(len(n)):
             for v in MUTATION_BYTES:
                 add(n[:pos] + bytes([v]) + n[pos + 1:])
     for a in NAMES:
@@ -733,7 +739,7 @@ def build(data):
             raise Reject('length bound shape differs at 0x%x' % va)
         low, span = -sub_rows[0].rm[4], cmp_rows[0].imm
         base = jt_lea.rm[4]
-        for k in range(span + 1):
+        for k in strict_range(span + 1):
             rel = sx(struct.unpack('<I', image.read(base + 4 * k, 4))[0], 32)
             arm = u64(base + rel)
             names = [n.decode() for n in NAMES if len(n) == low + k]
@@ -752,9 +758,9 @@ def build(data):
     # Variant-name pool entries: seven (ptr, len) slots each, ptr by R_X86_64_RELATIVE.
     table_rows = []
     for pool in VARIANT_POOLS:
-        relocs = image.relative_addends({pool + 16 * k for k in range(len(NAMES))})
+        relocs = image.relative_addends({pool + 16 * k for k in strict_range(len(NAMES))})
         texts = []
-        for k in range(len(NAMES)):
+        for k in strict_range(len(NAMES)):
             slot = pool + 16 * k
             if slot not in relocs:
                 raise Reject('no RELATIVE relocation for variant slot 0x%x' % slot)

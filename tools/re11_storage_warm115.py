@@ -19,6 +19,22 @@ programs, the binary is never executed) and compares every case with one pure-Py
 reconstruction.  Negative controls show that wrong reconstructions and corrupted code
 bytes are detected.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_bin(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_bin() refuses bool packet integers")
+    return bin(value)
+
+
+def strict_isinstance_int(value):
+    return isinstance(value, int) and not isinstance(value, bool)
 import argparse
 import hashlib
 import json
@@ -85,7 +101,7 @@ class Image:
                        if s["type"] != 8 and s["address"] and s["size"]]
         rela = next(s for s in self.secs if s["name"] == ".rela.dyn")
         self.relative, self.imports = {}, {}
-        for pos in range(rela["offset"], rela["offset"] + rela["size"], 24):
+        for pos in strict_range(rela["offset"], rela["offset"] + rela["size"], 24):
             where, info, addend = struct.unpack_from("<QQq", data, pos)
             if info & 0xffffffff == 8:
                 self.relative[where] = addend & M64
@@ -430,7 +446,7 @@ class Machine:
     def flags_logic(self, res, size):
         res &= (1 << size) - 1
         self.zf, self.sf, self.cf, self.of = res == 0, bool(res >> (size - 1)), False, False  # and/or/xor/test clear CF and OF
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
         return res
 
     def flags_add(self, a, b, size):
@@ -440,7 +456,7 @@ class Machine:
         hb = size - 1
         self.of = ((a >> hb) & 1) == ((b >> hb) & 1) and (res >> hb) != ((a >> hb) & 1)
         self.zf, self.sf = res == 0, bool(res >> hb)
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
         return res
 
     def flags_adc(self, a, b, size):
@@ -450,7 +466,7 @@ class Machine:
         hb = size - 1
         self.of = ((a >> hb) & 1) == ((b >> hb) & 1) and (res >> hb) != ((a >> hb) & 1)
         self.zf, self.sf = res == 0, bool(res >> hb)
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
         return res
 
     def flags_sbb(self, a, b, size):
@@ -460,7 +476,7 @@ class Machine:
         hb = size - 1
         self.of = ((a >> hb) & 1) != ((b >> hb) & 1) and (res >> hb) != ((a >> hb) & 1)
         self.zf, self.sf = res == 0, bool(res >> hb)
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
         return res
 
     def flags_sub(self, a, b, size):
@@ -469,7 +485,7 @@ class Machine:
         hb = size - 1
         self.of = ((a >> hb) & 1) != ((b >> hb) & 1) and (res >> hb) != ((a >> hb) & 1)
         self.zf, self.sf = res == 0, bool(res >> hb)
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
         return res
 
     def cond(self, code, va):
@@ -1396,11 +1412,11 @@ def write_table(m, heap, t, at, payload_bytes):
         buckets = t.mask + 1
         base = heap.alloc(buckets * t.size + buckets + 16)
         ctrl = base + buckets * t.size
-        for k in range(buckets + 16):
+        for k in strict_range(buckets + 16):
             m.store(ctrl + k, 1, t.ctrl[k])
         for i, p in t.slots.items():
             raw = payload_bytes(p)
-            for k in range(0, t.size, 8):
+            for k in strict_range(0, t.size, 8):
                 m.store(ctrl - (i + 1) * t.size + k, 8, int.from_bytes(raw[k:k + 8], "little"))
     for k, v in enumerate((ctrl, t.mask, t.growth_left, t.items, t.seed)):
         m.store(at + 8 * k, 8, v)
@@ -1411,13 +1427,13 @@ def read_storage(m, at):
     static = ctrl == EMPTY_CTRL
     if mask > 0x10000:
         fail("table mask out of range")
-    cb = bytes(m.load(ctrl + k, 1) for k in range(16 if static else mask + 1 + 16))
+    cb = bytes(m.load(ctrl + k, 1) for k in strict_range(16 if static else mask + 1 + 16))
     rows = []
     if not static:
-        for i in range(mask + 1):
+        for i in strict_range(mask + 1):
             if cb[i] < 0x80:
                 b = ctrl - (i + 1) * SLOT_SIZE
-                rows.append((i, b"".join(m.load(b + k, 8).to_bytes(8, "little") for k in range(0, SLOT_SIZE, 8))))
+                rows.append((i, b"".join(m.load(b + k, 8).to_bytes(8, "little") for k in strict_range(0, SLOT_SIZE, 8))))
     return (mask, gl, items, seed, cb, static, tuple(rows))
 
 
@@ -1464,10 +1480,10 @@ def setup(m, c):
             write_table(m, tables, e.inner, wctrl - (i + 1) * WARM_SIZE + 0x18, bytes)
     # journal Vec at +0x288
     jptr = heap.alloc(ENTRY * max(1, c["jcap"]))
-    for k in range(ENTRY * max(1, c["jcap"])):
+    for k in strict_range(ENTRY * max(1, c["jcap"])):
         m.store(jptr + k, 1, JOURNAL_FILL)
     for j, e in enumerate(c["journal"]):
-        for k in range(ENTRY):
+        for k in strict_range(ENTRY):
             m.store(jptr + ENTRY * j + k, 1, e[k])
     m.store(CTX_AT + J_CAP, 8, c["jcap"])
     m.store(CTX_AT + J_PTR, 8, jptr)
@@ -1486,7 +1502,7 @@ def setup(m, c):
         events.append(("journal_grow", ln))
         ncap = grow_cap(cap)
         nptr = heap.alloc(ENTRY * ncap)
-        for k in range(ENTRY * ncap):
+        for k in strict_range(ENTRY * ncap):
             mc.store(nptr + k, 1, mc.load(ptr + k, 1) if k < ENTRY * ln else JOURNAL_FILL)
         mc.store(v, 8, ncap)
         mc.store(v + 8, 8, nptr)
@@ -1505,16 +1521,16 @@ def setup(m, c):
         mt = Table(SLOT_SIZE, seed)
         mt.mask, mt.ctrl = buckets - 1, bytearray(b"\xff" * (buckets + 16))
         old = mc.load(t, 8)
-        for i in range(mask + 1 if old != EMPTY_CTRL else 0):
+        for i in strict_range(mask + 1 if old != EMPTY_CTRL else 0):
             if mc.load(old + i, 1) < 0x80:
                 b = old - (i + 1) * SLOT_SIZE
-                payload = bytes(mc.load(b + k, 1) for k in range(SLOT_SIZE))
+                payload = bytes(mc.load(b + k, 1) for k in strict_range(SLOT_SIZE))
                 h = hash_slot_key(payload[:32], seed, g0)
                 j = mt.insert_slot(h)
                 mt.set_ctrl(j, h >> 57)
-                for k in range(SLOT_SIZE):
+                for k in strict_range(SLOT_SIZE):
                     mc.store(ctrl - (j + 1) * SLOT_SIZE + k, 1, payload[k])
-        for k in range(buckets + 16):
+        for k in strict_range(buckets + 16):
             mc.store(ctrl + k, 1, mt.ctrl[k])
         mc.store(t, 8, ctrl)
         mc.store(t + 8, 8, buckets - 1)
@@ -1578,7 +1594,7 @@ def run_case(m, c, entry):
         got["out"] = {k: ob[k] for k in range(0x61) if ob[k] != OUT_FILL or k in (0, 0x60)}
         got["out_tail_ok"] = all(b == OUT_FILL for b in ob[0x61:])
     jptr, jlen = m.load(CTX_AT + J_PTR, 8), m.load(CTX_AT + J_LEN, 8)
-    got["journal"] = tuple(bytes(m.load(jptr + ENTRY * j + k, 1) for k in range(ENTRY)) for j in range(jlen))
+    got["journal"] = tuple(bytes(m.load(jptr + ENTRY * j + k, 1) for k in strict_range(ENTRY)) for j in strict_range(jlen))
     got["jcap"] = m.load(CTX_AT + J_CAP, 8)
     if a in acct_at:
         got["status"] = m.load(acct_at[a] + STATUS, 1)
@@ -1631,7 +1647,7 @@ def build_table(size, seed, items, hashf, buckets, dead, force_zero_growth):
             t.set_ctrl(i, 0x80)
             del t.slots[i]
             t.items -= 1
-    n_dead = sum(1 for k in range(buckets) if t.ctrl[k] == 0x80)
+    n_dead = sum(1 for k in strict_range(buckets) if t.ctrl[k] == 0x80)
     t.growth_left = 0 if force_zero_growth else full_cap(t.mask) - t.items - n_dead
     if t.growth_left < 0:
         t.growth_left = 0
@@ -1649,7 +1665,7 @@ def make_case(s, fn, mode):
     g = [rand_word(s) for _ in range(6)]
     txid = s.pick([0, 1, 0xffffffff, 0x80000000, int.from_bytes(s.take(4), "little")])
     n_acc = 1 + s.below(5)
-    addrs = [s.take(20) for _ in range(n_acc)]
+    addrs = [s.take(20) for _ in strict_range(n_acc)]
     if mode.get("addr_special"):
         addrs[0] = s.pick([bytes(20), b"\xff" * 20, bytes(19) + b"\x01"])
     target = addrs[0] if not mode.get("missing") else s.take(20)
@@ -1663,7 +1679,7 @@ def make_case(s, fn, mode):
             n_slots = full_cap(dense_nb - 1) - s.below(3)
         slots = []
         used = set()
-        for _ in range(n_slots):
+        for _ in strict_range(n_slots):
             k = s.pick(key_pool) if s.below(3) else s.take(32)
             if k in used:
                 continue
@@ -1683,7 +1699,7 @@ def make_case(s, fn, mode):
             nb = cap_to_buckets(len(slots))
         dead = [s.below(max(1, nb))] if nb and s.below(4) == 0 else []
         if dense_nb:
-            dead = [s.below(nb) for _ in range(s.below(3))]
+            dead = [s.below(nb) for _ in strict_range(s.below(3))]
         st = build_table(SLOT_SIZE, seed, slots,
                          (lambda q, seed=seed: hash_slot_key(q[:32], seed, g[0])), nb, dead,
                          nb and s.below(5) == 0)
@@ -1704,12 +1720,12 @@ def make_case(s, fn, mode):
     # access-list warm map
     wseed = rand_word(s)
     entries = []
-    wa = [s.take(20) for _ in range(s.below(4) if not mode.get("dense") else s.pick([14, 28, 56]) - 1)]
+    wa = [s.take(20) for _ in strict_range(s.below(4) if not mode.get("dense") else s.pick([14, 28, 56]) - 1)]
     if s.below(3) and not mode.get("no_warm_target"):
         wa.append(target)
     for a in wa:
         sseed = rand_word(s)
-        ks = [s.take(32) for _ in range(s.below(5) if not mode.get("dense") else s.pick([13, 27, 55]))]
+        ks = [s.take(32) for _ in strict_range(s.below(5) if not mode.get("dense") else s.pick([13, 27, 55]))]
         if a == target and s.below(2):
             ks.append(key)
         if s.below(6) == 0 and not mode.get("dense"):
@@ -1722,7 +1738,7 @@ def make_case(s, fn, mode):
     warm = build_table(WARM_SIZE, wseed, entries, (lambda e: hash_addr(e.addr, wseed, g[0])),
                        cap_to_buckets(len(entries)) if entries else s.pick([0, 4]), [], False)
     jlen = s.below(4)
-    journal = [s.take(ENTRY) for _ in range(jlen)]
+    journal = [s.take(ENTRY) for _ in strict_range(jlen)]
     jcap = jlen + s.pick([0, 0, 1, 3])
     skip_reg = s.pick([0, 1, 0x100, 0xff, 0x12345601, 0x7fffff00]) if fn == "sload" else s.pick([0, 1, 0x100, 0x2])
     c = {"fn": fn, "g": g, "txid": txid, "accounts": accounts, "amap": amap, "target": target, "key": key,
@@ -1808,7 +1824,7 @@ def static_evidence(image):
     b = image.code(SSTORE_B, rows[SSTORE_B][1] - SSTORE_B)
     if len(a) != len(b):
         fail("twin lengths differ")
-    diffs = [i for i in range(len(a)) if a[i] != b[i]]
+    diffs = [i for i in strict_range(len(a)) if a[i] != b[i]]
     twin = []
     for va, form in decoded[SSTORE_A]:
         if form is None:
@@ -1937,7 +1953,7 @@ def controls(image, cases):
 def event_text(events):
     parts = []
     for e in events:
-        parts.append(e[0] + ":" + ",".join((f"{x:#x}" if isinstance(x, int) else x[:8]) for x in e[1:]))
+        parts.append(e[0] + ":" + ",".join((f"{x:#x}" if strict_isinstance_int(x) else x[:8]) for x in e[1:]))
     return ";".join(parts) or "-"
 
 

@@ -1,5 +1,17 @@
 #!/usr/bin/env python3
 """Node115 root CLI/config construction: static bytes, not instruction execution."""
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
 import argparse
 import bisect
 import hashlib
@@ -77,11 +89,11 @@ class Image:
             if sec['type'] != 4:
                 continue
             require(sec['size'] % 24 == 0, 'partial RELA')
-            for off in range(sec['offset'], sec['offset'] + sec['size'], 24):
+            for off in strict_range(sec['offset'], sec['offset'] + sec['size'], 24):
                 dst, info, addend = struct.unpack_from('<QQq', self.data, off)
                 require(dst not in self.relocations, 'duplicate relocation destination')
-                self.relocations[dst] = dict(slot=hex(dst), kind=info & 0xffffffff,
-                    symbol_index=info >> 32, addend=addend, file_offset=hex(off),
+                self.relocations[dst] = dict(slot=strict_hex(dst), kind=info & 0xffffffff,
+                    symbol_index=info >> 32, addend=addend, file_offset=strict_hex(off),
                     record_hex=self.data[off:off + 24].hex())
         self.md = Cs(CS_ARCH_X86, CS_MODE_64)
         self.md.detail = True
@@ -141,15 +153,15 @@ class Image:
             require(end >= 0, 'unterminated dynsym name')
             row['symbol'] = self.data[off:end].decode('ascii')
         elif row['kind'] == 8:
-            row['target'] = hex(row['addend'])
+            row['target'] = strict_hex(row['addend'])
             owner = self.owner(row['addend'])
             if owner:
-                row['target_fde'] = [hex(owner['start']), hex(owner['end'])]
+                row['target_fde'] = [strict_hex(owner['start']), strict_hex(owner['end'])]
         return row
 
 
 def instruction(ins):
-    return {'va': hex(ins.address), 'bytes': bytes(ins.bytes).hex(),
+    return {'va': strict_hex(ins.address), 'bytes': bytes(ins.bytes).hex(),
             'mnemonic': ins.mnemonic, 'operands': ins.op_str}
 
 
@@ -188,12 +200,12 @@ def exception_sites(image, frame, starts):
         require(previous <= start <= start + length <= frame['end'], 'LSDA interval invalid')
         require(pad is None or pad in starts, 'landing pad not an instruction')
         previous = start + length
-        rows.append({'start': hex(start), 'end_exclusive': hex(start + length),
-                     'landing_pad': hex(pad) if pad else None, 'action_index': action,
+        rows.append({'start': strict_hex(start), 'end_exclusive': strict_hex(start + length),
+                     'landing_pad': strict_hex(pad) if pad else None, 'action_index': action,
                      'hex': data[first:pos].hex()})
     require(pos == end, 'LSDA table overrun')
-    return {'va': hex(va), 'header_and_call_sites_hex': data[begin:end].hex(),
-            'type_encoding': typ, 'type_table_file_offset': hex(type_base) if type_base else None,
+    return {'va': strict_hex(va), 'header_and_call_sites_hex': data[begin:end].hex(),
+            'type_encoding': typ, 'type_table_file_offset': strict_hex(type_base) if type_base else None,
             'action_records_decoded': False, 'rows': rows}
 
 
@@ -215,12 +227,12 @@ def extract(image, expected=None):
         insns = image.decode(start, end)
         decoded[name] = insns
         row = {'name': name, 'role': 'primary' if name in expected['primary'] else 'supporting context',
-               'start': hex(start), 'end_exclusive': hex(end), 'bytes': end - start,
+               'start': strict_hex(start), 'end_exclusive': strict_hex(end), 'bytes': end - start,
                'sha256': digest(image.read(start, end - start)), 'instructions': len(insns)}
         for key in ('fde', 'cie'):
             va = frame[key]
             length = struct.unpack('<I', image.read(va, 4))[0] + 4
-            row[key + '_va'] = hex(va)
+            row[key + '_va'] = strict_hex(va)
             row[key + '_hex'] = image.read(va, length).hex()
         bodies.append(row)
         lsdas[name] = exception_sites(image, frame, {i.address for i in insns})
@@ -248,10 +260,10 @@ def extract(image, expected=None):
             require(bool(binding) and binding['kind'] == 8 and binding['symbol_index'] == 0
                     and binding['addend'] == int(target, 16), 'validator slot binding changed')
             methods.append(binding)
-        vtables.append({'name': name, 'va': hex(va), 'raw_hex': image.read(va, 48).hex(), 'methods': methods})
+        vtables.append({'name': name, 'va': strict_hex(va), 'raw_hex': image.read(va, 48).hex(), 'methods': methods})
     table_va = int(expected['command_table']['va'], 16)
     table_raw = image.read(table_va, 76)
-    entries = [hex(table_va + v) for v in struct.unpack('<19i', table_raw)]
+    entries = [strict_hex(table_va + v) for v in struct.unpack('<19i', table_raw)]
     require(entries == expected['command_table']['entries']
             and all(int(a, 16) in sites for a in entries), 'length dispatch table changed')
     names = []
@@ -287,13 +299,13 @@ def extract(image, expected=None):
                 row = {'owner': name, **instruction(ins)}
                 op = ins.operands[0]
                 if op.type == X86_OP_IMM:
-                    row['direct_target'] = hex(op.imm)
+                    row['direct_target'] = strict_hex(op.imm)
                     frame = image.owner(op.imm)
                     if frame:
-                        row['target_fde'] = [hex(frame['start']), hex(frame['end'])]
+                        row['target_fde'] = [strict_hex(frame['start']), strict_hex(frame['end'])]
                 elif op.type == X86_OP_MEM and op.mem.base == X86_REG_RIP:
                     slot = ins.address + ins.size + op.mem.disp
-                    row['slot'] = hex(slot)
+                    row['slot'] = strict_hex(slot)
                     row['binding'] = image.binding(slot)
                 else:
                     row['resolution'] = 'register/runtime indirect; no generic resolution claim'
@@ -307,7 +319,7 @@ def extract(image, expected=None):
                 if op.type != X86_OP_MEM or op.mem.base != X86_REG_RIP:
                     continue
                 va = ins.address + ins.size + op.mem.disp
-                row = {'owner': name, 'site': hex(ins.address), 'referent': hex(va),
+                row = {'owner': name, 'site': strict_hex(ins.address), 'referent': strict_hex(va),
                        'width': op.size, 'binding': image.binding(va)}
                 nobits = [s for s in image.sections if s['type'] == 8
                           and s['address'] <= va < s['address'] + s['size']]
@@ -325,8 +337,8 @@ def extract(image, expected=None):
                         except (ValueError, UnicodeDecodeError):
                             continue
                         if path.endswith('.rs'):
-                            locations.append({'owner': name, 'site': hex(ins.address), 'record': hex(va),
-                                'path': path, 'path_va': hex(rel['addend']), 'length': length,
+                            locations.append({'owner': name, 'site': strict_hex(ins.address), 'record': strict_hex(va),
+                                'path': path, 'path_va': strict_hex(rel['addend']), 'length': length,
                                 'line': line, 'column': col, 'record_hex': image.read(va, 24).hex(), 'binding': rel})
             if name in ('config', 'commands') and ins.mnemonic == 'lea' and ins.op_str.startswith('rsi, [rip'):
                 following = insns[index + 1]
@@ -335,8 +347,8 @@ def extract(image, expected=None):
                     va = ins.address + ins.size + ins.operands[1].mem.disp
                     require(0 < length < 100, 'unexpected option length')
                     literal = image.read(va, length)
-                    options.append({'owner': name, 'site': hex(ins.address), 'length_site': hex(following.address),
-                                    'va': hex(va), 'length': length, 'hex': literal.hex(), 'text': literal.decode('ascii'),
+                    options.append({'owner': name, 'site': strict_hex(ins.address), 'length_site': strict_hex(following.address),
+                                    'va': strict_hex(va), 'length': length, 'hex': literal.hex(), 'text': literal.decode('ascii'),
                                     'following': [instruction(i) for i in insns[index:index + 5]]})
             if name in expected['primary'] and ins.operands and ins.operands[0].type == X86_OP_MEM:
                 mem = ins.operands[0].mem
@@ -351,7 +363,7 @@ def extract(image, expected=None):
     primary_entries = {ranges[n][0] for n in expected['primary']}
     naming = [image.binding(s) for s, row in image.relocations.items()
               if row['kind'] == 8 and row['addend'] in primary_entries]
-    require([[r['slot'], hex(r['addend'])] for r in naming] == expected['primary_naming'], 'naming inventory changed')
+    require([[r['slot'], strict_hex(r['addend'])] for r in naming] == expected['primary_naming'], 'naming inventory changed')
     for row in naming:
         va = int(row['slot'], 16)
         require(not any(va - 7 <= slot < va + 8 and slot != va for slot in image.relocations),
@@ -420,7 +432,7 @@ def export(binary, output):
         snapshot.write_bytes(data)
         for label, exe in [('gnu', gnu), ('llvm', llvm)]:
             for name, (start, end) in {n: tuple(int(v, 16) for v in r) for n, r in spec()['ranges'].items()}.items():
-                args = [exe, '-d', '--start-address=' + hex(start), '--stop-address=' + hex(end)]
+                args = [exe, '-d', '--start-address=' + strict_hex(start), '--stop-address=' + strict_hex(end)]
                 args += ['-M', 'intel', '--insn-width=16'] if label == 'gnu' else ['--x86-asm-syntax=intel']
                 args.append(str(snapshot))
                 process = subprocess.run(args, capture_output=True)
@@ -438,7 +450,7 @@ def export(binary, output):
                     'argv': [str(x).replace(str(snapshot), '<authenticated-node115>') for x in args],
                     'exit_code': process.returncode, 'stdout_sha256': digest(stdout),
                     'stderr_hex': stderr.hex(), 'instruction_rows': len(rows),
-                    'display_joins': [hex(a) for a in LLVM_LOCK_JOINS if start <= a < end] if label == 'llvm' else []})
+                    'display_joins': [strict_hex(a) for a in LLVM_LOCK_JOINS if start <= a < end] if label == 'llvm' else []})
     for name, value in exports.items():
         (output / name).write_bytes(value)
     (output / 'records.json').write_text(json.dumps(report, indent=2) + '\n')

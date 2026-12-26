@@ -25,6 +25,22 @@ out-of-range inputs run through the same comparison and must all be caught.
 Only the standard library and the repository's shared ELF/unwind parsers are
 used.  The capture is never executed; no external program is invoked.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_bin(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_bin() refuses bool packet integers")
+    return bin(value)
+
+
+def strict_isinstance_int(value):
+    return isinstance(value, int) and not isinstance(value, bool)
 import argparse
 import hashlib
 import json
@@ -367,7 +383,7 @@ class Machine:
         self.heap = HEAP_BASE
         self.sizes = {}
         # stack garbage: padding bytes of spilled words are never written by the code
-        for a in range(STACK_TOP - 0x600, STACK_TOP):
+        for a in strict_range(STACK_TOP - 0x600, STACK_TOP):
             self.mem[a] = 0xa5
 
     # memory
@@ -376,11 +392,11 @@ class Machine:
         if n == 8 and addr in self.image.reloc:
             return self.image.reloc[addr]
         if addr < SCRATCH_LO:
-            if any((addr + k) in self.mem for k in range(n)):
+            if any((addr + k) in self.mem for k in strict_range(n)):
                 raise Reject('mixed image/scratch read at 0x%x' % addr)
             return int.from_bytes(self.image.read(addr, n), 'little')
         out = bytearray()
-        for k in range(n):
+        for k in strict_range(n):
             b = self.mem.get(addr + k)
             if b is None:
                 raise Reject('read of unset scratch byte 0x%x' % (addr + k))
@@ -392,7 +408,7 @@ class Machine:
         if not (SCRATCH_LO <= addr and addr + n <= SCRATCH_HI):
             raise Reject('store outside scratch memory at 0x%x' % addr)
         data = (value & mask(n)).to_bytes(n, 'little')
-        for k in range(n):
+        for k in strict_range(n):
             self.mem[addr + k] = data[k]
 
     def poke(self, addr, data):
@@ -400,7 +416,7 @@ class Machine:
             self.mem[addr + k] = b
 
     def peek(self, addr, n):
-        return bytes(self.mem[addr + k] for k in range(n))
+        return bytes(self.mem[addr + k] for k in strict_range(n))
 
     def w64(self, addr, v):
         self.store(addr, v, 8)
@@ -451,7 +467,7 @@ class Machine:
         m = mask(size)
         self.zf = (r & m) == 0
         self.sf = bool((r >> (8 * size - 1)) & 1)
-        self.pf = bin(r & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
+        self.pf = strict_bin(r & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
         self.cf, self.of = cf, of
 
     def cond(self, c):
@@ -507,7 +523,7 @@ class Machine:
         self.regs[4] = STACK_TOP - 8
         self.store(self.regs[4], SENTINEL, 8)
         pc = entry
-        for _ in range(limit):
+        for _ in strict_range(limit):
             ins = decode(self.image, pc)
             self.cover.add(pc)
             self.steps += 1
@@ -997,7 +1013,7 @@ def make_stubs(world, cp):
         new = m.heap
         m.heap += ((size + 15) & ~15) + 16
         old = m.sizes.get(ptr, 0)
-        for k in range(min(old, size)):
+        for k in strict_range(min(old, size)):
             if ptr + k in m.mem:
                 m.mem[new + k] = m.mem[ptr + k]
         m.sizes[new] = size
@@ -1012,7 +1028,7 @@ def make_stubs(world, cp):
     def do_memcpy(m, a):
         dst, src, n = a[0], a[1], a[2]
         m.log.append(('memcpy', n))
-        for k in range(n):
+        for k in strict_range(n):
             m.mem[dst + k] = m.mem[src + k]
         m.regs[0] = dst
 
@@ -1100,10 +1116,10 @@ class TreeBuilder:
             m.store(a + po, pidx, 2)
             m.store(a + lo, n, 2)
             if h == 0:
-                for i in range(n):
+                for i in strict_range(n):
                     items.append((a + ko + ks * i, a + vo + vs * i))
                 return a
-            for i in range(n + 1):
+            for i in strict_range(n + 1):
                 c = gen(h - 1, a, i)
                 m.w64(a + eo + 8 * i, c)
                 if i < n:
@@ -1138,8 +1154,8 @@ def run_machine(image, cover, cp, case, kind):
     if spec[0] == 'slices':
         _, n1, n2 = spec
         words = (2, EL1, EL1 + n1 * elem, EL2, EL2 + n2 * elem, 0x7777, 0x7777, 0x7777, 0x7777)
-        items = [(EL1 + elem * k, EL1 + elem * k + 8) for k in range(n1)] + \
-                [(EL2 + elem * k, EL2 + elem * k + 8) for k in range(n2)]
+        items = [(EL1 + elem * k, EL1 + elem * k + 8) for k in strict_range(n1)] + \
+                [(EL2 + elem * k, EL2 + elem * k + 8) for k in strict_range(n2)]
     elif spec[0] == 'tree':
         _, height, maxlen, lenmod = spec
         tb = TreeBuilder(m, kind)
@@ -1177,7 +1193,7 @@ def expect(kind, case, items, words, bad=None):
     _require_fields('Vec', 'm_loop')
     cap, data, flag, w18, w1a = case['writer']
     vec = Vec(cap, data)
-    out, log, panic = m_loop(kind, words, vec, (w18, w1a, flag), [k for k in range(len(items))], case.get('plan'),
+    out, log, panic = m_loop(kind, words, vec, (w18, w1a, flag), [k for k in strict_range(len(items))], case.get('plan'),
                              case.get('alloc_fail'), bad)
     exp = dict(out=out, cap=vec.cap, data=bytes(vec.buf), log=log, panic=None)
     af = case.get('alloc_fail')
@@ -1197,7 +1213,7 @@ def expect(kind, case, items, words, bad=None):
 def norm_log(log, items_n):
     out = []
     for ev in log:
-        if ev[0] in ('key', 'val') and isinstance(ev[2], int):
+        if ev[0] in ('key', 'val') and strict_isinstance_int(ev[2]):
             out.append((ev[0], ev[1], ev[2]))
         else:
             out.append(ev)
@@ -1584,8 +1600,8 @@ def run_loop2(image, cover, cp, case):
     if spec[0] == 'slices':
         _, n1, n2 = spec
         words = (2, EL1, EL1 + n1 * elem, EL2, EL2 + n2 * elem, 0x7777, 0x7777, 0x7777, 0x7777)
-        items = [(EL1 + elem * k, EL1 + elem * k + 8) for k in range(n1)] + \
-                [(EL2 + elem * k, EL2 + elem * k + 8) for k in range(n2)]
+        items = [(EL1 + elem * k, EL1 + elem * k + 8) for k in strict_range(n1)] + \
+                [(EL2 + elem * k, EL2 + elem * k + 8) for k in strict_range(n2)]
     else:
         _, height, maxlen, lenmod = spec
         tb = TreeBuilder(m, kind)
@@ -1766,7 +1782,7 @@ def decode_wire(data):
 
     def arr(n, pos):
         out = []
-        for _ in range(n):
+        for _ in strict_range(n):
             v, pos = one(pos)
             out.append(v)
         return out, pos
@@ -1813,7 +1829,7 @@ def run_wrapper(image, cover, cp, case):
         vals[kp] = (tag, w3)
 
     if c['kind'] == 'ring':
-        for i in range(c['cap']):
+        for i in strict_range(c['cap']):
             fill(RING + SEQ_ELEM * i, RING + SEQ_ELEM * i + 8)
         cwords = (c['cap'], RING, c['head'], c['len'])
         titems = None
@@ -1835,8 +1851,8 @@ def run_wrapper(image, cover, cp, case):
         panic = p.args[0]
     it = m_wrapper(cwords)
     if it[0] == 2:
-        addrs = [it[1] + SEQ_ELEM * k for k in range((it[2] - it[1]) // SEQ_ELEM)] + \
-                [it[3] + SEQ_ELEM * k for k in range((it[4] - it[3]) // SEQ_ELEM)]
+        addrs = [it[1] + SEQ_ELEM * k for k in strict_range((it[2] - it[1]) // SEQ_ELEM)] + \
+                [it[3] + SEQ_ELEM * k for k in strict_range((it[4] - it[3]) // SEQ_ELEM)]
     else:
         addrs = [kp for kp, _ in titems]
     seq_vals = [vals[a] for a in addrs]
@@ -1887,7 +1903,7 @@ def pick_writer(rng, room=None, flag=None):
     cap = ln + room if (ln + room) else 0
     if cap == 0:
         ln = 0
-    data = bytes(rng.below(256) for _ in range(ln))
+    data = bytes(rng.below(256) for _ in strict_range(ln))
     return (cap, data, FLAGS2[rng.below(len(FLAGS2))] if flag is None else flag, rng.below(0x10000),
             rng.below(0x10000))
 
@@ -1901,7 +1917,7 @@ def pick_state(rng, allow_nonempty=True):
     if c < 6 or not allow_nonempty:
         return dict(cap=0, buf=b'', hint=hint)
     n = rng.below(7)
-    buf = bytes((rng.below(0x80) if rng.below(3) else rng.below(256)) if rng.below(8) else 0 for _ in range(n))
+    buf = bytes((rng.below(0x80) if rng.below(3) else rng.below(256)) if rng.below(8) else 0 for _ in strict_range(n))
     if rng.below(5) == 0 and n:
         buf = bytes(b & 0x7f for b in buf)
     return dict(cap=n + rng.below(4) + (1 if n == 0 else 0), buf=buf, hint=hint)
@@ -1996,7 +2012,7 @@ def gen_cases():
     for ci in range(3):
         rng = Rng(0x5eed0000 + ci)
         for fam, count in FAMILY_COUNTS:
-            for n in range(count):
+            for n in strict_range(count):
                 if fam == 'wseq':
                     yield fam, ci, wrap_case(rng)
                 elif fam in ('map', 'seq'):

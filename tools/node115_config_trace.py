@@ -6,6 +6,18 @@ interpreter propagates constants and symbolic input-byte XOR expressions along
 straight-line comparison chains. Branch predicates become exact byte equality
 constraints, independently of the formatter's spelling pool.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
 import argparse
 import hashlib
 import json
@@ -67,7 +79,7 @@ class Image:
         rs = [s for s in self.sections if s['name'] == '.rela.dyn' and s['type'] != 8]
         require(len(rs) == 1 and rs[0]['size'] % 24 == 0, 'invalid RELA section')
         s = rs[0]
-        for p in range(s['offset'], s['offset'] + s['size'], 24):
+        for p in strict_range(s['offset'], s['offset'] + s['size'], 24):
             slot, info, addend = struct.unpack_from('<QQq', blob, p)
             if info == 8:
                 require(slot not in self.relocations, 'duplicate relative relocation')
@@ -105,8 +117,8 @@ class Image:
         require(start in self.fdes, 'missing FDE')
         f = self.fdes[start]
         body = self.read(start, f['end'] - start)
-        return {'start': hex(start), 'end': hex(f['end']), 'fde': hex(f['fde']),
-                'file_offset': hex(self.offset(start, len(body))), 'size': len(body),
+        return {'start': strict_hex(start), 'end': strict_hex(f['end']), 'fde': strict_hex(f['fde']),
+                'file_offset': strict_hex(self.offset(start, len(body))), 'size': len(body),
                 'sha256': hashlib.sha256(body).hexdigest()}
 
 
@@ -116,7 +128,7 @@ class Image:
 # are XOR constants and ('input', offset) is an uninterpreted byte. OR is kept as
 # a separate tuple of expressions, because OR==0 requires every child==0.
 def constant(value, width):
-    return tuple(frozenset([value >> (8 * i) & 255]) - {0} for i in range(width))
+    return tuple(frozenset([value >> (8 * i) & 255]) - {0} for i in strict_range(width))
 
 
 def numeric(value):
@@ -166,8 +178,8 @@ def constraints(value, length):
             require(0 <= index < length, 'comparison reads beyond length bucket')
             require(index not in result or result[index] == byte, 'inconsistent overlapping loads')
             result[index] = byte
-    require(set(result) == set(range(length)), 'predicate does not constrain every input byte')
-    return bytes(result[i] for i in range(length))
+    require(set(result) == set(strict_range(length)), 'predicate does not constrain every input byte')
+    return bytes(result[i] for i in strict_range(length))
 
 
 class Chain:
@@ -189,7 +201,7 @@ class Chain:
 
     def record(self, address, size, operation):
         require(self.start <= address < address + size <= self.end, 'instruction outside parser FDE')
-        row = {'va': hex(address), 'bytes': self.im.read(address, size).hex(), 'operation': operation}
+        row = {'va': strict_hex(address), 'bytes': self.im.read(address, size).hex(), 'operation': operation}
         require(address not in self.instructions or self.instructions[address] == row, 'conflicting instruction decode')
         self.instructions[address] = row
 
@@ -203,8 +215,8 @@ class Chain:
 
     def memory(self, displacement, width, site):
         require(0 <= displacement and displacement + width <= self.length, 'input load outside length bucket')
-        self.reads.append({'site': hex(site), 'offset': displacement, 'width': width})
-        return tuple(frozenset([('input', displacement + i)]) for i in range(width))
+        self.reads.append({'site': strict_hex(site), 'offset': displacement, 'width': width})
+        return tuple(frozenset([('input', displacement + i)]) for i in strict_range(width))
 
     def terminal(self, address):
         raw = self.im.read(address, 3)
@@ -233,10 +245,10 @@ class Chain:
         require(self.flag is not None and self.flag_site is not None, 'unsupported zero-flag producer')
         text = constraints(self.flag, self.length)
         code = self.terminal(target) if type(target) is int else target[0]
-        self.rows.append({'length': self.length, 'predicate_site': hex(site),
-                          'zero_flag_site': hex(self.flag_site),
-                          'success_va': hex(target) if type(target) is int else hex(site),
-                          'unequal_successor': hex(failure) if failure is not None else None,
+        self.rows.append({'length': self.length, 'predicate_site': strict_hex(site),
+                          'zero_flag_site': strict_hex(self.flag_site),
+                          'success_va': strict_hex(target) if type(target) is int else strict_hex(site),
+                          'unequal_successor': strict_hex(failure) if failure is not None else None,
                           'result': code, 'text_hex': text.hex(), 'predicate': kind,
                           'text': text.decode('ascii')})
 
@@ -356,7 +368,7 @@ def parser(im):
             (PARSER+23,4,'load-signed-relative-slot'),(PARSER+27,3,'add-table-base'),(PARSER+30,2,'jump-slot')]
     coverage={};rows=[];buckets=[];reads=[]
     invalid=Chain(im,end,0).terminal(failure)
-    for i in range(count):
+    for i in strict_range(count):
         entry=table+im.s32(table+4*i)
         require(PARSER<=entry<end,'length table target outside FDE')
         chain=Chain(im,end,i+low)
@@ -366,19 +378,19 @@ def parser(im):
             require(a not in coverage or coverage[a]==r,'conflicting chain boundary')
             coverage[a]=r
         rows.extend(chain.rows);reads.extend(chain.reads)
-        buckets.append({'length':i+low,'slot':hex(table+4*i),'entry':hex(entry),'accepted':len(chain.rows),'rejection':status})
+        buckets.append({'length':i+low,'slot':strict_hex(table+4*i),'entry':strict_hex(entry),'accepted':len(chain.rows),'rejection':status})
     for a,size,label in header:
-        coverage[a]={'va':hex(a),'bytes':im.read(a,size).hex(),'operation':label}
+        coverage[a]={'va':strict_hex(a),'bytes':im.read(a,size).hex(),'operation':label}
     rows.sort(key=lambda r:r['result'])
-    require([r['result'] for r in rows]==list(range(invalid)),'success results do not partition values below sentinel')
+    require([r['result'] for r in rows]==list(strict_range(invalid)),'success results do not partition values below sentinel')
     require(len({r['text_hex'] for r in rows})==len(rows),'shadowed duplicate recognition predicate')
     cursor=PARSER
     for a,r in sorted(coverage.items()):
         require(a==cursor,f'uncovered or overlapping parser instructions at {cursor:#x}, next {a:#x}')
         cursor+=len(bytes.fromhex(r['bytes']))
     require(cursor==end,'uncovered parser tail')
-    return {'table':hex(table),'minimum_length':low,'maximum_length':low+count-1,
-            'failure_va':hex(failure),'failure_value':invalid,'rows':rows,'buckets':buckets,
+    return {'table':strict_hex(table),'minimum_length':low,'maximum_length':low+count-1,
+            'failure_va':strict_hex(failure),'failure_value':invalid,'rows':rows,'buckets':buckets,
             'instructions':[r for _,r in sorted(coverage.items())],
             'reads':sorted({(r['site'],r['offset'],r['width']) for r in reads},key=lambda r:int(r[0],16))}
 
@@ -394,7 +406,7 @@ def json_parser(im):
     header=[(start,3,'output-pointer'),(start+3,4,'length-minus-two'),(start+7,4,'unsigned-length-bound'),(start+11,6,'ja-failure'),(start+17,7,'table-address'),(start+24,4,'load-signed-relative-slot'),(start+28,3,'add-table-base'),(start+31,2,'jump-slot')]
     coverage={};rows=[];buckets=[]
     invalid=Chain(im,end,0,start,6,mode).terminal(failure)
-    for i in range(count):
+    for i in strict_range(count):
         entry=table+im.s32(table+4*i)
         require(start<=entry<end,'length table target outside FDE')
         chain=Chain(im,end,i+low,start,6,mode)
@@ -403,16 +415,16 @@ def json_parser(im):
         for a,r in chain.instructions.items():
             require(a not in coverage or coverage[a]==r,'conflicting chain boundary')
             coverage[a]=r
-        rows.extend(chain.rows);buckets.append({'length':i+low,'slot':hex(table+4*i),'entry':hex(entry),'accepted':len(chain.rows)})
-    for a,size,label in header: coverage[a]={'va':hex(a),'bytes':im.read(a,size).hex(),'operation':label}
+        rows.extend(chain.rows);buckets.append({'length':i+low,'slot':strict_hex(table+4*i),'entry':strict_hex(entry),'accepted':len(chain.rows)})
+    for a,size,label in header: coverage[a]={'va':strict_hex(a),'bytes':im.read(a,size).hex(),'operation':label}
     rows.sort(key=lambda r:r['result'])
-    require([r['result'] for r in rows]==list(range(invalid)),'missing or duplicate result')
+    require([r['result'] for r in rows]==list(strict_range(invalid)),'missing or duplicate result')
     cursor=start
     for a,r in sorted(coverage.items()):
         require(a==cursor,f'json uncovered or overlapping instructions at {cursor:#x}, next {a:#x}')
         cursor+=len(bytes.fromhex(r['bytes']))
     require(cursor==end,'uncovered parser tail')
-    return {'table':hex(table),'failure_va':hex(failure),'rows':rows,'buckets':buckets,'instructions':[r for _,r in sorted(coverage.items())]}
+    return {'table':strict_hex(table),'failure_va':strict_hex(failure),'rows':rows,'buckets':buckets,'instructions':[r for _,r in sorted(coverage.items())]}
 
 def renderer(im):
     f=im.fdes[RENDERER];end=f['end']
@@ -422,7 +434,7 @@ def renderer(im):
     table=im.rel32(RENDERER+6,7)
     im.exact(RENDERER+13,bytes.fromhex('48630c8a4801d1ffe1'))
     rows=[];arms=[]
-    for tag in range(count):
+    for tag in strict_range(count):
         slot=table+4*tag;arm=table+im.s32(slot)
         require(RENDERER+22<=arm and arm+21<=end,'renderer arm outside FDE')
         im.exact(arm,bytes.fromhex('488d35'));im.exact(arm+7,b'\xba')
@@ -435,13 +447,13 @@ def renderer(im):
                     sec['address'] <= target < sec['address'] + sec['size']
                     for sec in im.sections), 'rendering sink outside executable sections')
         text=im.read(textva,length)
-        rows.append({'tag':tag,'slot':hex(slot),'arm':hex(arm),'bytes':im.read(arm,21).hex(),
-                     'text_va':hex(textva),'length':length,'text_hex':text.hex(),'text':text.decode('ascii'),
-                     'tail_slot':hex(sink),'relocation_file_offset':hex(relocation),'tail_target':hex(target)})
+        rows.append({'tag':tag,'slot':strict_hex(slot),'arm':strict_hex(arm),'bytes':im.read(arm,21).hex(),
+                     'text_va':strict_hex(textva),'length':length,'text_hex':text.hex(),'text':text.decode('ascii'),
+                     'tail_slot':strict_hex(sink),'relocation_file_offset':strict_hex(relocation),'tail_target':strict_hex(target)})
         arms.append(arm)
-    require(sorted(arms)==list(range(RENDERER+22,end,21)),'renderer leaves do not partition full FDE')
+    require(sorted(arms)==list(strict_range(RENDERER+22, end, 21)),'renderer leaves do not partition full FDE')
     require(len({r['tail_slot'] for r in rows})==1,'renderer leaves disagree on sink')
-    return {'table':hex(table),'entry_bytes':im.read(RENDERER,22).hex(),'input_domain':'valid tags only; no range check in body','rows':rows}
+    return {'table':strict_hex(table),'entry_bytes':im.read(RENDERER,22).hex(),'input_domain':'valid tags only; no range check in body','rows':rows}
 
 
 
@@ -504,7 +516,7 @@ def decode(body, base):
                 row['kind']='j'+CC[op2&15];row['target']=base+p+delta
             elif op2==0x0b:row['kind']='trap'
             elif op2 in (0x10,0x11,0x15,0x28,0x29,0x2e,0x57,0x58,0x59,0x5c,0x5e,0x62,0x6e,0x7e):
-                row['kind']='sse_'+hex(op2);modrm=True
+                row['kind']='sse_'+strict_hex(op2);modrm=True
                 row['width']=64 if 0xf2 in prefixes or op2 in (0x6e,0x7e) else 128
             elif op2==0x1f:row['kind']='nop';modrm=True
             elif op2 in (0xb6,0xb7,0xbe,0xbf):row['kind']='extend';modrm=True;row['source_width']=8 if op2 in (0xb6,0xbe) else 16
@@ -512,7 +524,7 @@ def decode(body, base):
             elif op2==0xbc:row['kind']='tzcnt' if 0xf3 in prefixes else 'bsf';modrm=True
             elif 0x40<=op2<=0x4f:row['kind']='cmov'+CC[op2&15];modrm=True
             elif 0x90<=op2<=0x9f:row['kind']='set'+CC[op2&15];modrm=True;row['width']=8
-            else:raise ValueError('unsupported two-byte opcode '+hex(op2)+' at '+hex(base+start))
+            else:raise ValueError('unsupported two-byte opcode '+strict_hex(op2)+' at '+strict_hex(base+start))
         elif op in (0x00,0x01,0x02,0x03,0x08,0x09,0x0a,0x0b,0x20,0x21,0x22,0x28,0x29,0x2a,0x2b,0x30,0x31,0x32,0x33,0x38,0x39,0x3a,0x3b,0x23,0x85,0x84,0x88,0x89,0x8a,0x8b,0x8d,0x63):
             row['kind']={0x00:'add',0x01:'add',0x02:'add',0x03:'add',0x08:'or',0x09:'or',0x0a:'or',0x0b:'or',0x20:'and',0x21:'and',0x22:'and',0x23:'and',0x28:'sub',0x29:'sub',0x2a:'sub',0x2b:'sub',0x30:'xor',0x31:'xor',0x32:'xor',0x33:'xor',0x38:'cmp',0x39:'cmp',0x3a:'cmp',0x3b:'cmp',0x85:'test',0x84:'test',0x88:'mov_store',0x89:'mov_store',0x8a:'mov_load',0x8b:'mov_load',0x8d:'lea',0x63:'movsxd'}[op]
             modrm=True
@@ -524,7 +536,7 @@ def decode(body, base):
             if op in (0x80,0x83,0xc6,0xc0,0xc1,0x6b):imm=1
             elif op in (0x81,0xc7,0x69):imm=2 if width==16 else 4
             signed=op in (0x83,0x6b) or (width==64 and op in (0x81,0xc7,0x69))
-        else:raise ValueError('unsupported opcode '+hex(op)+' at '+hex(base+start))
+        else:raise ValueError('unsupported opcode '+strict_hex(op)+' at '+strict_hex(base+start))
         if modrm:
             m=take(1)[0];mod=m>>6;group=(m>>3)&7;rm=m&7
             row['reg']=REG[group+(((rex>>2)&1)<<3)]
@@ -794,12 +806,12 @@ def exception_table(im, fde):
                 'invalid or overlapping LSDA site range')
         require(not landing or landing < fde['end']-fde['start'], 'LSDA landing outside FDE')
         previous_end = start+length
-        rows.append({'start_va':hex(fde['start']+start), 'end_va':hex(fde['start']+start+length),
-                     'landing_va':hex(fde['start']+landing) if landing else None,
-                     'action_index':action, 'entry_file_offset':hex(begin),
+        rows.append({'start_va':strict_hex(fde['start']+start), 'end_va':strict_hex(fde['start']+start+length),
+                     'landing_va':strict_hex(fde['start']+landing) if landing else None,
+                     'action_index':action, 'entry_file_offset':strict_hex(begin),
                      'entry_bytes':im.blob[begin:pos].hex()})
-    return {'function_va':hex(fde['start']), 'lsda_va':hex(address), 'file_offset':hex(origin),
-            'lpstart_encoding':hex(lp_encoding), 'type_encoding':hex(type_encoding),
+    return {'function_va':strict_hex(fde['start']), 'lsda_va':strict_hex(address), 'file_offset':strict_hex(origin),
+            'lpstart_encoding':strict_hex(lp_encoding), 'type_encoding':strict_hex(type_encoding),
             'callsite_encoding':'0x1', 'header_and_site_bytes':im.blob[origin:stop].hex(), 'sites':rows}
 
 
@@ -814,7 +826,7 @@ def enum_dispatch(im, index, count):
     direct = index[0x1773177]['memory_va']
     obj = index[0x177319e]['memory_va']
     result = []
-    for tag in range(count):
+    for tag in strict_range(count):
         direct_slot, obj_slot = direct+tag*4, obj+tag*4
         a = direct + im.s32(direct_slot)
         b = obj + im.s32(obj_slot)
@@ -852,9 +864,9 @@ def enum_dispatch(im, index, count):
         after = index[cmp_addr+4+conditional['size']]
         require(after['kind'] == 'jump' and after['target'] == 0x1773ebb,
                 'object return join changed')
-        result.append({'tag':tag, 'quoted_slot_va':hex(direct_slot), 'quoted_arm_va':hex(a),
-                       'object_slot_va':hex(obj_slot), 'object_arm_va':hex(b),
-                       'object_success_va':hex(success), 'object_success_bytes':expected.hex()})
+        result.append({'tag':tag, 'quoted_slot_va':strict_hex(direct_slot), 'quoted_arm_va':strict_hex(a),
+                       'object_slot_va':strict_hex(obj_slot), 'object_arm_va':strict_hex(b),
+                       'object_success_va':strict_hex(success), 'object_success_bytes':expected.hex()})
     require(len({x['quoted_arm_va'] for x in result}) == count, 'duplicate quoted envelope arm')
     require(len({x['object_arm_va'] for x in result}) == count, 'duplicate object envelope arm')
     im.exact(0x1773f2a, bytes.fromhex('88430131c08803'))
@@ -897,9 +909,9 @@ def read_only_open_case(index):
     return {'conditions':'path byte length at most bound, no interior NUL, normal helper returns',
             'short_path_max_bytes':index[0x5ca4981]['immediate'],
             'option_bytes':bytes(options).hex(), 'access_flag_masked_value':flags & 3,
-            'open64_flags':hex(flags), 'open64_mode_argument':hex(mode),
-            'steps':[{'site_va':hex(va), 'bytes':index[va]['bytes'], 'kind':index[va]['kind'],
-                      **({'target_va':hex(index[va]['target'])} if 'target' in index[va] else {})}
+            'open64_flags':strict_hex(flags), 'open64_mode_argument':strict_hex(mode),
+            'steps':[{'site_va':strict_hex(va), 'bytes':index[va]['bytes'], 'kind':index[va]['kind'],
+                      **({'target_va':strict_hex(index[va]['target'])} if 'target' in index[va] else {})}
                      for va, _ in sites]}
 
 def collect(im):
@@ -913,7 +925,7 @@ def collect(im):
         row = im.function(start)
         row['role'] = role
         row['unwind_index'] = im.index_entries[start]['index']
-        row['lsda'] = hex(im.fdes[start]['lsda']) if im.fdes[start]['lsda'] is not None else None
+        row['lsda'] = strict_hex(im.fdes[start]['lsda']) if im.fdes[start]['lsda'] is not None else None
         decoded = decode(body, start)
         row['instruction_count'] = len(decoded)
         body_records.append(row)
@@ -941,21 +953,21 @@ def collect(im):
         resolved = ins.get('target', ins.get('memory_va'))
         if target is not None:
             require(resolved == target, 'landmark target changed')
-        record = {'name': name, 'site_va': hex(va), 'file_offset': hex(im.offset(va, ins['size'])),
+        record = {'name': name, 'site_va': strict_hex(va), 'file_offset': strict_hex(im.offset(va, ins['size'])),
                   'bytes': ins['bytes'], 'kind': ins['kind']}
         if resolved is not None:
-            record['target_or_slot_va'] = hex(resolved)
+            record['target_or_slot_va'] = strict_hex(resolved)
         if ins['kind'] in ('call_indirect', 'jump_indirect') and resolved in im.relocations:
             rel_offset, actual = im.relocations[resolved]
-            record['relative_relocation_file_offset'] = hex(rel_offset)
-            record['relative_addend_va'] = hex(actual)
+            record['relative_relocation_file_offset'] = strict_hex(rel_offset)
+            record['relative_addend_va'] = strict_hex(actual)
             if addend is not None:
                 require(actual == addend, 'RELATIVE addend changed')
         else:
             require(addend is None, 'missing expected RELATIVE relocation')
         if resolved in im.symbols:
             rel_offset, symbol_index, symbol_name = im.symbols[resolved]
-            record['glob_dat_file_offset'] = hex(rel_offset)
+            record['glob_dat_file_offset'] = strict_hex(rel_offset)
             record['dynamic_symbol_index'] = symbol_index
             record['dynamic_symbol'] = symbol_name
         if 'immediate' in ins:
@@ -979,9 +991,9 @@ def collect(im):
         literal = im.read(target+2, header[1])
         terminal = im.read(target+2+header[1], 1)
         require(literal == expected and terminal == b'\x00', 'template entry changed')
-        entries.append({'name': name, 'reference_va': hex(site), 'entry_va': hex(target),
-                        'entry_file_offset': hex(im.offset(target, len(literal)+3)),
-                        'literal_va': hex(target+2), 'length': len(literal),
+        entries.append({'name': name, 'reference_va': strict_hex(site), 'entry_va': strict_hex(target),
+                        'entry_file_offset': strict_hex(im.offset(target, len(literal)+3)),
+                        'literal_va': strict_hex(target+2), 'length': len(literal),
                         'entry_bytes': (header+literal+terminal).hex(), 'literal': literal.decode('ascii')})
 
     diagnostic_specs = (
@@ -995,7 +1007,7 @@ def collect(im):
     for name, va, expected in diagnostic_specs:
         actual = im.read(va, len(expected))
         require(actual == expected, 'diagnostic bytes changed')
-        diagnostics.append({'name':name, 'data_va':hex(va), 'file_offset':hex(im.offset(va, len(actual))),
+        diagnostics.append({'name':name, 'data_va':strict_hex(va), 'file_offset':strict_hex(im.offset(va, len(actual))),
                             'length':len(actual), 'bytes':actual.hex()})
 
     plain, quoted, render = parser(im), json_parser(im), renderer(im)
@@ -1028,8 +1040,8 @@ def collect(im):
                       'plain_predicate_va':p['predicate_site'], 'plain_success_va':p['success_va'],
                       'quoted_predicate_va':q['predicate_site'], 'quoted_success_va':q['success_va'],
                       'renderer_arm_va':r['arm'], 'renderer_text_va':r['text_va'],
-                      'list_slot_va':hex(slot), 'list_pointer_va':hex(ptr),
-                      'list_relocation_file_offset':hex(reloc_offset),
+                      'list_slot_va':strict_hex(slot), 'list_pointer_va':strict_hex(ptr),
+                      'list_relocation_file_offset':strict_hex(reloc_offset),
                       'quoted_envelope_arm_va':e['quoted_arm_va'],
                       'object_envelope_arm_va':e['object_arm_va'],
                       'object_envelope_success_va':e['object_success_va']})
@@ -1040,14 +1052,14 @@ def collect(im):
             kind = ins['kind']
             if 'target' not in ins and kind not in ('call_indirect', 'jump_indirect', 'ret', 'trap'):
                 continue
-            item = {'body':role, 'site_va':hex(ins['va']), 'bytes':ins['bytes'], 'kind':kind}
+            item = {'body':role, 'site_va':strict_hex(ins['va']), 'bytes':ins['bytes'], 'kind':kind}
             if 'target' in ins:
-                item['target_va'] = hex(ins['target'])
+                item['target_va'] = strict_hex(ins['target'])
             if 'memory_va' in ins:
                 slot = ins['memory_va']
-                item['slot_va'] = hex(slot)
+                item['slot_va'] = strict_hex(slot)
                 if slot in im.relocations:
-                    item['relative_addend_va'] = hex(im.relocations[slot][1])
+                    item['relative_addend_va'] = strict_hex(im.relocations[slot][1])
                 if slot in im.symbols:
                     item['dynamic_symbol'] = im.symbols[slot][2]
             transfers.append(item)
@@ -1065,7 +1077,7 @@ def collect(im):
 
     mask = index[0x1775e3d]['immediate']
     whitespace_limit = index[0x1775e55]['immediate']
-    whitespace = [n for n in range(whitespace_limit+1) if mask & (1 << n)]
+    whitespace = [n for n in strict_range(whitespace_limit+1) if mask & (1 << n)]
     default_1 = index[0x177845c]['immediate']
     default_2 = index[0x177852c]['immediate']
     require(default_1 == default_2 and names[default_1]['name'] == 'NvTestnet', 'default and renderer disagree')

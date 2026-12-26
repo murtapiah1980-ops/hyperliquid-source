@@ -9,6 +9,10 @@ No disassembler output is parsed and the binary is never executed. Standard libr
 
     python3 tools/consensus_block_batch_115.py --out <dir>
 """
+
+
+def _strict_zip(*iterables):
+    return zip(*iterables, strict=True)
 import argparse
 import bisect
 import collections
@@ -1877,7 +1881,7 @@ class Run:
         count = machine.regs[RDX]
         left, right = self.memory.bytes_at(machine.regs[RDI], count), self.memory.bytes_at(machine.regs[RSI], count)
         result = 0
-        for a, b in zip(left, right):
+        for a, b in _strict_zip(left, right):
             if a != b:
                 result = a - b
                 break

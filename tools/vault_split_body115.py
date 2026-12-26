@@ -14,6 +14,24 @@ Standard library only.
     python3 tools/vault_split_body115.py --out <dir>
 """
 
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
+
+
+def strict_abs(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_abs() refuses bool packet integers")
+    return abs(value)
+
 import argparse
 import collections
 import hashlib
@@ -192,7 +210,7 @@ def lcg(seed):
 
 def pool_keys(count, seed):
     stream = lcg(seed)
-    return sorted({bytes((next(stream) % 5) * 40 + 3 + 11 * (i % 3) for i in range(20)) for _ in range(count * 3)})[:count]
+    return sorted({bytes((next(stream) % 5) * 40 + 3 + 11 * (i % 3) for i in range(20)) for _ in strict_range(count * 3)})[:count]
 
 
 KEYS = pool_keys(14, 77)
@@ -218,7 +236,7 @@ def cast(value, flags):
     """The body's saturating f64 -> i64 conversion."""
     if "cast_inf_saturates" in flags and value in (math.inf, -math.inf):
         return MAX64 if value > 0 else MIN64
-    if "cast_rounds_to_nearest" in flags and value == value and abs(value) < 9e18:
+    if "cast_rounds_to_nearest" in flags and value == value and strict_abs(value) < 9e18:
         return int(round(value))
     return f2i(value)
 
@@ -260,7 +278,7 @@ def spec(case, flags=frozenset()):
     walk = (case.tag == 2 or "tag_not_checked" in flags) and len(case.set_keys) > 0 and case.set_count > 0
     if walk and "sum_skips_set" not in flags:
         count = len(case.set_keys) if "count_ignored" in flags else case.set_count
-        for index in range(count):
+        for index in strict_range(count):
             if index >= len(case.set_keys):
                 return finish(("panic", PANIC_SITES["set_parent"]))
             member = case.set_keys[index]
@@ -566,7 +584,7 @@ class Harness:
         items = sorted(case.items.items())
         if case.store == "ring":
             ring = arena.alloc(72 * case.cap + 16)
-            for physical in range(case.cap):
+            for physical in strict_range(case.cap):
                 memory.put_bytes(ring + 72 * physical, bytes([case.fill ^ 0x5E]) * 72)
             for index, (key, value) in enumerate(items):
                 at = ring + 72 * ((case.head + index) % case.cap)
@@ -610,7 +628,7 @@ class Harness:
         covered = bytearray(OUT_SIZE)
         for offset, data in pieces.items():
             covered[offset:offset + len(data)] = bytes([1]) * len(data)
-        for offset in range(OUT_SIZE):
+        for offset in strict_range(OUT_SIZE):
             if not covered[offset] and not (0xC8 <= offset < 0xDC) and offset >= 0x58 and out[offset] != FILL and offset < 0xB0:
                 raise Halt("byte written outside the result fields at %#x" % offset)
         return ("ok", tuple(sorted(pieces.items()))), self.log, mem
@@ -644,7 +662,7 @@ def pick(stream, options):
 
 def make_case(index, stream):
     typical = next(stream) % 100 < 55
-    members = [KEYS[i] for i in range(len(KEYS)) if next(stream) % 3 == 0][:12]
+    members = [KEYS[i] for i in strict_range(len(KEYS)) if next(stream) % 3 == 0][:12]
     if next(stream) % 9 == 0:
         members = []
     vault = pick(stream, KEYS)
@@ -706,7 +724,7 @@ def make_case(index, stream):
     else:
         b0 = pick(stream, (0, cut // 3, cut // 2, cut, cut + 1, cut * 2, -cut, MIN64, MAX64, -7, 1 << 62, -(1 << 62), guess // 2, guess))
     b0 = max(MIN64, min(MAX64, b0))
-    b1 = pick(stream, (b0, b0, b0, b0, b0 + 1 if b0 < MAX64 else b0, b0 - 1 if b0 > MIN64 else b0, b0 * 2 if abs(b0) < 1 << 61 else b0))
+    b1 = pick(stream, (b0, b0, b0, b0, b0 + 1 if b0 < MAX64 else b0, b0 - 1 if b0 > MIN64 else b0, b0 * 2 if strict_abs(b0) < 1 << 61 else b0))
     limit = pick(stream, (guess * 2, guess, 10 ** 12, 0, -5, 123456789, MAX64, MIN64, cut + 5, b0 + 1000))
     limit = max(MIN64, min(MAX64, limit))
     other = pick(stream, BIG + (12345, -777))
@@ -724,7 +742,7 @@ def make_case(index, stream):
 
 def random_cases(count, seed=0xC0FFEE01):
     stream = lcg(seed)
-    for index in range(count):
+    for index in strict_range(count):
         yield make_case(index, stream)
 
 
@@ -798,7 +816,7 @@ def check_stream(harness, cases, variants=(), keep=0, hits=None):
         got = run_case(harness, case)
         expected = spec(case)
         stats["cases"] += 1
-        kind = expected[0][0] if expected[0][0] != "panic" else "panic:%s" % hex(expected[0][1])
+        kind = expected[0][0] if expected[0][0] != "panic" else "panic:%s" % strict_hex(expected[0][1])
         stats["kinds"][kind] += 1
         stats["stores"][case.store] += 1
         if got != expected:
@@ -839,7 +857,7 @@ def mutants_of(image, reached):
             if row.imm_at is not None and row.imm_size in (1, 4) and row.op not in ("call", "jmp"):
                 out.append((row.va, "immediate", row.va + row.imm_at, data[row.imm_at], data[row.imm_at] ^ 1))
             for operand in (row.a, row.b):
-                if operand and operand[0] == "m" and operand[1] is not None and 0x20 <= abs(operand[4]) < 0x400:
+                if operand and operand[0] == "m" and operand[1] is not None and 0x20 <= strict_abs(operand[4]) < 0x400:
                     disp = operand[4]
                     packed = struct.pack("<b", disp) if -128 <= disp <= 127 else struct.pack("<i", disp)
                     spot = bytes(data).find(packed)

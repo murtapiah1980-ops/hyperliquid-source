@@ -26,6 +26,18 @@ Every interpreted result is compared with an independent pure-Python
 reconstruction; deliberately wrong reconstructions and corrupted code bytes
 must be caught.  The capture is never executed and no external program runs.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_chr(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_chr() refuses bool packet integers")
+    return chr(value)
 import argparse
 import hashlib
 import json
@@ -386,7 +398,7 @@ def make_stubs(rig, entry, fam, key, ident, null, payloads, errors):
             if de != base.DE_BASE or pool != FIELD_POOLS[fam][which // 2] or count != 1:
                 raise Reject('payload reader %d arguments differ: %x %x %x' % (which, de, pool, count))
             ptr, length, idx = base.de_state(machine)
-            text = bytes(machine.load(ptr + k, 1) for k in range(length))
+            text = bytes(machine.load(ptr + k, 1) for k in strict_range(length))
             st, end = payload_skip(text, idx)
             if st == 'err':
                 machine.store(out, NICHE, 8)
@@ -503,9 +515,9 @@ SUBSTS = (b'"', b'{', b'}', b':', b' ', b'\t', b'n', b'x', b'\\', b'\x00', b'[',
 def inputs():
     seen = set()
     for base_text in BASES:
-        for k in range(len(base_text) + 1):
+        for k in strict_range(len(base_text) + 1):
             seen.add(base_text[:k])
-        for k in range(len(base_text)):
+        for k in strict_range(len(base_text)):
             for s in SUBSTS:
                 seen.add(base_text[:k] + s + base_text[k + 1:])
             seen.add(base_text[:k] + base_text[k + 1:])
@@ -664,7 +676,7 @@ def build(data):
 
 
 def esc(b):
-    return ''.join(chr(c) if 0x20 <= c < 0x7f and c != 0x5c else '\\x%02x' % c for c in b)
+    return ''.join(strict_chr(c) if 0x20 <= c < 0x7f and c != 0x5c else '\\x%02x' % c for c in b)
 
 
 def tsv(header, rows):
@@ -714,7 +726,7 @@ def render(result):
             role_rows.append(('0x%x' % entry, 'nested' if pos in ('key', 'ident', 'null') else 'stub',
                               '0x%x' % va, pos))
     for va, name, n in ((0x5efff4, 'ident result tag', 4), (0x5f0004, 'key result tag', 4)):
-        for k in range(n):
+        for k in strict_range(n):
             rel = int.from_bytes(image.read(va + 4 * k, 4), 'little', signed=True)
             table_rows.append((name, k, '0x%x' % (va + 4 * k), '0x%x' % (va + rel)))
     files['functions.tsv'] = tsv(('entry', 'family', 'fde_bytes', 'instructions', 'sha256', 'lsda'), func_rows)

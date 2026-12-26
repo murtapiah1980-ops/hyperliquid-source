@@ -17,6 +17,22 @@ recorded stubs; their arguments are checked in every run.
 
 Usage: python3 tools/order_value_lookups_115.py --out <folder>
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_bin(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_bin() refuses bool packet integers")
+    return bin(value)
+
+
+def strict_isinstance_int(value):
+    return isinstance(value, int) and not isinstance(value, bool)
 import argparse
 import collections
 import hashlib
@@ -213,7 +229,7 @@ class Machine(cpu.Machine):
             carry = bool(pair >> (count - 1) & 1)
         self.write(operand, bits, res)
         of = bool(value >> (bits - 1)) != bool(res >> (bits - 1)) if count == 1 else None
-        self.flags = [carry, res == 0, bool(res >> (bits - 1)), of, bin(res & 0xFF).count('1') % 2 == 0]  # shld/shrd define PF
+        self.flags = [carry, res == 0, bool(res >> (bits - 1)), of, strict_bin(res & 0xFF).count('1') % 2 == 0]  # shld/shrd define PF
 
     def sse(self, insn, op):
         data = self.image.data
@@ -267,7 +283,7 @@ def new_machine(image, hooks):
 
 def run(m, start):
     m.pc = start
-    for _ in range(STEP_LIMIT):
+    for _ in strict_range(STEP_LIMIT):
         try:
             m.step()
         except cpu.Done as done:
@@ -384,7 +400,7 @@ def _require_fields(obj, *names):
 def gen_keys(rng, n):
     if type(n) is not int or n < 0:
         raise ValueError('gen_keys requires exact non-negative int n')
-    prefix = bytes(rng.below(256) for _ in range(rng.pick((0, 4, 16, 19))))
+    prefix = bytes(rng.below(256) for _ in strict_range(rng.pick((0, 4, 16, 19))))
     seen, keys = set(), []
     while len(keys) < n:
         k = (prefix + bytes(rng.below(256) for _ in range(20)))[:20]
@@ -543,14 +559,14 @@ def build_tree(rng, pairs, height):
     if height == 0:
         return ("leaf", pairs)
     cap, low = [LEAF_CAP], [1]
-    for _ in range(height):
+    for _ in strict_range(height):
         cap.append(12 * cap[-1] + LEAF_CAP)
         low.append(1 + 2 * low[-1])
     k = 1 + rng.below(3)
     while k > 1 and k + (k + 1) * low[height - 1] > len(pairs):
         k -= 1
     sizes = [low[height - 1]] * (k + 1)
-    for _ in range(len(pairs) - k - sum(sizes)):
+    for _ in strict_range(len(pairs) - k - sum(sizes)):
         j = rng.below(k + 1)
         if sizes[j] < cap[height - 1]:
             sizes[j] += 1
@@ -650,7 +666,7 @@ ALLOC = Alloc()
 def memcmp_hook(m):
     a, b, n = (m.get(r, 64) for r in (RDI, RSI, RDX))
     m.log.append(("cmp", n))
-    for i in range(n):
+    for i in strict_range(n):
         x, y = m.mem[a + i], m.mem[b + i]
         if x != y:
             return (x - y) & U64
@@ -789,7 +805,7 @@ def cases(body, count):
 
 def _cases(body, count):
     rng = Lcg(seed_of(body))
-    for _ in range(count):
+    for _ in strict_range(count):
         if body in LOOKUP_BODIES:
             yield make_lookup(rng, body)
         elif body.startswith("total"):
@@ -924,7 +940,7 @@ def mutation_sites(image, body):
     data, out = image.data, []
     for insn in sweep(image, lo, hi):
         key = insn.key
-        if isinstance(key, int) and 0x70 <= key <= 0x7f:
+        if strict_isinstance_int(key) and 0x70 <= key <= 0x7f:
             out.append((insn.va, "jcc-flip", data[insn.off] ^ 1))
         elif isinstance(key, tuple) and key[0] == 0x0f and 0x80 <= key[1] <= 0x8f:
             out.append((insn.va + 1, "jcc-flip", data[insn.off + 1] ^ 1))

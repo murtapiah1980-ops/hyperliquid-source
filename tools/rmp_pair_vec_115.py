@@ -14,6 +14,10 @@ sdallocx are contract stubs. It compares the written bytes, the Vec<u8> capacity
 event list (hdr/str/element calls with compound state, growth steps, buffer allocation and release). The binary is
 never executed.
 """
+
+
+def _strict_zip(*iterables):
+    return zip(*iterables, strict=True)
 import itertools
 import argparse
 import hashlib
@@ -1467,7 +1471,7 @@ def run_case(m, c):
         elem_reg = ARG_AT
     else:
         elem_reg, areg, arg = ELEM_AT, None, None
-    for k, v in zip(SAVED_REGS, SAVED):
+    for k, v in _strict_zip(SAVED_REGS, SAVED):
         m.regs[k] = v
     m.regs[7], m.regs[6], m.regs[2], m.regs[1], m.regs[8] = OUT_AT, SER_AT, NAME_AT, len(nm), elem_reg
     snap = (bytes(ereg), bytes(sp), bytes(name))

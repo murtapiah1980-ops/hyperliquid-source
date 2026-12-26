@@ -16,6 +16,12 @@ NaN/Infinity, exact field sets and exact types, records in band order).
 frames.txt, window.txt and MANIFEST.sha256 are likewise exact texts, not
 substring or prefix matches.
 '''
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
 import argparse
 import hashlib
 import json
@@ -434,7 +440,7 @@ def build_records(target, address, offset, size, rows):
             body = handle.read(end - start)
             if len(body) != end - start:
                 raise AssertionError('short body for %x..%x' % (start, end))
-            result.append([hex(start), hex(end), len(body),
+            result.append([strict_hex(start), strict_hex(end), len(body),
                            hashlib.sha256(body).hexdigest(),
                            instruction_count(target, start, end)])
     return result
@@ -447,7 +453,7 @@ def _validate_record(record):
     for text in (start_text, end_text):
         if (not isinstance(text, str)
                 or re.fullmatch(r'0x[0-9a-f]+', text) is None
-                or hex(int(text, 16)) != text):
+                or strict_hex(int(text, 16)) != text):
             raise AssertionError('fde record mismatch: %r' % (record,))
     start, end = int(start_text, 16), int(end_text, 16)
     if not _is_int(size) or end - start != size:
@@ -474,9 +480,9 @@ def validate_evidence(evidence):
     band = evidence['band']
     if not isinstance(band, dict) or set(band) != {'start', 'end'}:
         raise AssertionError('evidence band mismatch')
-    if band['start'] != hex(BAND_START):
+    if band['start'] != strict_hex(BAND_START):
         raise AssertionError('evidence band start mismatch')
-    if band['end'] != hex(BAND_END):
+    if band['end'] != strict_hex(BAND_END):
         raise AssertionError('evidence band end mismatch')
     fdes = evidence['fdes']
     if not isinstance(fdes, list) or not fdes:

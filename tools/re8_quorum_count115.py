@@ -7,6 +7,18 @@ call log. No disassembler output is parsed and the binary is never executed. Sta
 
     python3 tools/re8_quorum_count115.py --out <dir>
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_bin(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_bin() refuses bool packet integers")
+    return bin(value)
 import argparse
 import bisect
 import collections
@@ -100,7 +112,7 @@ class Image:
     def relocations(self):
         """Yield (slot, type, addend, symbol index) for .rela.dyn."""
         rela = self.named[".rela.dyn"]
-        for at in range(rela["offset"], rela["offset"] + rela["size"], 24):
+        for at in strict_range(rela["offset"], rela["offset"] + rela["size"], 24):
             slot, info, addend = struct.unpack_from("<QQq", self.blob, at)
             yield slot, info & 0xFFFFFFFF, addend, info >> 32
 
@@ -764,7 +776,7 @@ class Machine:
     def read_code(self, va, count):
         offset = self.image.offset(va)
         data = bytearray(self.image.blob[offset:offset + count])
-        for index in range(count):
+        for index in strict_range(count):
             if va + index in self.patches:
                 data[index] = self.patches[va + index]
         return data
@@ -813,7 +825,7 @@ class Machine:
         self.cf = self.of = False
         self.zf = result & MASK[width] == 0
         self.sf = bool(result & SIGN[width])
-        self.pf = bin(result & 0xFF).count("1") % 2 == 0
+        self.pf = strict_bin(result & 0xFF).count("1") % 2 == 0
 
     def add_sub(self, left, right, carry, width, subtract):
         mask = MASK[width]
@@ -828,7 +840,7 @@ class Machine:
             self.of = bool(~(left ^ right) & (left ^ result) & SIGN[width])
         self.zf = result == 0
         self.sf = bool(result & SIGN[width])
-        self.pf = bin(result & 0xFF).count("1") % 2 == 0
+        self.pf = strict_bin(result & 0xFF).count("1") % 2 == 0
         return result
 
     def push(self, value):
@@ -1193,7 +1205,7 @@ class Machine:
                 self.put(row.a, width, value)
                 self.zf = value == 0
                 self.sf = bool(value & SIGN[width])
-                self.pf = bin(value & 0xFF).count("1") % 2 == 0
+                self.pf = strict_bin(value & 0xFF).count("1") % 2 == 0
                 if count == 1:
                     self.of = bool(high & SIGN[width]) != bool(value & SIGN[width])
             else:  # a zero count still clears the upper half of a 32-bit register
@@ -1426,7 +1438,7 @@ class Machine:
                 size = {"punpckhbw": 1, "punpckhwd": 2, "punpckhdq": 4}[op]
                 count = 8 // size
                 lanes = []
-                for index in range(count):
+                for index in strict_range(count):
                     shift = 64 + 8 * size * index
                     lanes.append((left_vec >> shift) & MASK[size])
                     lanes.append((right_vec >> shift) & MASK[size])
@@ -1441,7 +1453,7 @@ class Machine:
                 high = (1 << (8 * dst_size - 1)) - 1 if op != "packuswb" else 255
                 lanes = []
                 for value in (left_vec, right_vec):
-                    for index in range(16 // src_size):
+                    for index in strict_range(16 // src_size):
                         lane = (value >> (8 * src_size * index)) & MASK[src_size]
                         if lane & SIGN[src_size]:
                             lane -= 1 << (8 * src_size)
@@ -1467,7 +1479,7 @@ class Machine:
                          "pcmpgtd": 4}[op]
                 bits = 8 * size
                 lanes = 0
-                for at in range(0, 128, bits):
+                for at in strict_range(0, 128, bits):
                     lv = (left_vec >> at) & MASK[size]
                     rv = (right_vec >> at) & MASK[size]
                     if op == "pcmpeqw":
@@ -1513,7 +1525,7 @@ class Machine:
         elif op in ("pcmpeqb", "pcmpeqd"):
             size = 1 if op == "pcmpeqb" else 4
             left, right = self.xmm[row.a[1]].to_bytes(16, "little"), self.vector(row.b).to_bytes(16, "little")
-            lanes = (b"\xff" * size if left[at:at + size] == right[at:at + size] else bytes(size) for at in range(0, 16, size))
+            lanes = (b"\xff" * size if left[at:at + size] == right[at:at + size] else bytes(size) for at in strict_range(0, 16, size))
             self.xmm[row.a[1]] = int.from_bytes(b"".join(lanes), "little")
         elif op == "pmovmskb":
             data = self.xmm[row.b[1]].to_bytes(16, "little")
@@ -1533,7 +1545,7 @@ class Machine:
             source = self.get(row.b, row.width)
             self.cf = self.of = self.sf = self.pf = self.af = False
             self.zf = source == 0
-            self.put(row.a, row.width, bin(source).count("1"))
+            self.put(row.a, row.width, strict_bin(source).count("1"))
         elif op == "movhps":
             self.xmm[row.a[1]] = (self.xmm[row.a[1]] & MASK[8]) | self.get(row.b, 8) << 64
         elif op == "movlps":
@@ -1790,7 +1802,7 @@ class Quorum:
                 largest = min(12, (len(items) + 1) // (minimum(level - 1) + 1))
                 fan = smallest + self.stream.next(largest - smallest + 1)
                 room = len(items) - (fan - 1)
-                sizes = [room // fan + (1 if index < room % fan else 0) for index in range(fan)]
+                sizes = [room // fan + (1 if index < room % fan else 0) for index in strict_range(fan)]
                 chosen, kids, shapes, cursor = [], [], [], 0
                 for index, size in enumerate(sizes):
                     kid, shape = node(items[cursor:cursor + size], level - 1)
@@ -1823,7 +1835,7 @@ class Quorum:
             length = self.read(at + SET["length"], 2)
             if length > 11 or (level and length == 0):
                 raise EvidenceError("node length %d" % length)
-            for slot in range(length + 1 if level else length):
+            for slot in strict_range(length + 1 if level else length):
                 if level:
                     walk(self.read(at + SET["edges"] + 8 * slot), level - 1, at, slot)
                 if slot < length:
@@ -2149,11 +2161,11 @@ TREE_COUNTS = (0, 1, 3, 10, 11, 12, 20, 40, 143, 144, 200)
 def make_world(serial, signed, extra_signers, stakes, frac, total, pre=1):
     """`signed` of the signers are stakeholders, `extra_signers` are not; keys are spread over the stake range."""
     stream = Stream(serial)
-    stakeholders = sorted(address(20000 + serial * 977 + n * 13 + stream.next(11)) for n in range(stakes))
+    stakeholders = sorted(address(20000 + serial * 977 + n * 13 + stream.next(11)) for n in strict_range(stakes))
     stakeholders = sorted(set(stakeholders))
     stride = max(1, len(stakeholders) // max(1, signed))
-    chosen = [stakeholders[(n * stride + stream.next(stride)) % len(stakeholders)] for n in range(signed)] if stakeholders else []
-    outsiders = [address(700000 + serial * 977 + n * 17 + stream.next(13)) for n in range(extra_signers)]
+    chosen = [stakeholders[(n * stride + stream.next(stride)) % len(stakeholders)] for n in strict_range(signed)] if stakeholders else []
+    outsiders = [address(700000 + serial * 977 + n * 17 + stream.next(13)) for n in strict_range(extra_signers)]
     signers = sorted(set(chosen) | set(k for k in outsiders if k not in stakeholders))
     return dict(shape=serial, A=tuple(signers), B=tuple(stakeholders), frac=frac, total=total, pre=pre)
 
@@ -2202,7 +2214,7 @@ def all_cases():
         yield "stake_root_null", make_world(serial, 0, 1 + stream.next(30), 0, FRACTION_BITS[stream.next(len(FRACTION_BITS))], TOTALS[stream.next(len(TOTALS))])
     for big in (1 << 53, (1 << 53) + 1, 1 << 60, (1 << 60) + 3, (1 << 64) - 1, 10 ** 19, (1 << 63) + 513):
         for signed in (1, 3, 6, 7):
-            for tweak in range(-2, 3):
+            for tweak in strict_range(-2, 3):
                 value = (signed - 0.5 + 0.5 * (tweak // 2 + 1)) / float(big)
                 bits = to_bits(value) + (tweak if tweak in (-1, 1) else 0)
                 serial += 1
@@ -2212,10 +2224,10 @@ def all_cases():
 
 def stake_world(serial, form, mode):
     stream = Stream(serial * 7 + 3)
-    keys = sorted(set(address(40000 + serial * 211 + n * 7 + stream.next(5)) for n in range(2 + stream.next(40))))
+    keys = sorted(set(address(40000 + serial * 211 + n * 7 + stream.next(5)) for n in strict_range(2 + stream.next(40))))
     count = len(keys)
     pick = [k for i, k in enumerate(keys) if stream.next(3) == 0]
-    outsiders = [address(900000 + serial * 211 + n) for n in range(stream.next(4))]
+    outsiders = [address(900000 + serial * 211 + n) for n in strict_range(stream.next(4))]
     world = make_world(serial, 0, 0, 6, FRACTION_BITS[stream.next(len(FRACTION_BITS))], 6)
     signers = sorted(set(pick) | set(outsiders))
     if mode == "boundary":
@@ -2243,7 +2255,7 @@ def stake_cases(start):
     serial = start
     for form in ("tree", "ring"):
         for mode, amount in (("boundary", 450), ("wide", 450), ("small", 300)):
-            for _ in range(amount):
+            for _ in strict_range(amount):
                 serial += 1
                 yield "stake_quorum_" + form + "_" + mode, stake_world(serial, form, mode)
 
@@ -2313,7 +2325,7 @@ def edits_for(image, rows):
             at = row.size - 5 if row.size >= 6 else 0
             edits.append((row.va, "condition", {row.va + at: data[at] ^ 1}))
         elif row.op in ("cmov", "set"):
-            at = next(i for i in range(row.size) if data[i] == 0x0F) + 1
+            at = next(i for i in strict_range(row.size) if data[i] == 0x0F) + 1
             edits.append((row.va, "condition", {row.va + at: data[at] ^ 1}))
         elif row.imm_at is not None and row.op not in ("call", "jmp"):
             edits.append((row.va, "immediate", {row.va + row.imm_at: data[row.imm_at] ^ 1}))
@@ -2468,7 +2480,7 @@ def analyse(image, workers=WORKERS):
     seen_count = collections.Counter()
     sample, layout_cases, steps_total = [], [], 0
     with multiprocessing.get_context("fork").Pool(workers) as pool:
-        for index, ok, label, steps, calls, seen in pool.imap(case_task, range(len(cases)), 16):
+        for index, ok, label, steps, calls, seen in pool.imap(case_task, strict_range(len(cases)), 16):
             kind, world = cases[index]
             if not ok:
                 raise EvidenceError("case %d (%s) disagrees with the rule list" % (index, kind))

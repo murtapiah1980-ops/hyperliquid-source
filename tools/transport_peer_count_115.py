@@ -10,6 +10,24 @@ rule lists must all disagree. No objdump or readelf output is parsed and the bin
 
     python3 tools/transport_peer_count_115.py --out <dir>
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_bin(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_bin() refuses bool packet integers")
+    return bin(value)
+
+
+def strict_abs(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_abs() refuses bool packet integers")
+    return abs(value)
 import argparse
 import hashlib
 import json
@@ -429,12 +447,12 @@ class Memory:
 
     def map(self, addr, size):
         _require_fields(self, "pages")
-        for key in range(addr >> 12, (addr + size - 1 >> 12) + 1):
+        for key in strict_range(addr >> 12, (addr + size - 1 >> 12) + 1):
             self._page(key << 12, True)
 
     def read(self, addr, size):
         out = bytearray()
-        for at in range(addr, addr + size):
+        for at in strict_range(addr, addr + size):
             out.append(self._page(at)[at & 4095])
         return bytes(out)
 
@@ -526,7 +544,7 @@ class Machine:
             r = {"and": a & b, "or": a | b, "xor": a ^ b, "test": a & b}[op] & m
             self.f["c"] = self.f["o"] = 0
         self.f["z"], self.f["s"] = int(r == 0), int(bool(r & s))
-        self.f["p"] = 1 - bin(r & 0xFF).count("1") % 2
+        self.f["p"] = 1 - strict_bin(r & 0xFF).count("1") % 2
         return r
 
     def cond(self, cc):
@@ -619,7 +637,7 @@ class Machine:
             sr = r - (1 << bits) if r & SIGN[w] else r
             self.f["c"] = self.f["o"] = int(sr != full)
             self.f["z"], self.f["s"] = int(r == 0), int(bool(r & SIGN[w]))
-            self.f["p"] = 1 - bin(r & 0xFF).count("1") % 2
+            self.f["p"] = 1 - strict_bin(r & 0xFF).count("1") % 2
             self.put(i.a, r, w, i)
         elif op in ("add", "sub", "and", "or", "xor", "adc", "sbb", "cmp", "test"):
             if i.lock:
@@ -678,7 +696,7 @@ class Machine:
                         cf = (sv >> (n - 1)) & 1
                     self.f["c"] = int(cf)
                     self.f["z"], self.f["s"] = int(r == 0), int(bool(r & SIGN[w]))
-                    self.f["p"] = 1 - bin(r & 0xFF).count("1") % 2
+                    self.f["p"] = 1 - strict_bin(r & 0xFF).count("1") % 2
                     if n == 1:
                         self.f["o"] = int(bool(r & SIGN[w]) != bool(cf)) if name == "shl" else int(bool(v & SIGN[w])) if name == "shr" else 0
                 self.put(i.a, r, w, i)
@@ -708,7 +726,7 @@ class Machine:
                 self.f["c"] = self.f["o"] = int(cf)
                 low = full & mask
                 self.f["z"], self.f["s"] = int(low == 0), int(bool(low & SIGN[w]))
-                self.f["p"] = 1 - bin(low & 0xFF).count("1") % 2
+                self.f["p"] = 1 - strict_bin(low & 0xFF).count("1") % 2
             else:
                 if v == 0:
                     raise Fault("division by zero")
@@ -716,7 +734,7 @@ class Machine:
                     dvd = self.get(("r", 0), 2, i)
                     if op == "idiv":
                         sd, sv = sxv(dvd, 16), sxv(v, 8)
-                        q = abs(sd) // abs(sv)
+                        q = strict_abs(sd) // strict_abs(sv)
                         if (sd < 0) != (sv < 0):
                             q = -q
                         rem = sd - q * sv
@@ -732,7 +750,7 @@ class Machine:
                     dvd = (self.get(("r", 2), w, i) << bits) | self.get(("r", 0), w, i)
                     if op == "idiv":
                         sd, sv = sxv(dvd, 2 * bits), sxv(v, bits)
-                        q = abs(sd) // abs(sv)
+                        q = strict_abs(sd) // strict_abs(sv)
                         if (sd < 0) != (sv < 0):
                             q = -q
                         rem = sd - q * sv
@@ -839,7 +857,7 @@ def build_tree(keys, height, rng):
         return Node(list(keys))
     lo, hi = size_range(height - 1)
     count = len(keys)
-    choices = [k for k in range(1, LEAF_CAP + 1) if (k + 1) * lo + k <= count <= (k + 1) * hi + k]
+    choices = [k for k in strict_range(1, LEAF_CAP + 1) if (k + 1) * lo + k <= count <= (k + 1) * hi + k]
     k = choices[rng() % len(choices)]
     rest = count - k - lo * (k + 1)
     sizes = [lo] * (k + 1)
@@ -849,7 +867,7 @@ def build_tree(keys, height, rng):
             sizes[j] += 1
             rest -= 1
     children, seps, at = [], [], 0
-    for j in range(k + 1):
+    for j in strict_range(k + 1):
         children.append(build_tree(keys[at:at + sizes[j]], height - 1, rng))
         at += sizes[j]
         if j < k:
@@ -883,7 +901,7 @@ def lay_out(mem, root, kind, cursor):
             keys_at, pidx_at, len_at, edge_at, parent_at = at + 8, at + 0x34, at + 0x36, at + 0x38, at
         else:
             keys_at, pidx_at, len_at, edge_at, parent_at = at + 0xB8, at + 0xE4, at + 0xE6, at + 0xE8, at + 0xB0
-            for j in range(len(node.keys)):
+            for j in strict_range(len(node.keys)):
                 mem.write(at + 16 * j, bytes([0xC0 | j]) * 16)
         for j, key in enumerate(node.keys):
             mem.write(keys_at + 4 * j, key)
@@ -928,7 +946,7 @@ def instantiate(machine, case, seed):
     if case.variant == "deque":
         mem.put(ARC + 0x18, case.cap, 8)
         mem.map(DEQUE_BUF, 24 * max(case.cap, 1) + 64)
-        for slot in range(case.cap):
+        for slot in strict_range(case.cap):
             mem.write(DEQUE_BUF + 24 * slot, bytes([0x5A]) * 24)
         phys = case.head - case.cap if case.head >= case.cap else case.head
         for j, key in enumerate(case.entries):
@@ -1029,11 +1047,11 @@ def case_stream(count, seed=0x7E11, limit_entries=26):
     yield Case("map", [], [], 0, map_keys=[])
     yield Case("map", [], [b"\x00\x00\x00\x01"], 0x12, map_keys=[b"\x00\x00\x00\x01"])
     for tall in (3, 7, 8, 8):
-        keys = [(7 * j + 1).to_bytes(4, "big") for j in range(size_range(tall)[0] + tall)]
+        keys = [(7 * j + 1).to_bytes(4, "big") for j in strict_range(size_range(tall)[0] + tall)]
         yield Case("map", [], keys[::3], 0x10, map_keys=keys, tall=tall)
-    for _ in range(8, count):
+    for _ in strict_range(8, count):
         narrow = rng() % 3 != 0
-        pool = sorted({make_key(rng, narrow) for _ in range(1 + rng() % 30)})
+        pool = sorted({make_key(rng, narrow) for _ in strict_range(1 + rng() % 30)})
         members = [key for key in pool if rng() % 3 == 0]
         if rng() % 9 == 0:
             members = list(pool)
@@ -1044,7 +1062,7 @@ def case_stream(count, seed=0x7E11, limit_entries=26):
             length = rng() % (limit_entries + 1)
             cap = max(length, 1) + rng() % 5
             head = rng() % (2 * cap) if rng() % 7 == 0 else rng() % cap
-            entries = [pool[rng() % len(pool)] if rng() % 5 else make_key(rng, narrow) for _ in range(length)]
+            entries = [pool[rng() % len(pool)] if rng() % 5 else make_key(rng, narrow) for _ in strict_range(length)]
             yield Case("deque", entries, members, state, cap=cap, head=head)
         else:
             keys = [key for key in pool if rng() % 4]
@@ -1121,7 +1139,7 @@ def erase_patches(subject):
         for va in sorted(table):
             row = table[va]
             if row.op == "bswap":
-                yield "erase-bswap-%x" % va, {va + k: 0x90 for k in range(row.size)}
+                yield "erase-bswap-%x" % va, {va + k: 0x90 for k in strict_range(row.size)}
 
 
 def boundary_controls(image):

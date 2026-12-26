@@ -8,6 +8,12 @@ variant rule that extends the payload, the tag rule that selects the
 one-byte result string, and the constants of the result record it
 returns, without executing the captured code.
 """
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
 import argparse
 import hashlib
 import json
@@ -163,8 +169,8 @@ def branch_facts(body, base):
         target = va + size + displacement
         if (condition, target, size) != (expected_condition, expected_target, expected_size):
             raise ValueError(f'branch relation changed for {name} at {va:#x}')
-        facts[name] = {'site': hex(va), 'condition': condition,
-                       'target': hex(target), 'fallthrough': hex(va + size),
+        facts[name] = {'site': strict_hex(va), 'condition': condition,
+                       'target': strict_hex(target), 'fallthrough': strict_hex(va + size),
                        'bytes_hex': body[at:at + size].hex()}
     return facts
 
@@ -204,8 +210,8 @@ def analyze(data):
         if ext is None or ext['end'] != end:
             raise ValueError(f'FDE extent mismatch for {role}')
         body = read(data, start, end - start)
-        owners[role] = {'role': role, 'start': hex(start), 'end': hex(end),
-                        'file_offset': hex(text_sec['offset'] + start - text_sec['address']),
+        owners[role] = {'role': role, 'start': strict_hex(start), 'end': strict_hex(end),
+                        'file_offset': strict_hex(text_sec['offset'] + start - text_sec['address']),
                         'bytes': end - start, 'sha256': hashlib.sha256(body).hexdigest(), 'frames': {}}
     body = read(data, SERIALIZER[0], SERIALIZER[1] - SERIALIZER[0])
     base = SERIALIZER[0]
@@ -247,18 +253,18 @@ def analyze(data):
                                       'variant_one': base_suffix + variant_width},
                 'variant_delta': variant_width},
             'tag_byte': {'argument': 'third argument (edx)', 'compared_against': TAG_EQUAL,
-                         'byte_if_equal': hex(tag_byte(TAG_EQUAL)), 'byte_otherwise': hex(tag_byte(TAG_EQUAL + 1)),
+                         'byte_if_equal': strict_hex(tag_byte(TAG_EQUAL)), 'byte_otherwise': strict_hex(tag_byte(TAG_EQUAL + 1)),
                          'allocation_bytes': 1},
             'result_record': {'word_at_0x00': 1, 'string_pointer_at_0x08': 'fresh 1-byte allocation',
                               'string_length_at_0x10': 1, 'bytes_at_0x18': '32 bytes assembled from the '
-                              '0xe0-byte record and the 0x20-byte record', 'mark_at_0x38': hex(RESULT_MARK),
+                              '0xe0-byte record and the 0x20-byte record', 'mark_at_0x38': strict_hex(RESULT_MARK),
                               'zero_at_0x40_to_0x58': True},
-            'writer': {'constructor': hex(WRITER_CTOR), 'spec_dword': '0x01000400',
-                       'continue_head': hex(continuation_head),
+            'writer': {'constructor': strict_hex(WRITER_CTOR), 'spec_dword': '0x01000400',
+                       'continue_head': strict_hex(continuation_head),
                        'continue_if': 'returned first qword equals continue_head',
                        'otherwise': 'conditional buffer release, then diagnostic call and UD2',
                        'initial_prefix_length': 'loaded from helper-updated [rsp+0x50] at 0x36aaa13; not established zero',
-                       'grow_helper': hex(GROW_HELPER),
+                       'grow_helper': strict_hex(GROW_HELPER),
                        'grow_sizes': [8, 20, 8]},
             'unwrap_site': loc,
             'direct_callers': callers,
@@ -287,7 +293,7 @@ def unwrap_site(data):
     if (line, col) != (14, 55):
         raise ValueError('location line/column mismatch')
     return {'file': SOURCE_FILE.decode(), 'line': line, 'column': col,
-            'location_struct': hex(LOC_VA), 'message': PANIC_MESSAGE.decode(),
+            'location_struct': strict_hex(LOC_VA), 'message': PANIC_MESSAGE.decode(),
             'meaning': 'constructing the writer is unwrapped at this source site; a failed '
                        'construction reaches the panic path instead of returning an error'}
 
@@ -308,7 +314,7 @@ def direct_callers(data):
             i = bisect.bisect_right(starts, site) - 1
             owner = starts[i] if i >= 0 and starts[i] <= site < ends[starts[i]] else None
             role = next((r for r, rng in OWNERS.items() if rng[0] == owner), None)
-            sites.append({'site': hex(site), 'caller': role, 'caller_start': hex(owner) if owner else None})
+            sites.append({'site': strict_hex(site), 'caller': role, 'caller_start': strict_hex(owner) if owner else None})
         idx = blob.find(b'\xe8', idx + 1)
     return sites
 
@@ -376,7 +382,7 @@ def generate(binary, output):
         def record(line):
             off, size = int(line.split()[0], 16), int(line.split()[1], 16)
             raw = data[eh['offset'] + off:eh['offset'] + off + size + 4]
-            return {'va': hex(eh['address'] + off), 'bytes_hex': raw.hex()}
+            return {'va': strict_hex(eh['address'] + off), 'bytes_hex': raw.hex()}
         owner['frames'] = {'fde': record(fde_line), 'cie': record(cie_lines[0])}
     # Native validation: every pinned address must be an instruction start.
     pin_vas = {va for va, _h, _w in SERIALIZER_PINS}
@@ -387,7 +393,7 @@ def generate(binary, output):
         export = executable('objdump', ['-d', '-M', 'intel', f'--start-address={start:#x}',
                                         f'--stop-address={end:#x}', str(binary)], marker='Disassembly of section')
         starts = set(decode_export(export, start, end, read(data, start, end - start)))
-        missing = {hex(v) for v in pin_vas if start <= v < end and v not in starts}
+        missing = {strict_hex(v) for v in pin_vas if start <= v < end and v not in starts}
         if missing:
             raise ValueError(f'pinned addresses are not instruction starts in {role}: {missing}')
     output = Path(output)

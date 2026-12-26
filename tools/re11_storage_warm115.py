@@ -19,6 +19,10 @@ programs, the binary is never executed) and compares every case with one pure-Py
 reconstruction.  Negative controls show that wrong reconstructions and corrupted code
 bytes are detected.
 """
+
+
+def _strict_zip(*iterables):
+    return zip(*iterables, strict=True)
 import argparse
 import hashlib
 import json
@@ -1540,7 +1544,7 @@ def run_case(m, c, entry):
     ctx, events, acct_at = setup(m, c)
     before = {lo: bytes(buf) for lo, hi, buf in m.regions if lo in (CTX_AT, ARG_AT)}
     a = c["target"]
-    for k, v in zip((3, 12, 13, 14, 15, 5), SAVED):
+    for k, v in _strict_zip((3, 12, 13, 14, 15, 5), SAVED):
         m.regs[k] = v
     if c["fn"] == "sload":
         fr = m.add_region(FRAME_AT, 0x40, bytes([0x66]) * 0x40)

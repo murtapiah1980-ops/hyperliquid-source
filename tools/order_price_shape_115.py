@@ -10,6 +10,10 @@ against a separately written specification.
     python3 tools/order_price_shape_115.py --out research/work-items/RE-006-order-price-shape-115
 """
 
+
+def _strict_zip(*iterables):
+    return zip(*iterables, strict=True)
+
 import bisect
 import hashlib
 import math
@@ -2652,7 +2656,7 @@ def copy_rows(image):
             return (r.op, r.a, r.b, r.width, r.cc, target)
 
         different = 0
-        for x, y in zip(base, other):
+        for x, y in _strict_zip(base, other):
             if len(base) == len(other) and key(x, first_start) != key(y, start):
                 different += 1
         rows.append((copy["name"], hex(start), hex(end), len(other), len(base) == len(other), different))

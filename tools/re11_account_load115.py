@@ -28,6 +28,10 @@ reconstruction.  Callees are stubbed with explicit contracts shared by the evalu
 reconstruction.  Negative controls show that wrong reconstructions and corrupted code bytes are
 detected.
 """
+
+
+def _strict_zip(*iterables):
+    return zip(*iterables, strict=True)
 import argparse
 import hashlib
 import json
@@ -456,7 +460,7 @@ def run_machine(m, spec, c):
     f = ENTRY_FRAME - 8
     m.regs[4] = f
     m.store(f, 8, RETURN_MARK)
-    for r, v in zip((3, 12, 13, 14, 15, 5), SAVED):
+    for r, v in _strict_zip((3, 12, 13, 14, 15, 5), SAVED):
         m.regs[r] = v
     m.regs[7], m.regs[6], m.regs[2], m.regs[1], m.regs[8] = OUT_AT, STATE_AT, DBREF_AT, ADDR_AT, c["flag"]
     got = {"events": events, "status": "ret"}
@@ -676,7 +680,7 @@ def run_prep(m, c):
     f = ENTRY_FRAME - 8
     m.regs[4] = f
     m.store(f, 8, RETURN_MARK)
-    for r, v in zip((3, 14), (SAVED[0], SAVED[3])):
+    for r, v in _strict_zip((3, 14), (SAVED[0], SAVED[3])):
         m.regs[r] = v
     m.regs[7], m.regs[6] = ACCT_AT, DBREF_AT
     got = {"events": events, "status": "ret"}
@@ -1175,7 +1179,7 @@ def controls(image, decoded, seen, n_probe=800):
     sample = {sp: [make_case(image, sp, i) for i in range(n_probe)] for sp in (False, True)}
     sample["prep"] = [make_prep_case(image, i) for i in range(n_probe)]
     for name in MODEL_MUTANTS:
-        cases = [x for pair in zip(sample[False], sample[True]) for x in pair]
+        cases = [x for pair in _strict_zip(sample[False], sample[True]) for x in pair]
         rows.append(("model", name, 1 if detects(image, None, frozenset([name]), cases) else 0, "-"))
     for name in PREP_MUTANTS:
         rows.append(("model", "prep-" + name, 1 if detects(image, None, frozenset([name]), sample["prep"]) else 0, "-"))

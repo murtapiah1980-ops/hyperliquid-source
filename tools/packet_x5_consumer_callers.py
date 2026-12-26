@@ -37,6 +37,12 @@ re-derives it from the binary (verified rip-relative references to
 the slot, grouped by FDE body) and fails if the derived set differs
 from the pinned set in any start, end, or body hash.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
 import argparse
 import bisect
 import hashlib
@@ -149,7 +155,7 @@ def load_segments(data):
     phentsize = struct.unpack_from('<H', data, 0x36)[0]
     phnum = struct.unpack_from('<H', data, 0x38)[0]
     segs = []
-    for i in range(phnum):
+    for i in strict_range(phnum):
         vals = struct.unpack_from('<IIQQQQQQ', data, phoff + i * phentsize)
         if vals[0] == 1:
             segs.append((vals[3], vals[2], vals[5]))  # vaddr, offset, filesz
@@ -173,7 +179,7 @@ def va_offset(segs, va):
 def relocations(data, secs, name):
     sec = next(s for s in secs if s['name'] == name)
     out = []
-    for p in range(sec['offset'], sec['offset'] + sec['size'], 24):
+    for p in strict_range(sec['offset'], sec['offset'] + sec['size'], 24):
         r_off, r_info, r_add = struct.unpack_from('<QQq', data, p)
         out.append({'offset': r_off, 'type': r_info & 0xffffffff,
                     'addend': r_add & 0xffffffffffffffff})
@@ -223,8 +229,7 @@ def verify_rip_refs(data, exec_secs, target, md):
         sec = next(s for s in by_name.values()
                    if s['address'] <= disp_va < s['address'] + s['size'])
         end_off = sec['offset'] + (end_va - sec['address'])
-        for start_off in range(max(sec['offset'], end_off - 15),
-                               disp_off + 1):
+        for start_off in strict_range(max(sec['offset'], end_off - 15), disp_off + 1):
             code = data[start_off:end_off]
             if len(code) < 2:
                 continue
@@ -400,7 +405,7 @@ def imm_materialisations(data, exec_secs, targets, md):
                 j = data.find(needle, idx, limit + 1)
                 if j < 0:
                     break
-                for start in range(max(sec['offset'], j - 11), j + 1):
+                for start in strict_range(max(sec['offset'], j - 11), j + 1):
                     got = list(md.disasm(
                         data[start:j + 4],
                         sec['address'] + (start - sec['offset']), count=1))
@@ -482,7 +487,7 @@ def analyze(data):
                         if h['form'] == 'ripmem')
     dynsym = next(s for s in secs if s['name'] == '.dynsym')
     dynsym_hits = 0
-    for i in range(dynsym['size'] // 24):
+    for i in strict_range(dynsym['size'] // 24):
         val = struct.unpack_from('<Q', data,
                                  dynsym['offset'] + i * 24 + 8)[0]
         if val in targets:

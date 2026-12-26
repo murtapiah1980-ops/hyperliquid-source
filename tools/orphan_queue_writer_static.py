@@ -37,6 +37,18 @@ Location count, byte pin or initial value fails
 verification rather than silently rewriting the packet.
 """
 
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
+
 import hashlib
 import json
 import re
@@ -158,7 +170,7 @@ def sections(data):
         if e_shstrndx == 0xffff:
             e_shstrndx = _sh0_link
     raw = []
-    for i in range(e_shnum):
+    for i in strict_range(e_shnum):
         raw.append(struct.unpack_from(
             '<IIQQQQ', data, e_shoff + i * e_shentsize))
     strbase, strsize = raw[e_shstrndx][4], raw[e_shstrndx][5]
@@ -242,9 +254,9 @@ def rip_scan(data, secs, table):
         end = base + idx + 4
         fde = fde_of(table, end - 1)
         out.setdefault(name, []).append({
-            'disp_end': hex(end),
+            'disp_end': strict_hex(end),
             'k': k,
-            'in_body': hex(fde[0]) if fde else None})
+            'in_body': strict_hex(fde[0]) if fde else None})
 
     final_targets = dict(GLOBALS)
     final_targets.update(SLOTS)
@@ -255,7 +267,7 @@ def rip_scan(data, secs, table):
     chunk = 1 << 22
     u8 = np.frombuffer(blob, dtype=np.uint8)
     n = len(blob) - 3
-    for start in range(0, n, chunk):
+    for start in strict_range(0, n, chunk):
         stop = min(start + chunk, n)
         w = u8[start:stop + 3].astype(np.int64)
         disp = (w[:-3] | (w[1:-2] << 8) | (w[2:-1] << 16)
@@ -288,7 +300,7 @@ def rel32_census(data, secs, table, targets):
     blob = data[ts['offset']:ts['offset'] + ts['size']]
     wanted = {v: k for k, v in targets.items()}
     out = {}
-    for i in range(len(blob) - 5):
+    for i in strict_range(len(blob) - 5):
         op = blob[i]
         if op in (0xe8, 0xe9):
             rel = struct.unpack_from('<i', blob, i + 1)[0]
@@ -296,9 +308,9 @@ def rel32_census(data, secs, table, targets):
             if tgt in wanted:
                 fde = fde_of(table, base + i)
                 out.setdefault(wanted[tgt], []).append({
-                    'site': hex(base + i),
+                    'site': strict_hex(base + i),
                     'kind': 'call' if op == 0xe8 else 'jmp',
-                    'in_body': hex(fde[0]) if fde else None})
+                    'in_body': strict_hex(fde[0]) if fde else None})
     for sites in out.values():
         sites.sort(key=lambda s: int(s['site'], 16))
     return out
@@ -315,7 +327,7 @@ def rela_map():
             continue
         off = int(m.group(1), 16)
         if off in SLOTS.values():
-            out[hex(off)] = {'type': m.group(3),
+            out[strict_hex(off)] = {'type': m.group(3),
                              'addend_or_sym': m.group(5) or ''}
     return out
 
@@ -332,14 +344,14 @@ def idiom_scan(data, secs):
     hits = []
     lo = 0x5c00000 - base
     hi = 0x5d00000 - base
-    for i in range(lo, hi - 3):
+    for i in strict_range(lo, hi - 3):
         if blob[i] in (0x48, 0x4c) and blob[i + 1] == 0x8d:
             modrm = blob[i + 2]
             sib = blob[i + 3]
             if (modrm >> 6) == 0 and (modrm & 7) == 4 \
                     and (sib >> 6) == 3 and (sib & 7) == (sib >> 3) & 7:
                 start = base + i
-                for j in range(i, min(i + 16, hi - 3)):
+                for j in strict_range(i, min(i + 16, hi - 3)):
                     if blob[j] in (0x48, 0x4c) \
                             and blob[j + 1] == 0x8d:
                         m2 = blob[j + 2]
@@ -347,7 +359,7 @@ def idiom_scan(data, secs):
                         if (m2 >> 6) == 0 and (m2 & 7) == 4 \
                                 and (s2 >> 6) == 1 \
                                 and (s2 & 7) == (s2 >> 3) & 7:
-                            hits.append(hex(start))
+                            hits.append(strict_hex(start))
                             break
     return hits
 
@@ -385,11 +397,11 @@ def imul_scan(data, secs):
     base = ts['addr']
     blob = data[ts['offset']:ts['offset'] + ts['size']]
     hits = []
-    for i in range(len(blob) - 2):
+    for i in strict_range(len(blob) - 2):
         if blob[i] == 0x6b:
             imm_pos = imul_imm8_offset(blob, i)
             if imm_pos is not None and blob[imm_pos] == 0x1c:
-                hits.append(hex(base + i))
+                hits.append(strict_hex(base + i))
     return hits
 
 
@@ -406,7 +418,7 @@ def stored_scan(data, values):
             j = data.find(needle, start)
             if j < 0:
                 break
-            offs.append(hex(j))
+            offs.append(strict_hex(j))
             start = j + 1
         out[name] = offs
     return out
@@ -424,7 +436,7 @@ def analyze(data):
         check(fde is not None and fde[0] == va,
               'body %s not at an FDE start' % name)
         size = fde[1] - fde[0]
-        bodies[name] = {'va': hex(va), 'size': size,
+        bodies[name] = {'va': strict_hex(va), 'size': size,
                         'sha256': sha(va_slice(data, secs,
                                                va, size))}
 
@@ -441,7 +453,7 @@ def analyze(data):
         got = va_slice(data, secs, va,
                        len(bytes.fromhex(want))).hex()
         check(got == want, 'byte pin drift: %s' % name)
-        pins[name] = {'va': hex(va), 'bytes': want}
+        pins[name] = {'va': strict_hex(va), 'bytes': want}
 
     rip = rip_scan(data, secs, table)
     calls = rel32_census(data, secs, table,
@@ -492,8 +504,8 @@ def frame_lines():
     lines = []
     for name, va in BODIES.items():
         fde = fde_of(table, va)
-        lines.append('%s %s..%s' % (name, hex(fde[0]),
-                                    hex(fde[1])))
+        lines.append('%s %s..%s' % (name, strict_hex(fde[0]),
+                                    strict_hex(fde[1])))
     return lines
 
 

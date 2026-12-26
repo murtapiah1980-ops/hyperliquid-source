@@ -18,6 +18,22 @@ compares every case with one pure-Python reconstruction.  Allocator, memcpy, fre
 vector reserve and the pending-slot drop callbacks are stubbed at their call targets and every call is recorded.
 Negative controls show that wrong reconstructions, corrupted code bytes and corrupted inputs are detected.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_bin(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_bin() refuses bool packet integers")
+    return bin(value)
+
+
+def strict_isinstance_int(value):
+    return isinstance(value, int) and not isinstance(value, bool)
 import argparse
 import hashlib
 import json
@@ -83,7 +99,7 @@ class Image:
                        if s["type"] != 8 and s["address"] and s["size"]]
         rela = next(s for s in self.secs if s["name"] == ".rela.dyn")
         self.relative, self.imports = {}, {}
-        for pos in range(rela["offset"], rela["offset"] + rela["size"], 24):
+        for pos in strict_range(rela["offset"], rela["offset"] + rela["size"], 24):
             where, info, addend = struct.unpack_from("<QQq", data, pos)
             if info & 0xffffffff == 8:
                 self.relative[where] = addend & M64
@@ -370,7 +386,7 @@ class Machine:
     def flags_logic(self, res, size):
         res &= (1 << size) - 1
         self.zf, self.sf, self.cf, self.of = res == 0, bool(res >> (size - 1)), False, False
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0
         return res
 
     def flags_shift(self, kind, a, count, size):
@@ -405,7 +421,7 @@ class Machine:
         hb = size - 1
         self.of = (a >> hb) == (b >> hb) and (res >> hb) != (a >> hb)
         self.zf, self.sf = res == 0, bool(res >> (size - 1))
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0
         return res
 
     def flags_adc(self, a, b, size):
@@ -415,7 +431,7 @@ class Machine:
         hb = size - 1
         self.of = ((a >> hb) & 1) == ((b >> hb) & 1) and (res >> hb) != ((a >> hb) & 1)
         self.zf, self.sf = res == 0, bool(res >> hb)
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0
         return res
 
     def flags_sbb(self, a, b, size):
@@ -425,7 +441,7 @@ class Machine:
         hb = size - 1
         self.of = ((a >> hb) & 1) != ((b >> hb) & 1) and (res >> hb) != ((a >> hb) & 1)
         self.zf, self.sf = res == 0, bool(res >> hb)
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0
         return res
 
     def flags_sub(self, a, b, size):
@@ -434,7 +450,7 @@ class Machine:
         hb = size - 1
         self.of = (a >> hb) != (b >> hb) and (res >> hb) != (a >> hb)
         self.zf, self.sf = res == 0, bool(res >> (size - 1))
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0
         return res
 
     def cond(self, code, va):
@@ -984,7 +1000,7 @@ def resize_model(s, words, mut=frozenset()):
             s["events"].append(("reserve", s["cell_len"], grow))
             s["cell_cap"] = max(2 * s["cell_cap"], s["cell_len"] + grow)
         if "no_zero_fill" not in mut:
-            for i in range(s["cell_len"], newlen):
+            for i in strict_range(s["cell_len"], newlen):
                 s["membuf"][i] = 0
     s["flag"] = 0 if "flag_keep" not in mut else 1
     s["cell_len"] = newlen if "no_shrink" not in mut or grow > 0 else s["cell_len"]
@@ -1106,7 +1122,7 @@ def create_model(kind, fam, s, mut=frozenset()):
         if words > s["mem_words"]:
             r = resize_model(s, words, mut)
             if r != 0:
-                return fail_with(r) if isinstance(r, int) else r
+                return fail_with(r) if strict_isinstance_int(r) else r
         if end > M64:
             return ("panic", msg["end"])
         s["flag"] += 1
@@ -1595,13 +1611,13 @@ def make_case(k):
     salt = rand_word(st)
     value = rand_word(st) if st.below(3) else st.below(1000)
     extra = st.pick((0, 0, 0, 1, 3))
-    c["stack"] = [rand_word(st) for _ in range(extra)] + ([salt] if kind == "create2" else []) + [length, offset, value]
+    c["stack"] = [rand_word(st) for _ in strict_range(extra)] + ([salt] if kind == "create2" else []) + [length, offset, value]
     if mode == 2:
         c["stack"] = c["stack"][len(c["stack"]) - st.below(n):] if kind == "create" else c["stack"][-st.below(3):] if st.below(2) else c["stack"][-3:]
     if mode == 14 and kind == "create2":  # salt missing
         c["stack"] = [length, offset, value]
     fill = min(c["cell_len"], MEMSZ)
-    c["membuf"] = bytes(st.take(min(fill, 1024))) + bytes((i * 7 + 3) & 0xff for i in range(max(0, fill - 1024)))
+    c["membuf"] = bytes(st.take(min(fill, 1024))) + bytes((i * 7 + 3) & 0xff for i in strict_range(max(0, fill - 1024)))
     c["gas"] = (1 << 64) - 1 if mode == 15 else 1 << 60
     if mode in (8, 9, 28, 29, 30, 31, 32, 33, 34, 35):
         c = edge_gas(c, st)
@@ -1710,7 +1726,7 @@ def rip_leas(image, start, end):
     """Every `lea disp32(%rip), reg` target inside [start, end): REX.W 8d with a rip-relative modrm."""
     code = image.code(start, end - start)
     out = []
-    for i in range(len(code) - 7):
+    for i in strict_range(len(code) - 7):
         if code[i] in (0x48, 0x4c) and code[i + 1] == 0x8d and code[i + 2] & 0xc7 == 0x05:
             disp = struct.unpack_from("<i", code, i + 3)[0]
             out.append((start + i, (start + i + 7 + disp) & M64, ((code[i + 2] >> 3) & 7) | ((code[i] & 4) << 1)))
@@ -1721,7 +1737,7 @@ def call_slots(image, start, end):
     """Every `call/jmp *disp32(%rip)` (ff 15 / ff 25) inside the function: the GOT slot it goes through."""
     code = image.code(start, end - start)
     out = []
-    for i in range(len(code) - 5):
+    for i in strict_range(len(code) - 5):
         if code[i] == 0xff and code[i + 1] in (0x15, 0x25):
             disp = struct.unpack_from("<i", code, i + 2)[0]
             out.append((start + i, (start + i + 6 + disp) & M64, "call" if code[i + 1] == 0x15 else "jmp"))
@@ -1804,13 +1820,13 @@ def digest(obs):
 
 
 def tag(x):
-    return x if isinstance(x, str) else (STATUS_NAMES.get(x, f"{x:#x}") if isinstance(x, int) else f"{x[0]}@{x[1]:#x}")
+    return x if isinstance(x, str) else (STATUS_NAMES.get(x, f"{x:#x}") if strict_isinstance_int(x) else f"{x[0]}@{x[1]:#x}")
 
 
 def evaluate(image, ext, mach, sh, rows, resize_rows):
     """Run every case on the machine code and on the model; returns counters and per-case digests."""
     bad, real_main, real_resize, classes = 0, [], [], {}
-    for k in range(N_MAIN):
+    for k in strict_range(N_MAIN):
         c = make_case(k)
         addr = HANDLERS[c["fam"]][c["kind"]]
         got = run_handler(sh, mach, c, addr)
@@ -1826,7 +1842,7 @@ def evaluate(image, ext, mach, sh, rows, resize_rows):
                 k, f"{addr:#x}", c["fam"], c["kind"], c["mode"], len(c["stack"]), c["spec"], c["gas"], got["gas"], tag(got["status"]),
                 got["stack_len"], got["words"], got["cost"], got["r190"], got["pend"][0], got["pend"][2],
                 ",".join(e[0] for e in got["events"]) or "-", digest(got)[:12], "yes" if ok else "NO")))
-    for k in range(N_RESIZE):
+    for k in strict_range(N_RESIZE):
         c = make_resize_case(k)
         got = run_resize(sh, mach, c)
         want = model_resize(c, sh, c["words"])
@@ -1899,8 +1915,8 @@ def code_sites(image, ext):
 
 def controls(image, ext, sh, real_main, real_resize):
     rows, detected, equivalent = [], 0, []
-    cases = [make_case(k) for k in range(CTL_MAIN)]
-    rz_cases = [make_resize_case(k) for k in range(CTL_RESIZE)]
+    cases = [make_case(k) for k in strict_range(CTL_MAIN)]
+    rz_cases = [make_resize_case(k) for k in strict_range(CTL_RESIZE)]
     for scope, name, text in MODEL_MUTANTS:
         mut, hit = frozenset((name,)), None
         if scope in ("main", "both"):

@@ -1,4 +1,57 @@
 """Compare node115 selected worker/wrapper/mode/exit routes with real Rust."""
+
+
+def _exact_json_loads(value):
+    if isinstance(value, (bytes, bytearray)):
+        text = bytes(value).decode("utf-8")
+    elif isinstance(value, str):
+        text = value
+    else:
+        raise TypeError(
+            f"exact JSON requires str or UTF-8 bytes, "
+            f"not {type(value).__name__}")
+    if text.startswith("\ufeff"):
+        raise ValueError("exact JSON refuses a byte-order mark")
+
+    def unique_object(pairs):
+        obj = {}
+        for key, item in pairs:
+            if key in obj:
+                raise ValueError(f"duplicate JSON object key: {key!r}")
+            obj[key] = item
+        return obj
+
+    def refuse_constant(name):
+        raise ValueError(f"non-finite JSON constant refused: {name}")
+
+    def finite_float(text_value):
+        number = float(text_value)
+        if number != number or abs(number) == float("inf"):
+            raise ValueError(
+                f"non-finite JSON number refused: {text_value}")
+        return number
+
+    parsed = json.loads(
+        text, object_pairs_hook=unique_object,
+        parse_constant=refuse_constant, parse_float=finite_float)
+
+    def refuse_surrogates(node):
+        if isinstance(node, str):
+            try:
+                node.encode("utf-8")
+            except UnicodeEncodeError:
+                raise ValueError(
+                    "exact JSON refuses lone-surrogate text") from None
+        elif isinstance(node, dict):
+            for key, item in node.items():
+                refuse_surrogates(key)
+                refuse_surrogates(item)
+        elif isinstance(node, list):
+            for item in node:
+                refuse_surrogates(item)
+
+    refuse_surrogates(parsed)
+    return parsed
 import argparse
 import hashlib
 import json
@@ -100,7 +153,7 @@ def inspect(binary):
  data=Path(binary).read_bytes()
  if len(data)!=105896032 or sha(data)!=native.SHA:raise ValueError('pinned node115 identity mismatch')
  record=native.analyze(data)
- if record!=json.loads((native.PACKET/'records.json').read_text()):raise ValueError('accepted static records changed')
+ if record!=_exact_json_loads((native.PACKET/'records.json').read_text()):raise ValueError('accepted static records changed')
  shared=cpu.Image(data)
  blocker={'shared_image':'target-independent sections and FDEs','file_backed_sections':len(shared.sections)}
  image=Image(data)
@@ -184,7 +237,7 @@ def build(binary,rustc,output):
     output=Path(output)
     need(not output.exists(),'output must be new')
     result=oracle(binary)
-    freeze=json.loads((PACKET/'FREEZE.json').read_text())
+    freeze=_exact_json_loads((PACKET/'FREEZE.json').read_text())
     need(sha(result['inputs'])==freeze['input_sha256'] and sha(result['expected'])==freeze['expected_sha256'],
          'frozen expectations differ before compiler')
     version=subprocess.check_output([str(rustc),'-Vv'],text=True)

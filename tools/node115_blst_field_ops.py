@@ -5,6 +5,18 @@ Decodes the helper bodies from the node #115 image bytes, executes them in a
 private integer x86-64 interpreter and compares every result with an
 independent arithmetic model.  The node binary itself is never executed.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_bin(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_bin() refuses bool packet integers")
+    return bin(value)
 import argparse
 import hashlib
 import json
@@ -162,7 +174,7 @@ def decode(code, addr):
         return mod, reg, ('m', base, index, scale, disp)
 
     def imm(n):
-        v = int.from_bytes(bytes(byte() for _ in range(n)), 'little')
+        v = int.from_bytes(bytes(byte() for _ in strict_range(n)), 'little')
         return _sx(v, 8 * n)
 
     def fmt_rm(rm, bits):
@@ -235,7 +247,7 @@ def decode(code, addr):
         op, args, text = 'mov', ('rm_i', rm, v, w), 'mov $%#x,%s' % (v & M64 if v < 0 else v, fmt_rm(rm, w))
     elif 0xb8 <= b <= 0xbf:
         r = (b & 7) | (rb << 3)
-        v = int.from_bytes(bytes(byte() for _ in range(8 if rex & 8 else 4)), 'little')
+        v = int.from_bytes(bytes(byte() for _ in strict_range(8 if rex & 8 else 4)), 'little')
         op, args, text = 'mov', ('rm_i', ('r', r), v, w), 'mov $%#x,%s' % (v, rname(r, w))
     elif b in (0xc1, 0xd1):
         mod, reg, rm = modrm()
@@ -334,7 +346,7 @@ class Cpu:
         self.cf = self.of = 0
         self.zf = int(r == 0)
         self.sf = r >> (w - 1) & 1
-        self.pf = 1 - bin(r & 0xFF).count("1") % 2  # PF: even parity of low byte
+        self.pf = 1 - strict_bin(r & 0xFF).count("1") % 2  # PF: even parity of low byte
 
     def alu(self, name, a, b, w):
         mask = (1 << w) - 1
@@ -357,7 +369,7 @@ class Cpu:
             return r
         self.zf = int(r == 0)
         self.sf = r >> top & 1
-        self.pf = 1 - bin(r & 0xFF).count("1") % 2  # PF: even parity of low byte
+        self.pf = 1 - strict_bin(r & 0xFF).count("1") % 2  # PF: even parity of low byte
         return r
 
     def cond(self, cc):
@@ -457,7 +469,7 @@ class Cpu:
                     r = (sv >> n) & ((1 << w) - 1)
                 self.zf = int(r == 0)
                 self.sf = r >> (w - 1) & 1
-                self.pf = 1 - bin(r & 0xFF).count("1") % 2
+                self.pf = 1 - strict_bin(r & 0xFF).count("1") % 2
                 if n == 1:
                     if name == 'shl':
                         self.of = self.sf ^ self.cf
@@ -478,7 +490,7 @@ class Cpu:
                 self.cf = int(v != 0)
                 self.zf = int(r == 0)
                 self.sf = r >> (w - 1) & 1
-                self.pf = 1 - bin(r & 0xFF).count("1") % 2
+                self.pf = 1 - strict_bin(r & 0xFF).count("1") % 2
                 self.of = int(v == 1 << (w - 1))
                 self.put(rm, w, r)
             else:
@@ -486,7 +498,7 @@ class Cpu:
                 self.of = int(r == (1 << (w - 1))) if name == 'inc' else int(r == (1 << (w - 1)) - 1)
                 self.zf = int(r == 0)
                 self.sf = r >> (w - 1) & 1
-                self.pf = 1 - bin(r & 0xFF).count("1") % 2
+                self.pf = 1 - strict_bin(r & 0xFF).count("1") % 2
                 self.put(rm, w, r)
         elif op == 'push':
             self.push(self.regs[a[0]])
@@ -584,7 +596,7 @@ class Rng:
 
     def bits(self, n):
         v = 0
-        for _ in range((n + 63) // 64):
+        for _ in strict_range((n + 63) // 64):
             v = (v << 64) | self.next()
         return v & ((1 << n) - 1)
 
@@ -695,7 +707,7 @@ def gen_case(rng, spec):
         if rng.next() % 6 == 0:
             b &= ~mask(width)
     else:
-        a = fp2_join(*[gen_element(rng, p) for _ in range(parts)], width) if parts == 2 else gen_element(rng, p)
+        a = fp2_join(*[gen_element(rng, p) for _ in strict_range(parts)], width) if parts == 2 else gen_element(rng, p)
         b = gen_element(rng, p)
     if kind == 'bin' and parts == 1:
         pick = rng.next() % 12
@@ -763,7 +775,7 @@ def run_case(cpu, spec, p, a, b, k):
     after = bytes(mem.windows[0][1])
     n = operand_bytes(spec)
     has_ret = spec[3] != 'chk'
-    for off in range(DATA_SIZE):
+    for off in strict_range(DATA_SIZE):
         if after[off] != before[off]:
             ad = DATA_BASE + off
             if not (has_ret and RET <= ad < RET + n):
@@ -900,7 +912,7 @@ def _batch_detects(code, spec, model=ref_model, seed=0):
     """True when at least one of CONTROL_BATCH cases disagrees, faults or breaks the ABI."""
     cpu = Cpu(code, None)
     rng = Rng(0xc0de + seed + sum(map(ord, spec[0])))
-    for _ in range(CONTROL_BATCH):
+    for _ in strict_range(CONTROL_BATCH):
         case = gen_case(rng, spec)
         try:
             ok, _, _ = verify_case(cpu, spec, *case, model=model)
@@ -989,7 +1001,7 @@ def collect(code):
         cpu.executed = set()
         passed = rax_checked = 0
         steps0 = cpu.steps
-        for i in range(CASES_PER_FUNCTION):
+        for i in strict_range(CASES_PER_FUNCTION):
             case = gen_case(rng, spec)
             ok, ret, rax = verify_case(cpu, spec, *case)
             passed += ok

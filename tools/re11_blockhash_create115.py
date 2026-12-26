@@ -34,6 +34,18 @@ callees are contract stubs that check or record their arguments).  It compares e
 the pure-Python reconstructions, and negative controls show that wrong reconstructions and
 corrupted code bytes are detected.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_bin(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_bin() refuses bool packet integers")
+    return bin(value)
 import argparse
 import hashlib
 import json
@@ -97,7 +109,7 @@ class Image:
                        if s["type"] != 8 and s["address"] and s["size"]]
         rela = next(s for s in self.secs if s["name"] == ".rela.dyn")
         self.relative, self.imports = {}, {}
-        for pos in range(rela["offset"], rela["offset"] + rela["size"], 24):
+        for pos in strict_range(rela["offset"], rela["offset"] + rela["size"], 24):
             where, info, addend = struct.unpack_from("<QQq", data, pos)
             if info & 0xffffffff == 8:
                 self.relative[where] = addend & M64
@@ -444,7 +456,7 @@ class Machine:
     def flags_logic(self, res, size):
         res &= (1 << size) - 1
         self.zf, self.sf, self.cf, self.of = res == 0, bool(res >> (size - 1)), False, False  # and/or/xor/test clear CF and OF
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
         return res
 
     def flags_add(self, a, b, size):
@@ -454,7 +466,7 @@ class Machine:
         hb = size - 1
         self.of = (a >> hb) == (b >> hb) and (res >> hb) != (a >> hb)
         self.zf, self.sf = res == 0, bool(res >> (size - 1))
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
         return res
 
     def flags_adc(self, a, b, size):
@@ -464,7 +476,7 @@ class Machine:
         hb = size - 1
         self.of = ((a >> hb) & 1) == ((b >> hb) & 1) and (res >> hb) != ((a >> hb) & 1)
         self.zf, self.sf = res == 0, bool(res >> hb)
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
         return res
 
     def flags_sbb(self, a, b, size):
@@ -474,7 +486,7 @@ class Machine:
         hb = size - 1
         self.of = ((a >> hb) & 1) != ((b >> hb) & 1) and (res >> hb) != ((a >> hb) & 1)
         self.zf, self.sf = res == 0, bool(res >> hb)
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
         return res
 
     def flags_sub(self, a, b, size):
@@ -483,7 +495,7 @@ class Machine:
         hb = size - 1
         self.of = (a >> hb) != (b >> hb) and (res >> hb) != (a >> hb)
         self.zf, self.sf = res == 0, bool(res >> (size - 1))
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
         return res
 
     def cond(self, code, va):
@@ -1399,7 +1411,7 @@ def bh_make_case(s, mode, entry):
             cur = bh_pick_cur(s)
     req = bh_pick_req(s, mode, cur)
     n = s.pick([1, 1, 2, 3]) if mode != "underflow" else 0
-    stack = [bh_rand_word(s) for _ in range(n - 1)] + ([req] if n else [])
+    stack = [bh_rand_word(s) for _ in strict_range(n - 1)] + ([req] if n else [])
     nb = s.pick([4, 8]) if mode == "small-table" else s.pick([32, 64]) if mode == "crowded" else s.pick([16, 16, 32, 64, 8])
     secret = int.from_bytes(s.take(8), "little")
     seed = int.from_bytes(s.take(8), "little") | 1
@@ -1407,20 +1419,20 @@ def bh_make_case(s, mode, entry):
     target = bh_key_bytes(num) if num is not None else None
     room = nb - 2 if nb < 16 else nb // 2
     others = []
-    for _ in range(s.below(min(room, 6) + 1)):
+    for _ in strict_range(s.below(min(room, 6) + 1)):
         k = bh_key_bytes((int.from_bytes(s.take(8), "little") if s.below(2) else (req - s.below(300)) & M64))
         if k != target and k not in others:
             others.append(k)
     order = [(k, bh_provided(int.from_bytes(k[:8], "little")) if s.below(3) else s.take(32)) for k in others]
     if target is not None and (mode in ("hit", "small-table") and s.below(4) or mode == "crowded" and s.below(2)):
         order.insert(s.below(len(order) + 1), (target, s.take(32) if s.below(2) else bytes(32)))
-    tombs = sorted({s.below(nb) for _ in range(s.below(3) if mode != "tombstone" else 2 + s.below(3))})
+    tombs = sorted({s.below(nb) for _ in strict_range(s.below(3) if mode != "tombstone" else 2 + s.below(3))})
     if len(tombs) + len(order) + 2 > nb:
         tombs = tombs[:max(0, nb - len(order) - 2)]
     decoys = []
     if target is not None and mode in ("pad-decoy", "h2-decoy", "tombstone") or s.below(5) == 0:
         h = bh_number_hash(num if num is not None else 0, secret, seed)
-        for _ in range(1 + s.below(2)):
+        for _ in strict_range(1 + s.below(2)):
             i = ((h & (nb - 1)) + s.below(min(nb, 16))) & (nb - 1)
             if i in tombs or any(i == j for j, _, _ in decoys) or len(decoys) + len(order) + len(tombs) + 2 >= nb:
                 continue
@@ -1436,7 +1448,7 @@ def bh_make_case(s, mode, entry):
         h = bh_number_hash(num, secret, seed)
         tombs = []
         decoys = [(((h & (nb - 1)) + k) & (nb - 1), s.pick([h >> 57, s.below(0x80)]),
-                   bh_key_bytes(((num ^ (1 << s.below(64))) & M64))) for k in range(32 if nb == 64 and s.below(2) else 16)]
+                   bh_key_bytes(((num ^ (1 << s.below(64))) & M64))) for k in strict_range(32 if nb == 64 and s.below(2) else 16)]
     c = {"entry": entry, "mode": mode, "cur": cur, "n": n, "stack": stack, "buckets_n": nb, "secret": secret,
          "seed": seed, "order": order, "tombs": tombs, "decoys": decoys}
     ctrl, buckets = bh_build_table(c)
@@ -1453,7 +1465,7 @@ def bh_make_case(s, mode, entry):
 def bh_all_cases():
     s = Stream("re11-blockhash-115")
     out = []
-    for k in range(BH_TOTAL):
+    for k in strict_range(BH_TOTAL):
         entry = BH_BH_DIRECT if (k // 16) % 4 == 3 else BH_BH_CACHED
         out.append(bh_make_case(s, BH_MODES[k % 16], entry))
     return out
@@ -2121,7 +2133,7 @@ def cr_install(m, image):
         dst, src, n = m.regs[7], m.regs[6], m.regs[2]
         if n > 0x400:
             fail("memcpy larger than the case bound")
-        for i in range(n):
+        for i in strict_range(n):
             m.store(dst + i, 1, m.load(src + i, 1))
         m.calls.append(("memcpy", dst, "stack" if cr_in_stack(m, src) else src, n))
         m.regs[0] = dst
@@ -2279,7 +2291,7 @@ def cr_make_case(st, op, k, vt):
          "divisor": st.pick((64,) * 6 + (1, 2, cr_r64(st) | 1, 0)), "state": st.pick((0, 100, 32000, cr_r64(st), M64))}
     c["I"], c["H"], c["P"] = I, H, P
     n = I["len"]
-    stack = {i: cr_rand_word(st) for i in range(max(0, n - 6), n)}
+    stack = {i: cr_rand_word(st) for i in strict_range(max(0, n - 6), n)}
     if n >= 2:
         stack[n - 2] = st.pick((st.below(0x100),) * 6 + (cr_rand_word(st), cr_r64(st), M64 - 0x20, 1 << 64))
     if n >= 3:
@@ -2326,7 +2338,7 @@ def cr_all_cases(vt):
     out = []
     for op in CR_OPS:
         st = Stream(f"re11-create-115/{cr_name(op)}")
-        out += [cr_make_case(st, op, k, vt) for k in range(CR_PER_BODY)]
+        out += [cr_make_case(st, op, k, vt) for k in strict_range(CR_PER_BODY)]
     return out
 
 

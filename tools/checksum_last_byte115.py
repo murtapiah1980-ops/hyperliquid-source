@@ -37,6 +37,12 @@ The Python model below implements the extend twice independently
 (bit-by-bit and table-driven) and cross-checks them on 2400 deterministic
 cases. The node binary is never executed.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
 import argparse
 import hashlib
 import json
@@ -299,11 +305,11 @@ def generate_cases(count=CASE_COUNT, seed=CASE_SEED):
     rng = random.Random(seed)
     cases = []
     for length in BOUNDARY_LENGTHS:
-        data = bytes(rng.randrange(256) for _ in range(length))
+        data = bytes(rng.randrange(256) for _ in strict_range(length))
         cases.append((data, rng.randrange(256)))
     while len(cases) < count:
         length = rng.randrange(0, 65)
-        data = bytes(rng.randrange(256) for _ in range(length))
+        data = bytes(rng.randrange(256) for _ in strict_range(length))
         cases.append((data, rng.randrange(256)))
     return cases[:count]
 

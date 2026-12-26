@@ -1,5 +1,11 @@
 #!/usr/bin/env python3
 """Regenerate one #115 instruction-bound decimal parser packet, without execution."""
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
 import argparse
 import hashlib
 import json
@@ -64,7 +70,7 @@ def parse_sections(d):
     entsize, count, names_index = struct.unpack_from('<HHH', d, 58)
     if entsize != 64 or not 0 < names_index < count or shoff + entsize*count > len(d):
         raise ValueError('invalid section table')
-    entries = [struct.unpack_from('<IIQQQQIIQQ', d, shoff+i*64) for i in range(count)]
+    entries = [struct.unpack_from('<IIQQQQIIQQ', d, shoff+i*64) for i in strict_range(count)]
     ns = entries[names_index]
     names = d[ns[4]:ns[4]+ns[5]]
     result = {}

@@ -25,6 +25,10 @@ Nothing here is inferred from symbol names, comments or upstream sources, and
 no behaviour of the captured code is executed or claimed.
 '''
 
+
+def _strict_zip(*iterables):
+    return zip(*iterables, strict=True)
+
 import hashlib
 import json
 import struct
@@ -440,7 +444,7 @@ def _exact_equal(recorded, expected):
                 and all(_exact_equal(recorded[key], expected[key]) for key in expected))
     if isinstance(expected, list):
         return (len(recorded) == len(expected)
-                and all(_exact_equal(a, b) for a, b in zip(recorded, expected)))
+                and all(_exact_equal(a, b) for a, b in _strict_zip(recorded, expected)))
     return recorded == expected
 
 

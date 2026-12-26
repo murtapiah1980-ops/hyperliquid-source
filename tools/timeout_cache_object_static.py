@@ -16,6 +16,18 @@ Location, byte pin or message fails verification rather
 than silently rewriting the packet.
 """
 
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
+
 import hashlib
 import json
 import re
@@ -242,7 +254,7 @@ def sections(data):
         if e_shstrndx == 0xffff:
             e_shstrndx = _sh0_link
     raw = []
-    for i in range(e_shnum):
+    for i in strict_range(e_shnum):
         off = e_shoff + i * e_shentsize
         name, typ, flags, addr, offset, size = struct.unpack_from(
             '<IIQQQQ', data, off)
@@ -299,7 +311,7 @@ def rel32_census(data, secs, targets):
     base = text_sec['addr']
     blob = data[text_sec['offset']:text_sec['offset'] + text_sec['size']]
     found = {t: [] for t in targets}
-    for i in range(len(blob) - 5):
+    for i in strict_range(len(blob) - 5):
         op = blob[i]
         if op in (0xe8, 0xe9):
             rel = struct.unpack_from('<i', blob, i + 1)[0]
@@ -316,7 +328,7 @@ def rip_census(data, secs, table, globals_map):
     blob = data[text_sec['offset']:text_sec['offset'] + text_sec['size']]
     found = {name: [] for name in globals_map}
     wanted = {g: name for name, g in globals_map.items()}
-    for i in range(len(blob) - 4):
+    for i in strict_range(len(blob) - 4):
         disp = struct.unpack_from('<i', blob, i)[0]
         tgt = base + i + 4 + disp
         if tgt in wanted:
@@ -326,8 +338,8 @@ def rip_census(data, secs, table, globals_map):
         rows = []
         for end in sorted(set(ends)):
             fde = fde_of(table, end - 1)
-            rows.append({'disp_end': hex(end),
-                         'in_body': hex(fde[0]) if fde else None})
+            rows.append({'disp_end': strict_hex(end),
+                         'in_body': strict_hex(fde[0]) if fde else None})
         out[name] = rows
     return out
 
@@ -365,7 +377,7 @@ def analyze(data):
         check(fde is not None and fde[0] == va,
               f'{role}: {va:#x} is not an FDE start')
         raw = va_slice(data, secs, va, fde[1] - va)
-        pinned[role] = {'va': hex(va), 'size': fde[1] - va,
+        pinned[role] = {'va': strict_hex(va), 'size': fde[1] - va,
                         'sha256': sha(raw)}
 
     calls = rel32_census(data, secs, [BODIES['refresh'],
@@ -379,8 +391,8 @@ def analyze(data):
         rows = []
         for site, kind in sorted(sites):
             fde = fde_of(table, site)
-            rows.append({'site': hex(site), 'kind': kind,
-                         'in_body': hex(fde[0]) if fde else None})
+            rows.append({'site': strict_hex(site), 'kind': kind,
+                         'in_body': strict_hex(fde[0]) if fde else None})
         call_records[names[tgt]] = rows
 
     rip = rip_census(data, secs, table, GLOBALS)
@@ -400,7 +412,7 @@ def analyze(data):
                 break
             hits.append(pos)
             pos += 1
-        stored[hex(va)] = hits
+        stored[strict_hex(va)] = hits
         check(not hits, f'stored pointer to {va:#x} appeared')
 
     rela = rela_map()
@@ -414,9 +426,9 @@ def analyze(data):
                   f'slot {slot:#x}: {got} != {want}')
         else:
             check(got == want, f'slot {slot:#x}: {got} != {want}')
-        slot_records[hex(slot)] = {'kind': got[0], 'value': got[1]}
+        slot_records[strict_hex(slot)] = {'kind': got[0], 'value': got[1]}
     addend_hits = sorted(
-        hex(off) for off, (kind, val) in rela.items()
+        strict_hex(off) for off, (kind, val) in rela.items()
         if kind == 'relative' and int(val, 16) in needles)
     check(not addend_hits, f'rela addend names a needle: {addend_hits}')
 
@@ -424,7 +436,7 @@ def analyze(data):
     for va, want in MESSAGES.items():
         raw = va_slice(data, secs, va, len(want))
         check(raw.decode() == want, f'message drift at {va:#x}')
-        messages[hex(va)] = want
+        messages[strict_hex(va)] = want
 
     locations = {}
     for struct_va, (path, line, col) in LOCATIONS.items():
@@ -442,14 +454,14 @@ def analyze(data):
         cl = struct.unpack_from('<I', meta, 12)[0]
         check(length == len(path) and ln == line and cl == col,
               f'Location meta drift at {struct_va:#x}')
-        locations[hex(struct_va)] = {'path': path, 'line': line,
+        locations[strict_hex(struct_va)] = {'path': path, 'line': line,
                                      'col': col}
 
     pins = {}
     for va, want_hex in PINS.items():
         raw = va_slice(data, secs, va, len(want_hex) // 2)
         check(raw.hex() == want_hex, f'pin drift at {va:#x}')
-        pins[hex(va)] = want_hex
+        pins[strict_hex(va)] = want_hex
 
     data_sec = secs['.data']
     block_lo = GLOBALS['lock_orphan']
@@ -458,9 +470,9 @@ def analyze(data):
           block_hi <= data_sec['addr'] + data_sec['size'],
           'globals block outside .data')
     initial = {}
-    for va in range(block_lo, block_hi, 8):
+    for va in strict_range(block_lo, block_hi, 8):
         raw = va_slice(data, secs, va, 8)
-        initial[hex(va)] = struct.unpack_from('<Q', raw, 0)[0]
+        initial[strict_hex(va)] = struct.unpack_from('<Q', raw, 0)[0]
     expected_initial = {
         '0x64fede0': 0, '0x64fede8': 0, '0x64fedf0': 4,
         '0x64fedf8': 0, '0x64fee00': 0, '0x64fee08': 0,
@@ -506,7 +518,7 @@ def frame_lines():
         ['readelf', '--debug-dump=frames', str(TARGET)],
         capture_output=True, text=True, check=True).stdout
     keep = []
-    wanted = {hex(va)[2:].zfill(16) for va in BODIES.values()}
+    wanted = {strict_hex(va)[2:].zfill(16) for va in BODIES.values()}
     for line in text.splitlines():
         m = re.search(r'pc=([0-9a-f]+)\.\.', line)
         if m and m.group(1) in wanted:

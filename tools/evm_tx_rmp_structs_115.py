@@ -15,6 +15,22 @@ recording contract stub (the callee's role is fixed by a role table for each cop
 call list with normalized arguments (struct offsets, stack copies, name texts, header counts), the 24-byte result
 record, the callee-saved registers and the untouched inputs. The binary is never executed.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_bin(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_bin() refuses bool packet integers")
+    return bin(value)
+
+
+def strict_isinstance_int(value):
+    return isinstance(value, int) and not isinstance(value, bool)
 import argparse
 import hashlib
 import json
@@ -69,7 +85,7 @@ class Image:
                        if s["type"] != 8 and s["address"] and s["size"]]
         rela = next(s for s in self.secs if s["name"] == ".rela.dyn")
         self.relative, self.imports = {}, {}
-        for pos in range(rela["offset"], rela["offset"] + rela["size"], 24):
+        for pos in strict_range(rela["offset"], rela["offset"] + rela["size"], 24):
             where, info, addend = struct.unpack_from("<QQq", data, pos)
             if info & 0xffffffff == 8:
                 self.relative[where] = addend & M64
@@ -429,7 +445,7 @@ class Machine:
     def flags_logic(self, res, size):
         res &= (1 << size) - 1
         self.zf, self.sf, self.cf, self.of = res == 0, bool(res >> (size - 1)), False, False
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0
         return res
 
     def flags_add(self, a, b, size):
@@ -439,7 +455,7 @@ class Machine:
         hb = size - 1
         self.of = (a >> hb) == (b >> hb) and (res >> hb) != (a >> hb)
         self.zf, self.sf = res == 0, bool(res >> (size - 1))
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0
         return res
 
     def flags_adc(self, a, b, size):
@@ -449,7 +465,7 @@ class Machine:
         hb = size - 1
         self.of = ((a >> hb) & 1) == ((b >> hb) & 1) and (res >> hb) != ((a >> hb) & 1)
         self.zf, self.sf = res == 0, bool(res >> hb)
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0
         return res
 
     def flags_sbb(self, a, b, size):
@@ -459,7 +475,7 @@ class Machine:
         hb = size - 1
         self.of = ((a >> hb) & 1) != ((b >> hb) & 1) and (res >> hb) != ((a >> hb) & 1)
         self.zf, self.sf = res == 0, bool(res >> hb)
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0
         return res
 
     def flags_sub(self, a, b, size):
@@ -468,7 +484,7 @@ class Machine:
         hb = size - 1
         self.of = (a >> hb) != (b >> hb) and (res >> hb) != (a >> hb)
         self.zf, self.sf = res == 0, bool(res >> (size - 1))
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0
         return res
 
     def cond(self, code, va):
@@ -1473,7 +1489,7 @@ def text_at(m, ptr, n):
     if n > 64:
         return ("long", ptr, n)
     try:
-        return bytes(m.load(ptr + i, 1) for i in range(n))
+        return bytes(m.load(ptr + i, 1) for i in strict_range(n))
     except Exception:
         return ("bad", ptr, n)
 
@@ -1633,7 +1649,7 @@ def all_cases(per_body=PER_BODY):
     out = []
     for va in sorted(BODIES):
         s = Stream(f"evm-tx-rmp-structs-115/{va:#x}")
-        for k in range(per_body):
+        for k in strict_range(per_body):
             out.append(make_case(s, va, k))
     return out
 
@@ -2041,7 +2057,7 @@ def inline_cases(per_body=PER_BODY):
     out = []
     for va in sorted(INLINE_BODIES):
         s = Stream(f"evm-tx-rmp-structs-115/inline/{va:#x}")
-        for k in range(per_body):
+        for k in strict_range(per_body):
             out.append(inline_case(s, va, k))
     return out
 
@@ -2155,7 +2171,7 @@ def call_text(rec):
             parts.append(f"S+{a[1]:#x}")
         elif isinstance(a, tuple) and a[0] in ("copy", "stack"):
             parts.append("stack:" + a[1].hex())
-        elif isinstance(a, int):
+        elif strict_isinstance_int(a):
             parts.append(f"{a:#x}")
         else:
             parts.append(str(a))

@@ -11,6 +11,16 @@ independently written Python reconstructions. Every conditional jump is flipped 
 caught, and deliberately wrong reconstructions are negative controls. The target is read,
 never executed. Every number in the output comes from ELF bytes or from these runs.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_isinstance_int(value):
+    return isinstance(value, int) and not isinstance(value, bool)
 import argparse
 import copy
 import hashlib
@@ -125,7 +135,7 @@ def trace_flag_address(image, start):
 def jcc_sites(image, start):
     rows = []
     for insn in body_insns(image, start)[2]:
-        if isinstance(insn.key, int) and 0x70 <= insn.key <= 0x7F:
+        if strict_isinstance_int(insn.key) and 0x70 <= insn.key <= 0x7F:
             rows.append((insn.va, insn.off + insn.size - 2))
         elif isinstance(insn.key, tuple) and len(insn.key) == 2 and insn.key[0] == 0x0F and 0x80 <= insn.key[1] <= 0x8F:
             rows.append((insn.va, insn.off + insn.size - 5))
@@ -225,7 +235,7 @@ class Machine(cpu.Machine):
         return super().two_byte(insn, key, bits, rexr, here)
 
     def bytes_at(self, at, n):
-        return [self.mem.get(at + i) for i in range(n)]
+        return [self.mem.get(at + i) for i in strict_range(n)]
 
     def call(self, target, where):
         _require_fields(self, "case", "roles", "log", "by_target")
@@ -572,7 +582,7 @@ def set_entries():
     leaf_pats = [(), ("<",), ("=",), (">",), ("<", ">")]
     for pat in ((), ("<",), ("=",), (">",), ("<", ">"), ("<", "=", ">"), (">", ">")):
         for lp in leaf_pats:
-            kids = list(range(1, len(pat) + 2))
+            kids = list(strict_range(1, len(pat) + 2))
             nodes = [{"keys": [key_for(r, 5) for r in pat], "kids": kids}]
             for _ in kids:
                 nodes.append({"keys": [key_for(r, 31) for r in lp], "kids": []})

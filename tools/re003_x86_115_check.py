@@ -17,6 +17,12 @@ Four comparisons, all offline on the ELF bytes (the binary is never executed):
     python3 tools/re003_x86_115_check.py --out <dir>
 """
 
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
 import argparse
 import collections
 import contextlib
@@ -318,8 +324,8 @@ def pick(cases, wanted):
     if type(wanted) is not int or wanted < 0:
         raise ValueError('pick requires exact nonnegative int wanted')
     if len(cases) <= wanted:
-        return list(range(len(cases)))
-    return sorted({index * len(cases) // wanted for index in range(wanted)})
+        return list(strict_range(len(cases)))
+    return sorted({index * len(cases) // wanted for index in strict_range(wanted)})
 
 
 def run_pass(module, image, adapter, count, chosen=None, limit=None, stop_at=None):
@@ -328,7 +334,7 @@ def run_pass(module, image, adapter, count, chosen=None, limit=None, stop_at=Non
     digests, matched = [], 0
     with recording(module.Machine, module.Memory, rec):
         cases, step = adapter(module, image, count)
-        indexes = chosen if chosen is not None else (list(range(len(cases))) if limit is None else pick(cases, limit))
+        indexes = chosen if chosen is not None else (list(strict_range(len(cases))) if limit is None else pick(cases, limit))
         for index in indexes:
             before = len(rec.runs)
             ok, result = step(cases[index])
@@ -694,13 +700,13 @@ def analyse():
         with bound(module, X):
             shared_digests, shared_matched, shared_rec, _, _ = run_pass(module, tool_image, ADAPTERS[name], count, chosen=indexes)
         same = sum(1 for a, b in zip(digests, shared_digests) if a == b)
-        for position in range(0, len(indexes), CASE_ROW_EVERY):
+        for position in strict_range(0, len(indexes), CASE_ROW_EVERY):
             case_rows.append((name, indexes[position], digests[position].hex(), shared_digests[position].hex(),
                               int(digests[position] == shared_digests[position])))
         tool_rows.append((name, available, len(indexes), rec.run_count, rec.steps, matched, shared_matched, same, shared_rec.run_count,
                           shared_rec.steps, decode_stats["executed"], decode_stats["different"], sweep["functions"], sweep["compared"],
                           sweep["tool_only_raises"], sweep["different"]))
-        battery = list(range(min(BATTERY, len(indexes)))) if ordered else pick(indexes, BATTERY)
+        battery = list(strict_range(min(BATTERY, len(indexes)))) if ordered else pick(indexes, BATTERY)
         chosen = [indexes[i] for i in battery]
         # the battery is re-run alone with the tool's own machine, so the reference does not depend on the cases skipped between its members
         battery_digests, _, _, _, _ = run_pass(module, tool_image, ADAPTERS[name], count, chosen=chosen)

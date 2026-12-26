@@ -19,6 +19,10 @@ No objdump or readelf output is parsed and the binary is never executed. Standar
     python3 tools/re014_funding_collect_115.py --out <dir>
 """
 
+
+def _strict_zip(*iterables):
+    return zip(*iterables, strict=True)
+
 import argparse
 import collections
 import hashlib
@@ -296,7 +300,7 @@ class Harness:
             self.machine.slots[MARK + slot] = hook
         for entry in (FOLD,) + BRIDGES:
             start, end = image.exact_fde(entry)
-            self.locs[entry] = {loc: name for loc, name in zip(panic_locations(image, start, end), ("A", "B"))}
+            self.locs[entry] = {loc: name for loc, name in _strict_zip(panic_locations(image, start, end), ("A", "B"))}
             self.targets[entry] = direct_targets(image, start, end)[:2]
 
     def expect(self, condition, text):
@@ -385,7 +389,7 @@ class Harness:
     def make_chain(self, label, caps):
         mem, arena = self.machine.memory, self.arena
         nodes = [arena.alloc(0x28) for _ in caps]
-        for index, (node, cap) in enumerate(zip(nodes, caps)):
+        for index, (node, cap) in enumerate(_strict_zip(nodes, caps)):
             buf = arena.alloc(24 * max(cap, 1))
             mem.write(node, 8, cap)
             mem.write(node + 8, 8, buf)
@@ -724,7 +728,7 @@ def twin_rows(image):
     left, right = decode_range(image, a0, a1), decode_range(image, b0, b1)
     rows = [("length", "%d" % (a1 - a0), "%d" % (b1 - b0), "")]
     rows.append(("instructions", str(len(left)), str(len(right)), ""))
-    for one, two in zip(left, right):
+    for one, two in _strict_zip(left, right):
         offset = one.va - a0
         if offset != two.va - b0:
             rows.append(("misaligned", "%#x" % offset, "%#x" % (two.va - b0), one.op))

@@ -1,5 +1,11 @@
 #!/usr/bin/env python3
 """Build real Rust composition and compare frozen Node115 scalar-record prefix-state cases."""
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
 import argparse, hashlib, importlib.util, json, os, subprocess, sys
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
@@ -112,7 +118,7 @@ def main():
    if x!=y:
     witnesses.append({'mode':mode,'charged':count,'limit':limit,'inputHex':source.hex(),'original':x,'corrupted':y});break
   assert witnesses
-  controls.append({'label':label,'imageVA':hex(va),'productionAuthenticationRejected':rejected,'witness':witnesses[0]})
+  controls.append({'label':label,'imageVA':strict_hex(va),'productionAuthenticationRejected':rejected,'witness':witnesses[0]})
  linux=[]
  if 'x86_64-unknown-linux-gnu' in run([a.rustc,'--print','target-list'],'target-list').stdout.decode():
   for opt in (0,3):

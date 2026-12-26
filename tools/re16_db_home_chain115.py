@@ -13,6 +13,10 @@ a chosen outcome).  Each case is compared with the pure-Python reconstruction `m
 symbolic call trace; negative controls show that wrong reconstructions and corrupted code bytes are caught.  Role
 names are inferences, not proven by any string.
 """
+
+
+def _strict_zip(*iterables):
+    return zip(*iterables, strict=True)
 import argparse
 import hashlib
 import json
@@ -1766,7 +1770,7 @@ def run_case(m, c, which):
     env = Env(m, c)
     env.install()
     regs = build_case_regions(m, c, which)
-    for k, v in zip(SAVED_REGS, SAVED):
+    for k, v in _strict_zip(SAVED_REGS, SAVED):
         m.regs[k] = v
     if which == "a":
         m.regs[7], m.regs[6] = OUT_AT, CTX_AT

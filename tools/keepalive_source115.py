@@ -4,6 +4,18 @@
 Static parsing only: this does not execute or emulate captured instructions.
 The two caller FDEs are context exports, not whole-function reconstructions.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
 import argparse
 import hashlib
 import json
@@ -87,11 +99,11 @@ class Image:
         rela, dynsym, dynstr = by['.rela.dyn'], by['.dynsym'], by['.dynstr']
         need(rela['size'] % 24 == 0 and dynsym['size'] % 24 == 0, 'malformed .rela.dyn/.dynsym')
         self.relative, self.named, self.relocations = {}, {}, {}
-        for pos in range(rela['offset'], rela['offset'] + rela['size'], 24):
+        for pos in strict_range(rela['offset'], rela['offset'] + rela['size'], 24):
             where, info, addend = struct.unpack_from('<QQq', data, pos)
             kind, sym = info & 0xffffffff, info >> 32
             need(where not in self.relocations, 'duplicate RELA destination')
-            self.relocations[where] = {'slot': hex(where), 'kind': kind, 'symbol_index': sym, 'addend': addend, 'file_offset': pos, 'raw_hex': data[pos:pos+24].hex()}
+            self.relocations[where] = {'slot': strict_hex(where), 'kind': kind, 'symbol_index': sym, 'addend': addend, 'file_offset': pos, 'raw_hex': data[pos:pos+24].hex()}
             if kind == 8:
                 self.relative[where] = addend
             elif kind in (6, 7):
@@ -210,7 +222,7 @@ def bound_semantics(im, all_rows):
         need(im.read(s['publish'],5)==bytes([0x48,0x89,0x44,0x24,s['error_rsp']]), 'error publication slot')
         need(im.read(s['drop_call']-5,5)==bytes([0x48,0x8b,0x7c,0x24,s['error_rsp']]), 'post-log error reloaded')
         need(all(v in all_rows for k,v in s.items() if k not in ('owner','error_rsp','drop_target','trace_cell')), 'stage instruction boundary')
-        stages.append({k: (v if k=='error_rsp' else hex(v)) for k,v in s.items()})
+        stages.append({k: (v if k=='error_rsp' else strict_hex(v)) for k,v in s.items()})
     for va, value in CALLER_ANCHORS.items():
         need(im.read(va,len(bytes.fromhex(value))).hex()==value, 'caller field/order/predicate anchor changed')
     return stages
@@ -234,10 +246,10 @@ def inspect(data, authenticate=True, check_body_hashes=True):
         frame = [f for f in frames if f['start'] == start and f['end'] == end]
         need(len(frame) == 1, 'unique FDE'); frame = frame[0]
         fraw, craw = frame_bytes(im, frame['fde']), frame_bytes(im, frame['cie'])
-        body_records.append({'start': hex(start), 'end': hex(end), 'role': role,
+        body_records.append({'start': strict_hex(start), 'end': strict_hex(end), 'role': role,
                              'bytes': len(raw), 'sha256': sha(raw), 'instructions': len(rows),
                              'fde': frame, 'fde_raw_hex': fraw.hex(), 'cie_raw_hex': craw.hex(),
-                             'rows': [{'va': hex(i.address), 'bytes': bytes(i.bytes).hex(),
+                             'rows': [{'va': strict_hex(i.address), 'bytes': bytes(i.bytes).hex(),
                                        'mnemonic': i.mnemonic, 'operands': i.op_str} for i in rows]})
     for name, slot in IMPORTS.items():
         need(im.named.get(name) == [slot], 'named import identity')
@@ -253,17 +265,17 @@ def inspect(data, authenticate=True, check_body_hashes=True):
                 slot = i.address + i.size + struct.unpack_from('<i', bytes(i.bytes), 2)[0]
                 names = [n for n, s in IMPORTS.items() if s == slot]
                 need(len(names) == 1, 'helper call closure')
-                observed.append(names[0]);helper_calls.append({'va': hex(i.address), 'slot': hex(slot), 'symbol': names[0]})
+                observed.append(names[0]);helper_calls.append({'va': strict_hex(i.address), 'slot': strict_hex(slot), 'symbol': names[0]})
         need(observed == ['setsockopt'] * 3 + ['__errno_location'], 'helper import order')
     rela = next(s for s in im.secs if s['name'] == '.rela.dyn')
     relocation_rows = []
     needed_slots = set(IMPORTS.values()) | set(LOCATIONS) | set(METADATA)
     for slot, (record, _, _, _) in METADATA.items():
         needed_slots.update(record + k for k in range(0, 0x78, 8) if record + k in im.relative)
-    for at in range(rela['offset'], rela['offset'] + rela['size'], 24):
+    for at in strict_range(rela['offset'], rela['offset'] + rela['size'], 24):
         where, info, addend = struct.unpack_from('<QQq', data, at)
         if any(where < slot + 8 and slot < where + 8 for slot in needed_slots):
-            relocation_rows.append({'file_offset': at, 'where': hex(where), 'info': info, 'addend': addend,
+            relocation_rows.append({'file_offset': at, 'where': strict_hex(where), 'info': info, 'addend': addend,
                                     'raw_hex': data[at:at + 24].hex()})
     for slot in needed_slots:
         hits = [r for r in relocation_rows if int(r['where'], 16) < slot + 8 and slot < int(r['where'], 16) + 8]
@@ -276,7 +288,7 @@ def inspect(data, authenticate=True, check_body_hashes=True):
         need(im.relative.get(va) == path, 'Location path relocation')
         need(im.read(va + 8, 16) == struct.pack('<QII', length, line, col), 'Location length/line/column')
         raw = im.read(path, length)
-        locations.append({'va': hex(va), 'path_va': hex(path), 'path': raw.decode(), 'line': line, 'column': col,
+        locations.append({'va': strict_hex(va), 'path_va': strict_hex(path), 'path': raw.decode(), 'line': line, 'column': col,
                           'raw_hex': im.read(va, 24).hex(), 'path_sha256': sha(raw)})
     metadata = []
     for slot, (record, path, length, line) in METADATA.items():
@@ -285,20 +297,20 @@ def inspect(data, authenticate=True, check_body_hashes=True):
         need(struct.unpack('<Q', im.read(record + 0x68, 8))[0] == length, 'tracing source path length')
         need(struct.unpack('<I', im.read(record + 0xc, 4))[0] == line, 'tracing source line')
         raw = im.read(path, length)
-        metadata.append({'initial_slot': hex(slot), 'record_va': hex(record), 'path_va': hex(path),
+        metadata.append({'initial_slot': strict_hex(slot), 'record_va': strict_hex(record), 'path_va': strict_hex(path),
                          'path': raw.decode(), 'line': line, 'record_raw_hex': im.read(record, 0x78).hex(),
-                         'initial_relocations': {hex(record + k): hex(im.relative[record + k])
+                         'initial_relocations': {strict_hex(record + k): strict_hex(im.relative[record + k])
                                                  for k in range(0, 0x78, 8) if record + k in im.relative}})
     stages = bound_semantics(im, all_rows)
     references = []
     for va, i in all_rows.items():
         if i.mnemonic in ('call','jmp'):
-            row = {'site':hex(va),'mnemonic':i.mnemonic,'operands':i.op_str}
+            row = {'site':strict_hex(va),'mnemonic':i.mnemonic,'operands':i.op_str}
             if i.operands[0].type == X86_OP_IMM:
-                row['direct_target'] = hex(i.operands[0].imm)
+                row['direct_target'] = strict_hex(i.operands[0].imm)
             elif i.operands[0].type == X86_OP_MEM and i.operands[0].mem.base == X86_REG_RIP:
                 slot=va+i.size+i.operands[0].mem.disp
-                row['slot']=hex(slot);row['binding']=im.relocations.get(slot)
+                row['slot']=strict_hex(slot);row['binding']=im.relocations.get(slot)
             else: row['boundary']='opaque runtime indirect target'
             references.append(row)
     level_slot=0x64df748;level_word=0x64fee60
@@ -309,10 +321,10 @@ def inspect(data, authenticate=True, check_body_hashes=True):
         address=int(row['path_va'],16);length=len(bytes.fromhex(row.get('path_hex',''))) if 'path_hex' in row else len(row['path'].encode())
         need(not any(address-7<=slot<address+length for slot in im.relocations), 'Location path relocation overlap')
     return {'target_sha256': TARGET_SHA, 'stages':stages,'calls_and_jumps':references,
-            'initial_level':{'slot':hex(level_slot),'target':hex(level_word),'raw_hex':im.read(level_word,8).hex(),'binding':im.relocations[level_slot],'runtime_constant_claimed':False},
+            'initial_level':{'slot':strict_hex(level_slot),'target':strict_hex(level_word),'raw_hex':im.read(level_word,8).hex(),'binding':im.relocations[level_slot],'runtime_constant_claimed':False},
             'bodies': body_records, 'helper_calls': helper_calls,
-            'direct_calls': {hex(k): list(map(hex, v)) for k, v in calls.items()},
-            'imports': {n: hex(s) for n, s in IMPORTS.items()}, 'relocations': relocation_rows, 'locations': locations, 'tracing_metadata': metadata,
+            'direct_calls': {strict_hex(k): list(map(hex, v)) for k, v in calls.items()},
+            'imports': {n: strict_hex(s) for n, s in IMPORTS.items()}, 'relocations': relocation_rows, 'locations': locations, 'tracing_metadata': metadata,
             'scope': '454 complete helper bytes, 6106 caller-context bytes and 412 drop-context bytes; only keepalive continuation and reached lowtag2 drop path',
             'captured_execution': False, 'instruction_emulation': False}
 
@@ -324,7 +336,7 @@ def export(args):
     commands = []
     for start, (end, _, _) in BODIES.items():
         for name, exe in [('gnu', args.objdump), ('llvm', args.llvm_objdump)]:
-            argv = [str(exe), '-d', '--start-address=' + hex(start), '--stop-address=' + hex(end)]
+            argv = [str(exe), '-d', '--start-address=' + strict_hex(start), '--stop-address=' + strict_hex(end)]
             argv += ['-M', 'intel', '--insn-width=16'] if name == 'gnu' else ['--x86-asm-syntax=intel']
             argv.append(str(args.target))
             p = subprocess.run(argv, capture_output=True)

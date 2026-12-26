@@ -1,5 +1,11 @@
 #!/usr/bin/env python3
 """Reproduce a bounded, static node #115 instruction and caller record."""
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
 import argparse
 import hashlib
 import json
@@ -109,7 +115,7 @@ def scan(data, text):
             va = TEXT_START + p-lo
             target = va+5+struct.unpack_from('<i', data, p+1)[0]
             if target == START:
-                found.append({'va': va, 'opcode': hex(opcode), 'target': target})
+                found.append({'va': va, 'opcode': strict_hex(opcode), 'target': target})
             p += 1
     return sorted(found, key=lambda x: x['va'])
 

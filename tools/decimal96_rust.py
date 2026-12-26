@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
 """Build and compare independently authored Rust; no captured code execution."""
+
+
+def _strict_zip(*iterables):
+    return zip(*iterables, strict=True)
 import argparse
 import json
 import os
@@ -111,7 +115,7 @@ def build(args):
         execute(name+'-link', [args.rustc, out/'driver.rs', '--extern', CRATE+'='+str(library), '-o', driver, *flags])
         actual = execute(name+'-run', [driver, out/'inputs.tsv'])
         native.need(len(actual.splitlines()) == static['cases'], 'missing output rows')
-        mismatches = sum(a != b for a, b in zip(actual.splitlines(), expected.splitlines()))
+        mismatches = sum(a != b for a, b in _strict_zip(actual.splitlines(), expected.splitlines()))
         native.need(mismatches > 0 if mutant else actual == expected, 'value comparator result unexpected')
         tests = folder/'tests.exe'
         execute(name+'-test-build', [args.rustc, '--crate-name', CRATE, '--test', src, '-o', tests, *flags])

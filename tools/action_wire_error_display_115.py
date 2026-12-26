@@ -8,6 +8,24 @@ node's template interpreter with a length-prefixed message template. The binary 
 a concrete x86-64 subset emulator interprets the original bytes, and an independent symbolic
 model (arm shape -> text / template / argument sources) predicts every observable result.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
+
+
+def strict_chr(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_chr() refuses bool packet integers")
+    return chr(value)
 import argparse
 import hashlib
 import json
@@ -57,7 +75,7 @@ class Image:
         self.secs = [s for s in elf_index.sections(data) if s['type'] != 8 and s.get('flags', 2) & 2]
         self.rel = {}
         rela = [s for s in self.secs if s['name'] == '.rela.dyn'][0]
-        for o in range(rela['offset'], rela['offset'] + rela['size'], 24):
+        for o in strict_range(rela['offset'], rela['offset'] + rela['size'], 24):
             off, info, addend = struct.unpack_from('<QQq', data, o)
             if info & 0xffffffff == 8:
                 self.rel[off] = addend & M64
@@ -79,7 +97,7 @@ class Image:
 
     def read(self, va, n):
         _require_fields(self, 'patch', 'secs', 'data')
-        return bytes(self.byte(va + i) for i in range(n))
+        return bytes(self.byte(va + i) for i in strict_range(n))
 
     def q(self, va):
         _require_fields(self, 'rel', 'patch', 'secs', 'data')
@@ -226,12 +244,12 @@ class Machine:
         if not (STACK_LOW <= a and a + len(b) <= SP0 + 0x40):
             raise Reject('store outside stack %#x' % a)
         self.stack[a - STACK_LOW:a - STACK_LOW + len(b)] = b
-        self.written.update(range(a, a + len(b)))
+        self.written.update(strict_range(a, a + len(b)))
 
     def run(self, va, limit=64):
         img, st = self.img, {'r': self.r}
         r = self.r
-        for _ in range(limit):
+        for _ in strict_range(limit):
             d = decode(img, va)
             nxt, op = va + d['len'], d['op']
             if op == 'mov_ld':
@@ -431,7 +449,7 @@ def arm_row(img, tag, va):
 
 def table_targets(img):
     out = []
-    for t in range(SLOTS):
+    for t in strict_range(SLOTS):
         rel = struct.unpack('<i', img.read(TABLE_VA + 4 * t, 4))[0]
         out.append(TABLE_VA + rel)
     return out
@@ -528,7 +546,7 @@ def check(img, rows, tags, variants):
     """Compare model and emulator; return (cases, mismatches)."""
     cases = bad = 0
     for tag in tags:
-        for v in range(variants):
+        for v in strict_range(variants):
             p = payload_for(tag, v)
             body = bytearray(p)
             body[0:2] = tag.to_bytes(2, 'little')
@@ -586,9 +604,9 @@ def model_mutants(rows):
         if any(a[1][0] == 'si' for a in r[4]):
             put('immediate-bit-flip', r[0], r[:4] + (tuple((a[0], ('si', a[1][1] ^ 1)) if a[1][0] == 'si' else a for a in r[4]),))
             break
-    m = [(rows[(i + 1) % SLOTS][2:]) for i in range(SLOTS)]
-    out.append(('tag-shift-by-one', [(i, rows[i][1]) + m[i] for i in range(SLOTS)]))
-    out.append(('tag-wrap-417', [rows[i % 417] for i in range(SLOTS)]))
+    m = [(rows[(i + 1) % SLOTS][2:]) for i in strict_range(SLOTS)]
+    out.append(('tag-shift-by-one', [(i, rows[i][1]) + m[i] for i in strict_range(SLOTS)]))
+    out.append(('tag-wrap-417', [rows[i % 417] for i in strict_range(SLOTS)]))
     mm = list(rows)
     mm[100], mm[200] = (100, rows[100][1]) + rows[200][2:], (200, rows[200][1]) + rows[100][2:]
     out.append(('swap-two-tags', mm))
@@ -663,7 +681,7 @@ def byte_mutants(img, rows, targets):
 def run_controls(img, rows, targets):
     results = []
     for name, m in model_mutants(rows):
-        cases, bad = check(img, m, range(SLOTS), 2)
+        cases, bad = check(img, m, strict_range(SLOTS), 2)
         results.append(('model', name, cases, bad))
     for name, patch in byte_mutants(img, rows, targets):
         if name == 'reloc-addend-patch':
@@ -682,7 +700,7 @@ def run_controls(img, rows, targets):
             results.append(('bytes', name, cases, bad))
             continue
         img.patch = patch
-        cases, bad = check(img, rows, range(SLOTS), 2)
+        cases, bad = check(img, rows, strict_range(SLOTS), 2)
         img.patch = {}
         results.append(('bytes', name, cases, bad))
     for tag in (418, 500, 0xffff):
@@ -703,7 +721,7 @@ def run_controls(img, rows, targets):
 def esc(b):
     if type(b) is not bytes:
         raise ValueError('esc requires exact bytes operand')
-    return ''.join(chr(c) if 32 <= c < 127 and c != 92 else '\\x%02x' % c for c in b)
+    return ''.join(strict_chr(c) if 32 <= c < 127 and c != 92 else '\\x%02x' % c for c in b)
 
 
 GOT_ENTRY_SLOT = 0x64e28a0   # RELATIVE slot whose addend is the display body (observed in RE-001 as well)
@@ -788,7 +806,7 @@ def build(data):
     rows = build_model(img)
     first = [r for r in rows if r[2] == 'T'][0][0]
     INTERP[0] = emulate(img, first, payload_for(first, 0))[1]
-    cases, bad = check(img, rows, range(SLOTS), VARIANTS)
+    cases, bad = check(img, rows, strict_range(SLOTS), VARIANTS)
     ctl = run_controls(img, rows, targets)
     return img, rows, targets, start, end, cases, bad, ctl
 
@@ -879,10 +897,10 @@ def render(img, rows, targets, start, end, cases, bad, ctl):
                     break
                 va += d['len']
             break
-    summary = dict(binary_sha256=DIGEST, entry=hex(ENTRY), body_end=hex(end), body_bytes=end - start, table_va=hex(TABLE_VA),
+    summary = dict(binary_sha256=DIGEST, entry=strict_hex(ENTRY), body_end=strict_hex(end), body_bytes=end - start, table_va=strict_hex(TABLE_VA),
                    slots=SLOTS, distinct_arms=len(share), str_tags=kinds['S'], template_tags=kinds['T'],
                    argument_sources=dict(sorted(srcs.items())), formatter_functions=len(fns),
-                   template_interpreter_slot=hex(gp), template_interpreter_target=hex(img.q(gp)),
+                   template_interpreter_slot=strict_hex(gp), template_interpreter_target=strict_hex(img.q(gp)),
                    cases=cases, mismatches=bad, variants_per_tag=VARIANTS,
                    negative_controls=len(ctl), negative_detected=sum(1 for c in ctl if c[3]))
     files['summary.json'] = json.dumps(summary, indent=1, sort_keys=True) + '\n'

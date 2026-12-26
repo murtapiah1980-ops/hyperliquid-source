@@ -1,4 +1,8 @@
 """Node115 qualified ready-vector identity relation; captured artifacts stay inert."""
+
+
+def _strict_zip(*iterables):
+    return zip(*iterables, strict=True)
 from pathlib import Path
 import hashlib,json,random,struct,subprocess
 import evm_amount_scale as engine
@@ -70,7 +74,7 @@ def evaluate(m,rows,key,counter,enabled,offset=0):
  raw(kp,bytes([0xa5])*40);m.store(kp,8,bp);m.store(kp+8,8,len(key[0]));m.store(kp+16,4,key[1]);m.store(kp+24,8,key[2]);raw(bp,key[0])
  for i,row in enumerate(rows):
   at=rp+56*i;data=bp+256*(i+1);raw(at,bytes([0x5a+i])*56);m.store(at,8,data);m.store(at+8,8,len(row[0]));m.store(at+16,4,row[1]);m.store(at+24,8,row[2]);raw(data,row[0])
- for r,v in zip((engine.RDI,engine.RSI,engine.RDX,engine.RCX,engine.R8,engine.R9),(engine.BUFFER,rp,len(rows),kp,counter,enabled)):m.setreg(r,v)
+ for r,v in _strict_zip((engine.RDI,engine.RSI,engine.RDX,engine.RCX,engine.R8,engine.R9),(engine.BUFFER,rp,len(rows),kp,counter,enabled)):m.setreg(r,v)
  require(m.run(0x100000,limit=20000)==engine.RET_MAGIC,'Own return failed')
  for r,v in saved.items():require(m.known[r]==engine.MASK and m.regs[r]==v,'Saved register changed')
  flag=m.load(engine.BUFFER,8);return [m.load(engine.BUFFER+8*i,8) for i in range(3)] if flag else [0]
@@ -86,7 +90,7 @@ def project(code,rows,key,counter,enabled):
  kp=raw_record(*key,0xa5)
  for row in rows:
   rp=raw_record(*row,0x5a)
-  if all(rp[f['record_offset']:f['record_offset']+f['width']]==kp[i:i+f['width']] for f,i in zip(p['fields'],input_offsets)) and row[0]==key[0]:return dict(selected_path=True,value=True,counter=counter)
+  if all(rp[f['record_offset']:f['record_offset']+f['width']]==kp[i:i+f['width']] for f,i in _strict_zip(p['fields'],input_offsets)) and row[0]==key[0]:return dict(selected_path=True,value=True,counter=counter)
  return dict(selected_path=True,value=False,counter=counter)
 
 def native_record(data):

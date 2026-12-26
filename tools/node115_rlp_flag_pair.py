@@ -1,5 +1,17 @@
 #!/usr/bin/env python3
 """Static Node115 flag/two-word evidence, never executes the capture."""
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
 import argparse
 import hashlib
 import json
@@ -42,7 +54,7 @@ def decoded(data, secs, start, end):
     instructions=list(Cs(CS_ARCH_X86,CS_MODE_64).disasm(raw,start))
     if sum(i.size for i in instructions)!=len(raw):
         raise ValueError("Incomplete Capstone partition")
-    return [{"address":hex(i.address),"bytes":i.bytes.hex(),
+    return [{"address":strict_hex(i.address),"bytes":i.bytes.hex(),
              "mnemonic":i.mnemonic,"operands":i.op_str} for i in instructions]
 
 def gnu_rows(text):
@@ -60,12 +72,12 @@ def gnu_rows(text):
 def relocations(data):
     sh=struct.unpack_from("<Q",data,40)[0]
     size,n,ni=struct.unpack_from("<HHH",data,58)
-    rows=[struct.unpack_from("<IIQQQQIIQQ",data,sh+i*size) for i in range(n)]
+    rows=[struct.unpack_from("<IIQQQQIIQQ",data,sh+i*size) for i in strict_range(n)]
     result={}
     for s in rows:
         if s[1]!=4: continue
         if s[5]%24: raise ValueError("Invalid RELA section extent")
-        for off in range(s[4],s[4]+s[5],24):
+        for off in strict_range(s[4], s[4]+s[5], 24):
             slot,info,addend=struct.unpack_from("<QQq",data,off)
             if slot not in SLOTS: continue
             if slot in result: raise ValueError("Duplicate relevant relocation")
@@ -77,7 +89,7 @@ def relocations(data):
                 name=data[at:data.index(b"\0",at)].decode()
             result[slot]=(info&0xffffffff,name,addend)
     if result!=SLOTS: raise ValueError("Indirect helper relocation changed")
-    return {hex(k):list(v) for k,v in sorted(result.items())}
+    return {strict_hex(k):list(v) for k,v in sorted(result.items())}
 
 def facts(data):
     if len(data)!=105896032 or hashlib.sha256(data).hexdigest()!=TARGET:
@@ -98,7 +110,7 @@ def facts(data):
         if owner is None: raise ValueError("Caller outside declared owners")
         rows=decoded(data,secs,owner["start"],owner["end"])
         ins=next((r for r in rows if int(r["address"],16)==address),None)
-        if ins is None or ins["mnemonic"]!="call" or ins["operands"]!=hex(target):
+        if ins is None or ins["mnemonic"]!="call" or ins["operands"]!=strict_hex(target):
             raise ValueError("Unqualified direct call")
     literal=b"invalid bool value, must be 0 or 1"
     s=next(s for s in secs if s["type"]!=8 and
@@ -120,7 +132,7 @@ def verify(data, packet=PACKET):
         total+=len(expected)
     recorded=json.loads((packet/"records.json").read_text())
     if (recorded["targetSha256"]!=TARGET or recorded["relocations"]!=slots
-        or recorded["directCalls"]!=[[hex(a),hex(t)] for a,t in CALLS]
+        or recorded["directCalls"]!=[[strict_hex(a),strict_hex(t)] for a,t in CALLS]
         or recorded["sourceBase"]!="05bc2de303c05525b71e7e257426e741bc66a390"
         or recorded["coordinates"]!="linked ELF VA before load bias"
         or recorded["normalizationMasks"]!=[]
@@ -147,13 +159,13 @@ def collect(artifact, packet, objdump):
         (packet/(label+".capstone.json")).write_bytes(
             (json.dumps(rows,indent=2)+"\n").encode())
         command=[str(objdump),"-d","-Mintel","--insn-width=16",
-                 "--start-address="+hex(start),"--stop-address="+hex(end),str(relative)]
+                 "--start-address="+strict_hex(start),"--stop-address="+strict_hex(end),str(relative)]
         p=subprocess.run(command,cwd=ROOT,stdout=subprocess.PIPE,stderr=subprocess.PIPE,
                          check=True,timeout=30)
         (packet/(label+".objdump")).write_bytes(p.stdout)
         if p.stderr: raise ValueError("Unexpected GNU stderr")
     records={"targetSha256":TARGET,"coordinates":"linked ELF VA before load bias",
-             "relocations":slots,"directCalls":[[hex(a),hex(t)] for a,t in CALLS],
+             "relocations":slots,"directCalls":[[strict_hex(a),strict_hex(t)] for a,t in CALLS],
              "gnuVersion":version.splitlines()[0],"capstoneBindingVersion":capstone.__version__,
              "sourceBase":"05bc2de303c05525b71e7e257426e741bc66a390",
              "normalizationMasks":[],"capturedCodeExecuted":False}

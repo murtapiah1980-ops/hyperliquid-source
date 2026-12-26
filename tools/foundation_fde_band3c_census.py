@@ -1,5 +1,11 @@
 #!/usr/bin/env python3
 """Re-derive the node #115 FDE census for .text starts in band 3c."""
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
 import argparse
 import hashlib
 import json
@@ -296,14 +302,14 @@ def derive(target):
             raise AssertionError('FDE %x CIE pointer does not name CIE %x' %
                                  (fde['fde'], fde['cie']))
         evidence_rows.append({
-            'fde_va': hex(fde['fde']), 'cie_va': hex(fde['cie']),
-            'start': hex(start), 'end': hex(end), 'body_size': len(body),
+            'fde_va': strict_hex(fde['fde']), 'cie_va': strict_hex(fde['cie']),
+            'start': strict_hex(start), 'end': strict_hex(end), 'body_size': len(body),
             'body_sha256': sha256(body), 'instruction_count': instruction_count,
             'decoded_bytes': decoded_bytes, 'fde_sha256': sha256(fde_raw),
             'cie_sha256': sha256(cie_raw),
         })
         raw_frame_lines.append('fde=%s cie=%s range=%s..%s bytes=%d fde_raw=%s' %
-                               (hex(fde['fde']), hex(fde['cie']), hex(start), hex(end),
+                               (strict_hex(fde['fde']), strict_hex(fde['cie']), strict_hex(start), strict_hex(end),
                                 len(fde_raw), fde_raw.hex()))
     smallest = min(evidence_rows, key=lambda row: (row['body_size'], int(row['start'], 16)))
     start, end = int(smallest['start'], 16), int(smallest['end'], 16)
@@ -317,8 +323,8 @@ def derive(target):
     evidence = {
         'packet': PACKET_NAME, 'target': 'node115', 'target_size': TARGET_SIZE,
         'target_sha256': target_sha, 'component_allocation': 'foundation',
-        'band': {'start': hex(BAND_START), 'end': hex(BAND_END), 'rule': 'FDE start in half-open band'},
-        'text': {'address': hex(text['address']), 'offset': hex(text['offset']), 'size': hex(text['size'])},
+        'band': {'start': strict_hex(BAND_START), 'end': strict_hex(BAND_END), 'rule': 'FDE start in half-open band'},
+        'text': {'address': strict_hex(text['address']), 'offset': strict_hex(text['offset']), 'size': strict_hex(text['size'])},
         'fde_count': len(evidence_rows), 'fdes': evidence_rows,
         'smallest': {'start': smallest['start'], 'end': smallest['end'],
                      'body_size': smallest['body_size'], 'body_sha256': smallest['body_sha256'],
@@ -519,12 +525,12 @@ def main():
         evidence, frames, window, tools = derive(args.target)
         write_packet(Path(args.packet), evidence, frames, window, tools)
         print('wrote fdes=%d band=%s..%s smallest=%s..%s' %
-              (evidence['fde_count'], hex(BAND_START), hex(BAND_END),
+              (evidence['fde_count'], strict_hex(BAND_START), strict_hex(BAND_END),
                evidence['smallest']['start'], evidence['smallest']['end']))
     else:
         evidence = verify(args.packet, args.target)
         print('verified fdes=%d band=%s..%s smallest=%s..%s' %
-              (evidence['fde_count'], hex(BAND_START), hex(BAND_END),
+              (evidence['fde_count'], strict_hex(BAND_START), strict_hex(BAND_END),
                evidence['smallest']['start'], evidence['smallest']['end']))
 
 

@@ -1,5 +1,11 @@
 #!/usr/bin/env python3
 """Verify the selected node #115 replay timer f64 input pointer flow; never run the target."""
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
 import argparse
 import hashlib
 import json
@@ -139,7 +145,7 @@ def verify(data, authenticate=True):
             raise ValueError(f'expected one R_X86_64_RELATIVE relocation at {slot:#x}')
         return matches[0]
 
-    slots = {hex(slot): relocation_at(slot) for slot in (0x64e0f70, 0x64e0f78)}
+    slots = {strict_hex(slot): relocation_at(slot) for slot in (0x64e0f70, 0x64e0f78)}
     if slots['0x64e0f70']['addend'] != 0x15ed960:
         raise ValueError('f64-to-time conversion slot target changed')
     if slots['0x64e0f78']['addend'] != 0x162a9a0:

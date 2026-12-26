@@ -1,5 +1,17 @@
 #!/usr/bin/env python3
 """Bind one node #115 leaf from authenticated ELF bytes, without executing it."""
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
 import argparse
 import hashlib
 import json
@@ -70,7 +82,7 @@ def decode(body):
         op = bytes.fromhex(row['bytes'])
         if op[0] in (0x72, 0x74, 0x75, 0x77):
             dest = row['address'] + 2 + int.from_bytes(op[1:2], 'little', signed=True)
-            if dest not in boundaries or row['instruction'].split()[-1] != hex(dest):
+            if dest not in boundaries or row['instruction'].split()[-1] != strict_hex(dest):
                 raise ValueError('invalid branch target')
     return rows
 
@@ -91,7 +103,7 @@ def validate_sections(data):
     strings = section(strings_index)
     table = data[strings[4]:strings[4] + strings[5]]
     found = {}
-    for i in range(count):
+    for i in strict_range(count):
         row = section(i)
         end = table.find(b'\0', row[0])
         if end < 0:

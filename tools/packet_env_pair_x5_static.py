@@ -30,6 +30,12 @@ identity, owner, pin, slot and audit mismatches all raise before any
 packet file is regenerated.
 """
 
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
 import hashlib
 import json
 import struct
@@ -117,7 +123,7 @@ def parse_loads(data):
     phentsize = struct.unpack_from('<H', data, 0x36)[0]
     phnum = struct.unpack_from('<H', data, 0x38)[0]
     loads = []
-    for i in range(phnum):
+    for i in strict_range(phnum):
         p_type, _flags, offset, vaddr, _paddr, filesz, _memsz, _al = \
             struct.unpack_from('<IIQQQQQQ', data, phoff + i * phentsize)
         if p_type == 1:
@@ -158,7 +164,7 @@ def sections(data):
         if shstrndx == 0xffff:
             shstrndx = _sh0_link
     raw = []
-    for i in range(shnum):
+    for i in strict_range(shnum):
         vals = struct.unpack_from('<IIQQQQIIQQ', data,
                                   shoff + i * shentsize)
         raw.append(vals)
@@ -208,7 +214,7 @@ def relocations(data):
     sec = sections(data)['.rela.dyn']
     off, size = sec['offset'], sec['size']
     out = {}
-    for p in range(off, off + size, 24):
+    for p in strict_range(off, off + size, 24):
         r_offset, r_info, r_addend = struct.unpack_from('<QQq', data, p)
         if (r_info & 0xffffffff) == 8:  # R_X86_64_RELATIVE
             out[r_offset] = r_addend & 0xffffffffffffffff
@@ -294,7 +300,7 @@ def stored_copies(data, value):
         phoff = struct.unpack_from('<Q', data, 0x20)[0]
         phentsize = struct.unpack_from('<H', data, 0x36)[0]
         phnum = struct.unpack_from('<H', data, 0x38)[0]
-        for i in range(phnum):
+        for i in strict_range(phnum):
             p_type, flags, off2, va2 = struct.unpack_from(
                 '<IIQQ', data, phoff + i * phentsize)
             if p_type == 1 and va2 == vaddr and off2 == offset:

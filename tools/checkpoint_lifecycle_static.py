@@ -1,5 +1,11 @@
 #!/usr/bin/env python3
 """Digest-bound node115 checkpoint command preparation; never executes the target."""
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
 import argparse
 import hashlib
 import json
@@ -112,34 +118,34 @@ def analyze(data):
             cursor += insn.size
             if insn.mnemonic == 'call':
                 operand = insn.operands[0]
-                row = {'pc': hex(insn.address), 'raw': insn.bytes.hex(), 'operand': insn.op_str}
+                row = {'pc': strict_hex(insn.address), 'raw': insn.bytes.hex(), 'operand': insn.op_str}
                 if operand.type == X86_OP_IMM:
-                    row['direct_target'] = hex(operand.imm)
+                    row['direct_target'] = strict_hex(operand.imm)
                 result['calls'].append(row)
             for operand in insn.operands:
                 if operand.type == X86_OP_MEM and operand.mem.base == X86_REG_RIP:
                     address = insn.address + insn.size + operand.mem.disp
-                    row = {'pc': hex(insn.address), 'raw': insn.bytes.hex(), 'address': hex(address)}
+                    row = {'pc': strict_hex(insn.address), 'raw': insn.bytes.hex(), 'address': strict_hex(address)}
                     if address in relocs:
                         info, addend = relocs[address]
-                        row['relocation'] = {'info': info, 'addend': hex(addend)}
+                        row['relocation'] = {'info': info, 'addend': strict_hex(addend)}
                         if info == 8:
                             try:
                                 _, source = read(addend, 17)
                                 if source == b'db/src/db_home.rs':
                                     _, loc = read(address + 8, 16)
                                     length, line, column = struct.unpack('<QII', loc)
-                                    result['locations'].append({'pc': hex(insn.address), 'slot': hex(address),
+                                    result['locations'].append({'pc': strict_hex(insn.address), 'slot': strict_hex(address),
                                                                 'length': length, 'line': line, 'column': column})
                             except ValueError:
                                 pass
                     result['rip_bindings'].append(row)
         if cursor != end:
             raise ValueError('incomplete decode')
-        result['owners'].append({'start': hex(start), 'end': hex(end), 'file_offset': offset,
+        result['owners'].append({'start': strict_hex(start), 'end': strict_hex(end), 'file_offset': offset,
                                  'bytes': len(body), 'instructions': len(insns),
                                  'sha256': hashlib.sha256(body).hexdigest(), 'fde': frame})
-    result['literals'] = {hex(a): read(a, n)[1].hex() for a, n in
+    result['literals'] = {strict_hex(a): read(a, n)[1].hex() for a, n in
                           [(0x434739, 14), (0x44f3c9, 18), (0x465a05, 7)]}
     return result
 

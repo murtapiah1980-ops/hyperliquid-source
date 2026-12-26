@@ -87,6 +87,18 @@ Answers, all static and re-derived by analyze() below:
     structures and lack the flag/xchg companions; the
     four-instruction template is what discriminates.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
 import hashlib
 import json
 import re
@@ -507,7 +519,7 @@ def read(va, data, size=None):
             end = (section['offset'] + section['size'] if size is None
                    else offset + size)
             return offset, bytes(data[offset:end])
-    raise ValueError(hex(va))
+    raise ValueError(strict_hex(va))
 
 
 def check(condition, message):
@@ -533,8 +545,8 @@ def owners(data):
         check((start, end) in extents, f'missing FDE {role}')
         offset, body = read(start, data, end - start)
         check(sha(body) == digest, f'body hash mismatch {role}')
-        records[role] = {'start': hex(start), 'end': hex(end),
-                         'file_offset': hex(offset),
+        records[role] = {'start': strict_hex(start), 'end': strict_hex(end),
+                         'file_offset': strict_hex(offset),
                          'bytes': end - start, 'sha256': digest}
     return records
 
@@ -549,7 +561,7 @@ def check_pins(data):
                        len(bytes.fromhex(expected))]
             check(got.hex() == expected,
                   f'byte pin mismatch {role} at {va:#x}')
-        records[role] = {hex(va): expected for va, expected in rows}
+        records[role] = {strict_hex(va): expected for va, expected in rows}
     return records
 
 
@@ -557,7 +569,7 @@ def rela_entries(data):
     secs = sections(data)
     dyn = next(s for s in secs if s['name'] == '.rela.dyn')
     out = {}
-    for i in range(dyn['size'] // 24):
+    for i in strict_range(dyn['size'] // 24):
         off, info, add = struct.unpack_from(
             '<QQq', data, dyn['offset'] + i * 24)
         out.setdefault(off, []).append((info & 0xffffffff,
@@ -601,8 +613,8 @@ def slots(data):
         rows = rela.get(slot)
         check(bool(rows), f'slot {name} {slot:#x} has no relocation')
         typ, sym, add = rows[0]
-        record = {'slot': hex(slot), 'type': typ,
-                  'target': hex(add) if typ == 8 else None}
+        record = {'slot': strict_hex(slot), 'type': typ,
+                  'target': strict_hex(add) if typ == 8 else None}
         if name in SLOT_TARGETS:
             check(typ == 8 and add == SLOT_TARGETS[name],
                   f'slot {name} target mismatch')
@@ -636,7 +648,7 @@ def location_at(data, rel, va):
         return None
     if text.endswith('.rs') and all(32 <= ord(c) < 127
                                     for c in text):
-        return {'record': hex(va), 'file': text,
+        return {'record': strict_hex(va), 'file': text,
                 'line': line, 'col': col}
     return None
 
@@ -655,7 +667,7 @@ def scoped_location_census(data):
     check(len(found) == 1,
           f'scoped.rs location census: {len(found)} records')
     loc = found[0]
-    check(loc['record'] == hex(SCOPED_LOCATION_RECORD),
+    check(loc['record'] == strict_hex(SCOPED_LOCATION_RECORD),
           'scoped.rs location record moved')
     check(loc['line'] == 60 and loc['col'] == 9,
           'scoped.rs location is not 60:9')
@@ -671,7 +683,7 @@ def panic_message(data):
     start, end, _ = OWNERS['scope_panic_stub']
     _, body = read(start, data, end - start)
     targets = []
-    for i in range(len(body) - 7):
+    for i in strict_range(len(body) - 7):
         if (body[i] in (0x48, 0x4c) and body[i + 1] == 0x8d
                 and (body[i + 2] & 0xc7) == 0x05):
             disp = struct.unpack_from('<i', body, i + 3)[0]
@@ -680,9 +692,9 @@ def panic_message(data):
           'stub does not reference the panic message')
     check(SCOPED_LOCATION_RECORD in targets,
           'stub does not reference the scoped location')
-    return {'va': hex(PANIC_MESSAGE_VA),
+    return {'va': strict_hex(PANIC_MESSAGE_VA),
             'len': PANIC_MESSAGE_LEN, 'text': text,
-            'stub_lea_targets': [hex(t) for t in targets]}
+            'stub_lea_targets': [strict_hex(t) for t in targets]}
 
 
 def text_section(data):
@@ -724,13 +736,13 @@ def spawn_census(data):
         i = j + 1
     check(sorted(hits) == EXPECTED_SPAWNS,
           'spawn inc census mismatch: '
-          f'{[hex(x) for x in sorted(hits)]}')
+          f'{[strict_hex(x) for x in sorted(hits)]}')
     records = []
     for start in EXPECTED_SPAWNS:
         f = by_start[start]
         _, body = read(start, data, f['end'] - start)
         stub_calls = []
-        for k in range(len(body) - 5):
+        for k in strict_range(len(body) - 5):
             if body[k] == 0xe8:
                 rel32 = struct.unpack_from('<i', body, k + 1)[0]
                 if start + k + 5 + rel32 == STUB:
@@ -740,10 +752,10 @@ def spawn_census(data):
         check(len(stub_calls) == 1,
               f'spawn {start:#x} stub calls {len(stub_calls)}')
         records.append({
-            'start': hex(start), 'end': hex(f['end']),
+            'start': strict_hex(start), 'end': strict_hex(f['end']),
             'bytes': f['end'] - start, 'sha256': sha(body),
-            'inc_site': hex(hits[start][0]),
-            'stub_call_site': hex(stub_calls[0]),
+            'inc_site': strict_hex(hits[start][0]),
+            'stub_call_site': strict_hex(stub_calls[0]),
         })
     return records
 
@@ -770,15 +782,15 @@ def payload_drop_census(data):
         starts &= set(grouped[name])
     check(sorted(starts) == EXPECTED_PD,
           'payload drop census mismatch: '
-          f'{[hex(x) for x in sorted(starts)]}')
+          f'{[strict_hex(x) for x in sorted(starts)]}')
     records = []
     for start in EXPECTED_PD:
-        row = {'start': hex(start)}
+        row = {'start': strict_hex(start)}
         for name in PD_PATTERNS:
             sites = grouped[name][start]
             check(len(sites) == 1,
                   f'pd {start:#x} {name} count {len(sites)}')
-            row[name] = hex(sites[0])
+            row[name] = strict_hex(sites[0])
         records.append(row)
     return records
 
@@ -791,8 +803,8 @@ _JUMP = re.compile(r'^j[a-z]+\s+([0-9a-f]+)\s')
 
 def objdump_range(data, start, end):
     text = subprocess.run(
-        ['objdump', '-d', '--start-address', hex(start),
-         '--stop-address', hex(end), str(TARGET)],
+        ['objdump', '-d', '--start-address', strict_hex(start),
+         '--stop-address', strict_hex(end), str(TARGET)],
         check=True, capture_output=True, text=True).stdout
     return text.replace(str(TARGET), SNAPSHOT, 1)
 
@@ -823,10 +835,10 @@ def audit_call_site(data, owner_start, owner_end, site, spawn):
         check(not (xor_va + 3 <= target <= site),
               f'jump into audited window at {site:#x}: '
               f'target {target:#x}')
-    return {'spawn': hex(spawn), 'site': hex(site),
-            'owner_start': hex(owner_start),
-            'owner_end': hex(owner_end),
-            'xor_r9_site': hex(xor_va), 'r9_null': True}
+    return {'spawn': strict_hex(spawn), 'site': strict_hex(site),
+            'owner_start': strict_hex(owner_start),
+            'owner_end': strict_hex(owner_end),
+            'xor_r9_site': strict_hex(xor_va), 'r9_null': True}
 
 
 def call_site_census(data):
@@ -834,7 +846,7 @@ def call_site_census(data):
     by_start, owner = fde_map(data)
     spawn_set = set(EXPECTED_SPAWNS)
     sites = []
-    for i in range(len(text) - 5):
+    for i in strict_range(len(text) - 5):
         if text[i] in (0xe8, 0xe9):
             rel32 = struct.unpack_from('<i', text, i + 1)[0]
             dst = base + i + 5 + rel32
@@ -859,7 +871,7 @@ def indirect_reference_census(data):
     spawn_set = set(EXPECTED_SPAWNS)
     slot_calls = 0
     lea_refs = 0
-    for i in range(len(text) - 7):
+    for i in strict_range(len(text) - 7):
         if text[i] == 0xff and text[i + 1] == 0x15:
             disp = struct.unpack_from('<i', text, i + 2)[0]
             slot = base + i + 6 + disp
@@ -894,7 +906,7 @@ def decrement_census(data):
     base, text = text_section(data)
     direct = []
     slot_sites = []
-    for i in range(len(text) - 6):
+    for i in strict_range(len(text) - 6):
         if text[i] == 0xe8:
             rel32 = struct.unpack_from('<i', text, i + 1)[0]
             if base + i + 5 + rel32 == OWNERS['scope_decrement'][0]:
@@ -907,8 +919,8 @@ def decrement_census(data):
     check(slot_sites == [0x5c82d46],
           f'decrement slot call sites: {slot_sites}')
     return {'direct_calls': 0,
-            'slot': hex(SLOTS['scope_decrement']),
-            'slot_call_sites': [hex(s) for s in slot_sites],
+            'slot': strict_hex(SLOTS['scope_decrement']),
+            'slot_call_sites': [strict_hex(s) for s in slot_sites],
             'sole_caller': 'scope_panic_stub'}
 
 
@@ -919,7 +931,7 @@ def caller_locations(data):
         start, end, _ = OWNERS[role]
         _, body = read(start, data, end - start)
         found = {}
-        for i in range(len(body) - 7):
+        for i in strict_range(len(body) - 7):
             if (body[i] in (0x48, 0x4c) and body[i + 1] == 0x8d
                     and (body[i + 2] & 0xc7) == 0x05):
                 disp = struct.unpack_from('<i', body, i + 3)[0]

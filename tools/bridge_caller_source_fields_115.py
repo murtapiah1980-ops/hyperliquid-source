@@ -2,6 +2,18 @@
 """Record the node115 tag-4/tag-5 bridge caller source spans; never execute the target."""
 from __future__ import annotations
 
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
+
 import argparse
 import hashlib
 import json
@@ -117,7 +129,7 @@ def relative_relocations(data: bytes, rows: list[dict]) -> dict[int, tuple[int, 
     require(rela["offset"] + rela["size"] <= len(data),
             "malformed .rela.dyn extent")
     result = {}
-    for off in range(rela["offset"], rela["offset"] + rela["size"], 24):
+    for off in strict_range(rela["offset"], rela["offset"] + rela["size"], 24):
         slot, info, addend = struct.unpack_from("<QQq", data, off)
         result[slot] = (info >> 32, info & 0xFFFFFFFF, addend)
     return result
@@ -205,16 +217,16 @@ def collect(binary: Path) -> dict:
         "analysis": {"decoder": "Capstone", "version": CAPSTONE_VERSION,
                      "coordinates": "ELF virtual address and file offset",
                      "execution": "static decode only; captured executable was not run"},
-        "outer_helper": {"slot": hex(OUTER_SLOT), "relocation_type": 8,
-                         "symbol_index": 0, "target": hex(OUTER_HELPER)},
+        "outer_helper": {"slot": strict_hex(OUTER_SLOT), "relocation_type": 8,
+                         "symbol_index": 0, "target": strict_hex(OUTER_HELPER)},
         "tag4_preparer": {"slot": hex(0x64E8CB8), "relocation_type": 8,
                            "symbol_index": 0, "target": hex(0x364CC80),
                            "call_site": hex(0x44D6ADE)},
         "tag4_followup_helper": {"target": hex(0x46E1CB0),
                                  "call_site": hex(0x44D6D2E),
                                  "arguments": ["rsp+0x10", "rsp+0x170"]},
-        "tagged_constructor": {"slot": hex(CONSTRUCTOR_SLOT), "relocation_type": 8,
-                               "symbol_index": 0, "target": hex(CONSTRUCTOR)},
+        "tagged_constructor": {"slot": strict_hex(CONSTRUCTOR_SLOT), "relocation_type": 8,
+                               "symbol_index": 0, "target": strict_hex(CONSTRUCTOR)},
         "functions": functions,
         "instructions": instructions,
         "source_spans": span_facts,

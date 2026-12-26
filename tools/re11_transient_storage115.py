@@ -19,6 +19,18 @@ executed) and compares every case with one pure-Python reconstruction, including
 and both probes.  Negative controls show that wrong reconstructions and corrupted code bytes are
 detected.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_bin(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_bin() refuses bool packet integers")
+    return bin(value)
 import argparse
 import hashlib
 import json
@@ -82,7 +94,7 @@ class Image:
                        if s["type"] != 8 and s["address"] and s["size"]]
         rela = next(s for s in self.secs if s["name"] == ".rela.dyn")
         self.relative, self.imports = {}, {}
-        for pos in range(rela["offset"], rela["offset"] + rela["size"], 24):
+        for pos in strict_range(rela["offset"], rela["offset"] + rela["size"], 24):
             where, info, addend = struct.unpack_from("<QQq", data, pos)
             if info & 0xffffffff == 8:
                 self.relative[where] = addend & M64
@@ -429,7 +441,7 @@ class Machine:
     def flags_logic(self, res, size):
         res &= (1 << size) - 1
         self.zf, self.sf, self.cf, self.of = res == 0, bool(res >> (size - 1)), False, False
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
         return res
 
     def flags_add(self, a, b, size):
@@ -439,7 +451,7 @@ class Machine:
         hb = size - 1
         self.of = (a >> hb) == (b >> hb) and (res >> hb) != (a >> hb)
         self.zf, self.sf = res == 0, bool(res >> (size - 1))
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
         return res
 
     def flags_adc(self, a, b, size):
@@ -449,7 +461,7 @@ class Machine:
         hb = size - 1
         self.of = ((a >> hb) & 1) == ((b >> hb) & 1) and (res >> hb) != ((a >> hb) & 1)
         self.zf, self.sf = res == 0, bool(res >> hb)
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
         return res
 
     def flags_sbb(self, a, b, size):
@@ -459,7 +471,7 @@ class Machine:
         hb = size - 1
         self.of = ((a >> hb) & 1) != ((b >> hb) & 1) and (res >> hb) != ((a >> hb) & 1)
         self.zf, self.sf = res == 0, bool(res >> hb)
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
         return res
 
     def flags_sub(self, a, b, size):
@@ -468,7 +480,7 @@ class Machine:
         hb = size - 1
         self.of = (a >> hb) != (b >> hb) and (res >> hb) != (a >> hb)
         self.zf, self.sf = res == 0, bool(res >> (size - 1))
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
         return res
 
     def cond(self, code, va):
@@ -1111,7 +1123,7 @@ def layout(nb, entries, tombs, decoys):
         mem[at + len(key):at + len(key) + len(payload)] = payload
     if 0xff not in ctrl:
         fail("table has no EMPTY slot")
-    for i in range(nb):
+    for i in strict_range(nb):
         mem[ctrl_off + i] = ctrl[i]
     for i in range(16):
         mem[ctrl_off + nb + i] = ctrl[i % nb]
@@ -1239,7 +1251,7 @@ def flip_key(s, key):
 
 def decoys_for(s, h, nb, tombs, mk, n):
     out = []
-    for _ in range(n):
+    for _ in strict_range(n):
         i = ((h & (nb - 1)) + s.below(16)) & (nb - 1)
         if i not in tombs and all(i != j for j, _, _ in out):
             out.append((i, h >> 57, mk()))
@@ -1250,7 +1262,7 @@ def inner_map(s, seed, want_key, mode, target):
     nb = s.pick([16, 16, 32, 64])
     secret = int.from_bytes(s.take(8), "little")
     keys = []
-    for _ in range(s.below(5) if mode != "cluster" or not target else s.below(nb // 2)):
+    for _ in strict_range(s.below(5) if mode != "cluster" or not target else s.below(nb // 2)):
         k = rand_word(s)
         if k != want_key and k not in keys:
             keys.append(k)
@@ -1260,7 +1272,7 @@ def inner_map(s, seed, want_key, mode, target):
             keys.append(near)
     if target and mode not in ("inner-miss", "near-key"):
         keys.insert(s.below(len(keys) + 1), want_key)
-    tombs = sorted({s.below(nb) for _ in range(s.below(4))})
+    tombs = sorted({s.below(nb) for _ in strict_range(s.below(4))})
     h = key_hash(want_key, secret, seed)
     decoys = []
     if target and (mode in ("decoy", "cluster") or s.below(4) == 0):
@@ -1287,7 +1299,7 @@ def make_case(s, mode, op):
     seed = int.from_bytes(s.take(8), "little") | 1
     target = rand_addr(s)
     n = s.pick([1, 1, 2, 3, 5]) if s.below(12) else s.pick([0, 1])
-    stack = [rand_word(s) for _ in range(n)]
+    stack = [rand_word(s) for _ in strict_range(n)]
     want_key = stack[-1] if stack else rand_word(s)
     others = []
     while len(others) < s.below(5):
@@ -1303,7 +1315,7 @@ def make_case(s, mode, op):
     if present:
         order.insert(s.below(len(order) + 1), target)
     maps = {a: inner_map(s, seed, want_key, mode, a == target) for a in order}
-    tombs = sorted({s.below(nb) for _ in range(s.below(4))})
+    tombs = sorted({s.below(nb) for _ in strict_range(s.below(4))})
     h = addr_hash(target, secret, seed)
     decoys = []
     if mode in ("decoy", "outer-miss") or s.below(4) == 0:
@@ -1333,7 +1345,7 @@ def make_case(s, mode, op):
 def all_cases():
     s = Stream("re11-transient-storage-115")
     out = []
-    for k in range(TOTAL):
+    for k in strict_range(TOTAL):
         op = TSTORE_OP if (k // 10) % 4 == 3 else TLOAD_OP
         out.append(make_case(s, MODES[k % 10], op))
     return out

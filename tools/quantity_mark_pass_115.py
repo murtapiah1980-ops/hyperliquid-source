@@ -13,6 +13,18 @@ model are the negative controls.
     python3 tools/quantity_mark_pass_115.py --out <dir>
 """
 
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_abs(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_abs() refuses bool packet integers")
+    return abs(value)
+
 import argparse
 import hashlib
 import json
@@ -93,7 +105,7 @@ def round_away(x):
         raise ValueError('round_away requires exact numeric x')
     if x != x or x in (math.inf, -math.inf):
         return x
-    a = abs(x)
+    a = strict_abs(x)
     f = math.floor(a)
     r = f + 1.0 if a - f >= 0.5 else float(f)
     return math.copysign(r, x)
@@ -105,8 +117,8 @@ def mark_count(mark, scale, mut):
     prod = float(mark) * scale
     r = round_away(prod)
     if "round_half_even" in mut:
-        r = float(round(prod)) if prod == prod and abs(prod) != math.inf else prod
-    if "round_floor" in mut and r == r and abs(r) != math.inf:
+        r = float(round(prod)) if prod == prod and strict_abs(prod) != math.inf else prod
+    if "round_floor" in mut and r == r and strict_abs(r) != math.inf:
         r = float(math.floor(prod))
     x = r if r > 0.0 else 0.0
     if x == math.inf:
@@ -143,7 +155,7 @@ def model(c, mut=()):
     first = c.dexes[0]
     scale0 = (c.scale + -1.0) + 1.0 if "scale_plain" not in mut else c.scale
     inserted = 0
-    for i in range(d["count"]):
+    for i in strict_range(d["count"]):
         if d["id"] * 10000 > M64:
             return ev, ("panic", "key-mul")
         key = d["id"] * 10000 + i
@@ -479,7 +491,7 @@ def gen_case(seed):
     nel = rng.randint(0, 5)
     names = [HYPE, PURR, b"ETHX", b"BT", b"PURR"]
     c.elems = []
-    for _ in range(nel):
+    for _ in strict_range(nel):
         dec = rng.choice([0, 1, 2, 3, 4, 5, 6, 6, 6, 3, 7, 9])
         nm = rng.choice(names)
         ln = 4 if len(nm) == 4 and rng.random() < 0.9 else rng.choice([3, 5, 4])
@@ -488,13 +500,13 @@ def gen_case(seed):
     special = seed % 211 == 3 or seed % 223 == 9
     ndex = 2 if special else rng.choice([1, 1, 2, 3])
     c.dexes = []
-    for n in range(ndex):
+    for n in strict_range(ndex):
         did = c.arg2_id if n == 0 else rng.choice([0, 1, 2, 3, 40, 77])
         count = nel if n == 0 else rng.choice([0, 1, 2, 3, 3, 4, 5])
         clean = special and n == 1
         if clean:
             did, count = (1844674407370955, 1700) if seed % 211 == 3 else (1844674407370956, 2)
-        keys = [did * 10000 + i for i in range(count)] if did * 10000 < (1 << 64) and count <= 8 else []
+        keys = [did * 10000 + i for i in strict_range(count)] if did * 10000 < (1 << 64) and count <= 8 else []
         pairs = []
         for k in keys:
             if rng.random() < 0.85:
@@ -641,7 +653,7 @@ def compare(harness, c, mut=(), strict=True):
 def corpus(count):
     if type(count) is not int:
         raise ValueError('corpus requires exact int count')
-    return [gen_case(seed) for seed in range(1, count + 1)]
+    return [gen_case(seed) for seed in strict_range(1, count + 1)]
 
 
 def write_lines(path, lines):

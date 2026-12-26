@@ -11,6 +11,24 @@ the comparison notices. No objdump or readelf output is parsed and the binary is
     python3 tools/node_env_args_115.py --out <dir>
 """
 
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
+
+
+def strict_chr(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_chr() refuses bool packet integers")
+    return chr(value)
+
 import argparse
 import hashlib
 import json
@@ -80,7 +98,7 @@ def utf8_error(data):
         else:
             return i, 1
         j = i + 1
-        for step in range(need):
+        for step in strict_range(need):
             if j >= n:
                 return i, None
             c = data[j]
@@ -150,7 +168,7 @@ class Spec:
                 return ("panic", self.log)
             cap = argc
         rows = []
-        for i in range(argc):
+        for i in strict_range(argc):
             entry = case.argv[i] if i < len(case.argv) else None
             if entry is None:
                 break
@@ -265,9 +283,9 @@ class Harness:
         memory = machine.memory
         memory.reset(USED)
         machine.xmm = [core.POISON | core.POISON << 64] * 16
-        memory.put_bytes(HEAP_BASE, bytes(((i * 7) ^ (i >> 8)) & 0xFF or 1 for i in range(USED)))
+        memory.put_bytes(HEAP_BASE, bytes(((i * 7) ^ (i >> 8)) & 0xFF or 1 for i in strict_range(USED)))
         self.case, self.log, self.top, self.mallocs, self.extent = case, [], ALLOC_AT, 0, 0
-        memory.put_bytes(OUT_AT, bytes(0x70 + i for i in range(OUT_SIZE)))
+        memory.put_bytes(OUT_AT, bytes(0x70 + i for i in strict_range(OUT_SIZE)))
         memory.put_bytes(ITER_AT, bytes(0x30 + i for i in range(0x40)))
         return bytes(memory.heap[:USED])
 
@@ -327,7 +345,7 @@ class Harness:
             words = struct.unpack("<4Q", memory.bytes_at(OUT_AT, 32))
             rows = []
             count = (words[3] - words[0]) // 24 if words[0] > 8 else 0
-            for k in range(count):
+            for k in strict_range(count):
                 cap, ptr, n = struct.unpack("<3Q", memory.bytes_at(words[0] + 24 * k, 24))
                 rows.append((cap, ptr, n, memory.bytes_at(ptr, n) if n else b""))
             return ("ok", words, tuple(rows), self.log)
@@ -408,17 +426,17 @@ def random_bytes(rng):
     if mode == 0:
         return WORDS[rng.next(len(WORDS))]
     if mode == 1:
-        return bytes(0x61 + rng.next(26) for _ in range(rng.next(24)))
+        return bytes(0x61 + rng.next(26) for _ in strict_range(rng.next(24)))
     if mode == 2:
-        return "".join(chr((0x80, 0x800, 0x3FFF, 0x1F600)[rng.next(4)] + rng.next(0x40)) for _ in range(rng.next(5))).encode()
+        return "".join(strict_chr((0x80, 0x800, 0x3FFF, 0x1F600)[rng.next(4)] + rng.next(0x40)) for _ in strict_range(rng.next(5))).encode()
     if mode == 3:
-        data = bytearray("".join(chr(0x3B1 + rng.next(20)) for _ in range(rng.next(6))).encode())
+        data = bytearray("".join(strict_chr(0x3B1 + rng.next(20)) for _ in strict_range(rng.next(6))).encode())
         if data:
             data[rng.next(len(data))] = EDGE[rng.next(len(EDGE))]
         return bytes(data)
     if mode == 4:
-        return bytes(EDGE[rng.next(len(EDGE))] for _ in range(rng.next(7)))
-    return bytes(1 + rng.next(255) for _ in range(rng.next(12)))
+        return bytes(EDGE[rng.next(len(EDGE))] for _ in strict_range(rng.next(7)))
+    return bytes(1 + rng.next(255) for _ in strict_range(rng.next(12)))
 
 
 def collect_case(rng):
@@ -430,7 +448,7 @@ def collect_case(rng):
     if pick == 2:
         return Case(COLLECT, argv=[None], argc=1 + rng.next(1 << 20) * 2 + 0x2000)
     count = rng.next(8)
-    argv = [random_bytes(rng).replace(b"\0", b"\1") for _ in range(count)]
+    argv = [random_bytes(rng).replace(b"\0", b"\1") for _ in strict_range(count)]
     argc = count
     if pick == 3 and count:
         argv[rng.next(count)] = None
@@ -442,7 +460,7 @@ def collect_case(rng):
 
 def next_case(rng):
     elements, at = [], STRINGS_AT
-    for _ in range(rng.next(6)):
+    for _ in strict_range(rng.next(6)):
         data = random_bytes(rng)
         cap = len(data) + rng.next(3) * rng.next(4)
         elements.append((NONE_TAG if rng.next(9) == 0 else cap, at, len(data), data))
@@ -452,7 +470,7 @@ def next_case(rng):
 
 def drop_case(rng):
     elements, at = [], STRINGS_AT
-    for _ in range(rng.next(6)):
+    for _ in strict_range(rng.next(6)):
         elements.append((0 if rng.next(3) == 0 else 1 + rng.next(40), at, 0, b""))
         at += 64
     return Case(DROP, elements=elements, cursor=rng.next(9))
@@ -460,7 +478,7 @@ def drop_case(rng):
 
 def long_validate_case(rng):
     """A long ASCII run with at most one odd byte group, to reach the word-at-a-time and tail arms of the validator."""
-    data = bytearray(0x61 + rng.next(26) for _ in range(8 + rng.next(80)))
+    data = bytearray(0x61 + rng.next(26) for _ in strict_range(8 + rng.next(80)))
     if rng.next(4):
         at = rng.next(len(data))
         group = (bytes([EDGE[rng.next(len(EDGE))]]), "\u00e9".encode(), "\u20ac".encode(), "\U0001f600".encode(), b"\xe2\x82")[rng.next(5)]
@@ -591,7 +609,7 @@ def variant_utf8(data, variant):
         else:
             return i, 1
         j = i + 1
-        for step in range(need):
+        for step in strict_range(need):
             if j >= n:
                 return i, None
             c = data[j]
@@ -713,10 +731,10 @@ def constant_rows(image):
     relatives = image.relative()
     return [("unwrap message bytes equal the 43 byte text", str(message == UNWRAP_MESSAGE)),
             ("unwrap Location (path, line, column)", "%s:%d:%d" % (path, line, column)),
-            ("validator slot %#x relocates to" % SLOT_VALIDATOR, hex(relatives[SLOT_VALIDATOR])),
-            ("iterator constructor slot 0x64e1290 relocates to", hex(relatives[0x64E1290])),
-            ("iterator next slot 0x64e1298 relocates to", hex(relatives[0x64E1298])),
-            ("largest argument count whose product by 24 fits", hex(MAX_COUNT))]
+            ("validator slot %#x relocates to" % SLOT_VALIDATOR, strict_hex(relatives[SLOT_VALIDATOR])),
+            ("iterator constructor slot 0x64e1290 relocates to", strict_hex(relatives[0x64E1290])),
+            ("iterator next slot 0x64e1298 relocates to", strict_hex(relatives[0x64E1298])),
+            ("largest argument count whose product by 24 fits", strict_hex(MAX_COUNT))]
 
 
 def slot_rows(image):
@@ -754,9 +772,9 @@ def render(result):
         seen = result["seen_by"][name]
         executed = sum(1 for row in rows if row.va in seen)
         code = bytes(image.blob[image.offset(start):image.offset(start) + end - start])
-        lines.append("\t".join((name, hex(va), hex(start), hex(end), str(end - start), str(len(rows)), str(executed), hashlib.sha256(code).hexdigest())))
+        lines.append("\t".join((name, strict_hex(va), strict_hex(start), strict_hex(end), str(end - start), str(len(rows)), str(executed), hashlib.sha256(code).hexdigest())))
         for row in rows:
-            cover.append("\t".join((name, hex(row.va), str(row.size), row.data.hex(), row.op, "yes" if row.va in seen else "no")))
+            cover.append("\t".join((name, strict_hex(row.va), str(row.size), row.data.hex(), row.op, "yes" if row.va in seen else "no")))
     files["functions.tsv"] = "\n".join(lines) + "\n"
     files["coverage.tsv"] = "\n".join(cover) + "\n"
     files["slots.tsv"] = "slot\trelocation_type\tsymbol_index\trole\n" + "".join("%#x\t%d\t%d\t%s\n" % row for row in result["slots"])
@@ -780,7 +798,7 @@ def render(result):
         "binary_sha256": core.SHA256, "cases": cases, "cases_by_function": result["counts"],
         "outcomes": {"%s/%s" % key: value for key, value in sorted(result["outcomes"].items())},
         "mismatches": 0, "outcome_stream_sha256": result["stream"], "detection_cases": result["detect"],
-        "byte_edits_tried": len(result["bytes"]), "byte_edits_killed": killed, "byte_edits_survived": [[r[0], hex(r[1]), r[2]] for r in survived],
+        "byte_edits_tried": len(result["bytes"]), "byte_edits_killed": killed, "byte_edits_survived": [[r[0], strict_hex(r[1]), r[2]] for r in survived],
         "rule_variants_killed": variant_killed, "rule_variants": len(result["variants"]),
         "structural_killed": structural_killed, "structural": len(result["structural"]),
     }

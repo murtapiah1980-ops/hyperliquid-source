@@ -51,6 +51,10 @@ The Python model below implements each arm twice independently
 transliterated vs byte-buffer XXH3 short) and cross-checks them on
 2400 deterministic cases. The node binary is never executed.
 """
+
+
+def _strict_zip(*iterables):
+    return zip(*iterables, strict=True)
 import argparse
 import hashlib
 import json
@@ -1551,7 +1555,7 @@ def read_packet(dest=PACKET):
                  + ['window'] * len(WINDOWS)
                  + ['case_summary', 'unknown', 'unknown', 'unknown']):
         raise ValueError('records.json record sequence mismatch')
-    for rec, (label, start, end) in zip(
+    for rec, (label, start, end) in _strict_zip(
             [r for r in records_doc['records'] if r['kind'] == 'window'],
             WINDOWS):
         if (rec.get('label') != label

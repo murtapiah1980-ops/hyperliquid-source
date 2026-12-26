@@ -16,6 +16,12 @@ compares the final bytes of every modelled region, the return byte, the stub eve
 case with one pure-Python reconstruction.  Negative controls show that wrong reconstructions and corrupted code
 bytes are detected.  The binary is never executed.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
 import argparse
 import hashlib
 import json
@@ -139,8 +145,8 @@ def keccak256(data):
     buf = bytearray(data) + b"\x01"
     buf += bytes((-len(buf)) % rate)
     buf[-1] |= 0x80
-    for off in range(0, len(buf), rate):
-        for i in range(rate // 8):
+    for off in strict_range(0, len(buf), rate):
+        for i in strict_range(rate // 8):
             st[i] ^= int.from_bytes(buf[off + 8 * i:off + 8 * i + 8], "little")
         st = keccak_f(st)
     return b"".join(x.to_bytes(8, "little") for x in st)[:32]
@@ -151,7 +157,7 @@ def absorb_blocks(state, data, rate):
     lanes = [int.from_bytes(state[8 * i:8 * i + 8], "little") for i in range(25)]
     done = 0
     while len(data) - done >= rate:
-        for i in range(rate // 8):
+        for i in strict_range(rate // 8):
             lanes[i] ^= int.from_bytes(data[done + 8 * i:done + 8 * i + 8], "little")
         lanes = keccak_f(lanes)
         done += rate
@@ -191,7 +197,7 @@ def layout(nb, entries, tombs, decoys):
         mem[at + 0x40:at + 0x40 + len(payload)] = payload  # balance at +0x40 ... flags at +0xa4
     if 0xff not in ctrl:
         fail("table has no EMPTY slot")
-    for i in range(nb):
+    for i in strict_range(nb):
         mem[ctrl_off + i] = ctrl[i]
     for i in range(16):
         mem[ctrl_off + nb + i] = ctrl[i % nb]
@@ -338,7 +344,7 @@ def sd_case(s, i, copy):
         if c["tgt"] == c["self"]:
             c["tgt"] = bytes([c["tgt"][0] ^ 1]) + c["tgt"][1:]
     c["word"] = words_for(c["tgt"], s)
-    c["stack"] = [rand_bal(s) for _ in range(c["n"] - 1)] + ([c["word"]] if c["n"] else [])
+    c["stack"] = [rand_bal(s) for _ in strict_range(c["n"] - 1)] + ([c["word"]] if c["n"] else [])
     c["gas"] = s.pick(GASP) if s.below(100) < 40 else 1 << 40
     c["g190"], c["g198"], c["g1a0"] = s.pick(POOL64), s.pick(POOL64), s.pick((0, 10, M64 - 5, M64))
     c["p80"], c["p90"] = s.pick(SMALLP + (M64,)) if s.below(100) < 3 else s.pick(SMALLP), s.pick(SMALLP)
@@ -356,7 +362,7 @@ def sd_case(s, i, copy):
     ents[c["self"]] = {"bal": rand_bal(s), "flags": s.pick(flagpool) | (s.below(1 << 24) << 8)}
     if c["tgt"] != c["self"]:
         ents[c["tgt"]] = {"bal": rand_bal(s), "flags": s.pick(flagpool) | (s.below(1 << 24) << 8)}
-    for _ in range(s.below(3)):
+    for _ in strict_range(s.below(3)):
         a = rand_addr(s)
         ents.setdefault(a, {"bal": rand_bal(s), "flags": s.pick(flagpool)})
     drop = s.below(100)
@@ -651,7 +657,7 @@ def kc_case(s, i, start):
     elif r < 13:
         ln = s.pick((1 << 40, M64, 1 << 63))
     c["off"], c["len"] = off, ln
-    c["stack"] = [rand_bal(s) for _ in range(max(0, c["n"] - 2))] + ([ln, off] if c["n"] >= 2 else [off] * c["n"])
+    c["stack"] = [rand_bal(s) for _ in strict_range(max(0, c["n"] - 2))] + ([ln, off] if c["n"] >= 2 else [off] * c["n"])
     c["i18"] = s.pick((0, 0, 5, 32, 0x40))
     c["gas"] = s.pick(GASP) if s.below(100) < 35 else 1 << 40
     c["p48"] = s.pick((0, 3, 6, 6, 6, 1 << 60, M64))
@@ -698,8 +704,8 @@ def kc_hash(data, mut):
         buf = bytearray(data) + b"\x06"
         buf += bytes((-len(buf)) % rate)
         buf[-1] |= 0x80
-        for off in range(0, len(buf), rate):
-            for i in range(rate // 8):
+        for off in strict_range(0, len(buf), rate):
+            for i in strict_range(rate // 8):
                 st[i] ^= int.from_bytes(buf[off + 8 * i:off + 8 * i + 8], "little")
             st = keccak_f(st)
         return b"".join(x.to_bytes(8, "little") for x in st)[:32]
@@ -946,11 +952,11 @@ def case_stream(image=None):
     """Deterministic cases: (case, copy label); SELFDESTRUCT copies alternate seeds, then KECCAK256."""
     for label, start in (("sd-a", SD_A), ("sd-b", SD_B)):
         s = Stream(label)
-        for i in range(SD_PER_COPY):
+        for i in strict_range(SD_PER_COPY):
             yield label, sd_case(s, i, start)
     for label, start in (("kc", KECCAK),) + ((("kc-twin", KC_TWIN),) if KC_TWIN else ()):
         s = Stream(label)
-        for i in range(KC_PER_COPY):
+        for i in strict_range(KC_PER_COPY):
             yield label, kc_case(s, i, start)
 
 
@@ -1116,7 +1122,7 @@ def controls(image, per_label):
     for name in KC_MODEL_MUTANTS:
         hit = detects_model(image, per_label["kc"], frozenset([name]), base_m, caches["kc"])
         rows.append(("model", f"KECCAK256 {name}", int(hit)))
-    for lb, start, picks in (("sd-a", SD_A, range(len(SD_BYTE_MUTANTS))), ("sd-b", SD_B, SD_B_PICK)):
+    for lb, start, picks in (("sd-a", SD_A, strict_range(len(SD_BYTE_MUTANTS))), ("sd-b", SD_B, SD_B_PICK)):
         for i in picks:
             off, idx, old, new, what = SD_BYTE_MUTANTS[i]
             va = start + off + idx

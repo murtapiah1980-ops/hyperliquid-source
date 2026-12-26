@@ -18,6 +18,22 @@ and compares every run with independent pure-Python rules. Only the panic helper
 
 Usage: python3 tools/order_host_checks_115.py --out <folder>
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_bin(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_bin() refuses bool packet integers")
+    return bin(value)
+
+
+def strict_isinstance_int(value):
+    return isinstance(value, int) and not isinstance(value, bool)
 import argparse
 import bisect
 import collections
@@ -234,7 +250,7 @@ class Machine(cpu.Machine):
             carry = bool(pair >> (count - 1) & 1)
         self.write(operand, bits, res)
         of = bool(value >> (bits - 1)) != bool(res >> (bits - 1)) if count == 1 else None
-        self.flags = [carry, res == 0, bool(res >> (bits - 1)), of, bin(res & 0xFF).count('1') % 2 == 0]  # shld/shrd define PF
+        self.flags = [carry, res == 0, bool(res >> (bits - 1)), of, strict_bin(res & 0xFF).count('1') % 2 == 0]  # shld/shrd define PF
 
     def xmm_source(self, operand):
         if operand[0] == "r":
@@ -333,7 +349,7 @@ def new_machine(image, hooks):
 
 def run(m, start):
     m.pc = start
-    for _ in range(STEP_LIMIT):
+    for _ in strict_range(STEP_LIMIT):
         try:
             m.step()
         except cpu.Done as done:
@@ -465,7 +481,7 @@ def build_table(rng, hashes, spare):
     table = Table(buckets)
     for i, h in enumerate(hashes):
         table.insert(h, i)
-    for _ in range(spare):
+    for _ in strict_range(spare):
         h = rng.next() | (rng.next() << 40) & U64
         slot = table.insert_slot(h)
         table.set_ctrl(slot, DELETED)
@@ -488,7 +504,7 @@ def place_imap(m, which, base, table, keys, vals, stride, key_off, val_off, sip_
             put_word(m, ent + stride * i + val_off, vals[key])
     if table:
         put(m, ctrl, bytes(table.ctrl))
-        for slot in range(table.buckets):
+        for slot in strict_range(table.buckets):
             put_word(m, ctrl - 8 * (slot + 1), table.slot[slot])
 
 
@@ -518,14 +534,14 @@ def build_tree(rng, pairs, height):
     if height == 0:
         return ("leaf", pairs)
     cap, low = [LEAF_CAP], [1]
-    for _ in range(height):
+    for _ in strict_range(height):
         cap.append(12 * cap[-1] + LEAF_CAP)
         low.append(1 + 2 * low[-1])
     k = 1 + rng.below(3)
     while k > 1 and k + (k + 1) * low[height - 1] > len(pairs):
         k -= 1
     sizes = [low[height - 1]] * (k + 1)
-    for _ in range(len(pairs) - k - sum(sizes)):
+    for _ in strict_range(len(pairs) - k - sum(sizes)):
         j = rng.below(k + 1)
         if sizes[j] < cap[height - 1]:
             sizes[j] += 1
@@ -648,7 +664,7 @@ def gen_probe(rng, body):
     keys = gen_u64_keys(rng, n)
     mode = rng.pick(("random", "cluster", "samepos", "h2only"))
     hashes = []
-    for i in range(n):
+    for i in strict_range(n):
         if mode == "random":
             hashes.append(rng.next() | (rng.next() << 40) & U64)
         elif mode == "cluster":
@@ -693,7 +709,7 @@ def probe_eval_for(body):
         m = new_machine(image, panic_hooks(image))
         table = c.table
         if c.kind == "bad_index":
-            slot = next(s for s in range(table.buckets) if table.slot[s] == c.bad and table.ctrl[s] == c.hashes[c.bad] >> 57)
+            slot = next(s for s in strict_range(table.buckets) if table.slot[s] == c.bad and table.ctrl[s] == c.hashes[c.bad] >> 57)
             c.bad_value = len(c.keys) + 3
             table.slot[slot] = c.bad_value
         place_imap(m, 0, MAP, table, c.keys, None, stride, key_off, None)
@@ -774,7 +790,7 @@ def gen_check_a(rng):
     box = make_u64_map(rng)
     vals = {k: rng.pick((0, 0, 1, 2, 3, 255)) for k in box.keys}
     nreg = rng.pick((1, 2, 3, 5))
-    regs = [pick_key(rng, box.keys) for _ in range(nreg)]
+    regs = [pick_key(rng, box.keys) for _ in strict_range(nreg)]
     idx = rng.below(nreg + (1 if rng.below(9) == 0 else 0))
     return Box(box=box, vals=vals, regs=regs, idx=idx, junk=rng.next())
 
@@ -807,7 +823,7 @@ def check_a_eval(image, c, flaw=None):
 
 def gen_check_d(rng):
     nrec = rng.pick((1, 2, 3, 6))
-    recs = [(rng.pick((0, 0, 1, 2, 3, 6, 8, 18, 40, 100, 0xf0)), 0) for _ in range(nrec)]
+    recs = [(rng.pick((0, 0, 1, 2, 3, 6, 8, 18, 40, 100, 0xf0)), 0) for _ in strict_range(nrec)]
     recs = [(lo, (lo + rng.pick((0, 0, 1, 2, 3, 5, 7, 8, 11, 15, 16, 17, 19, 20, 24, 31, 32, 48, 255))) & 0xff
              if rng.below(14) else rng.below(256)) for lo, _ in recs]
     idx = rng.below(nrec + (1 if rng.below(10) == 0 else 0))
@@ -849,7 +865,7 @@ def make_chain_maps(rng, count):
     """`count` index maps over a shared small value universe so that lookups chain."""
     universe = gen_u64_keys(rng, 14)
     maps = []
-    for i in range(count):
+    for i in strict_range(count):
         n = rng.pick((0, 1, 1, 2, 3, 5, 8, 12))
         keys = rng.sample_distinct(universe, n)
         sipk = (rng.word(), rng.word())
@@ -878,7 +894,7 @@ def corrupt_slot(mp, key):
     """Point the slot of `key` past the entry list; the probe must refuse it with (index, length)."""
     i = mp.keys.index(key)
     h2 = sip13(mp.sip[0], mp.sip[1], key) >> 57
-    slot = next(s for s in range(mp.table.buckets) if mp.table.slot[s] == i and mp.table.ctrl[s] == h2)
+    slot = next(s for s in strict_range(mp.table.buckets) if mp.table.slot[s] == i and mp.table.ctrl[s] == h2)
     mp.table.slot[slot] = len(mp.keys) + 3
     return (len(mp.keys) + 3, len(mp.keys))
 
@@ -1003,7 +1019,7 @@ def check_c_eval(image, c, flaw=None):
         put_word(m, ent + 0x78 * i + 0x70, key)
         put_word(m, ent + 0x78 * i + 0x30, c.c.vals[key])
     put(m, ctrl, bytes(c.c.table.ctrl))
-    for slot in range(c.c.table.buckets):
+    for slot in strict_range(c.c.table.buckets):
         put_word(m, ctrl - 8 * (slot + 1), c.c.table.slot[slot])
     m.set_reg(RDI, CTX)
     m.set_reg(RSI, c.key)
@@ -1036,7 +1052,7 @@ def seed_of(body):
 
 def cases(body, count):
     rng = Lcg(seed_of(body))
-    for _ in range(count):
+    for _ in strict_range(count):
         ALLOC.next = NODES
         yield MAKE[body](rng)
 
@@ -1113,7 +1129,7 @@ def mutation_sites(image, body):
     data, out = image.data, []
     for insn in sweep(image, lo, hi):
         key = insn.key
-        if isinstance(key, int) and 0x70 <= key <= 0x7f:
+        if strict_isinstance_int(key) and 0x70 <= key <= 0x7f:
             out.append((insn.va, "jcc-flip", data[insn.off] ^ 1))
         elif isinstance(key, tuple) and key[0] == 0x0f and len(key) == 2 and 0x80 <= key[1] <= 0x8f:
             out.append((insn.va + 1, "jcc-flip", data[insn.off + 1] ^ 1))

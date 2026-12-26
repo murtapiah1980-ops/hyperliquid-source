@@ -67,6 +67,18 @@ recorded exactly as decoded.
 
 from __future__ import annotations
 
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
+
 import bisect
 import hashlib
 import json
@@ -670,7 +682,7 @@ def read(va, data, size=None):
             end = (section['offset'] + section['size'] if size is None
                    else offset + size)
             return offset, bytes(data[offset:end])
-    raise ValueError(hex(va))
+    raise ValueError(strict_hex(va))
 
 
 def check(condition, message):
@@ -705,8 +717,8 @@ def owners(data):
                   read(fva, data, size)[1].hex() == want['bytes_hex'],
                   f'frame mismatch {role} {kind}')
         records[role] = {
-            'start': hex(start), 'end': hex(end),
-            'file_offset': hex(offset), 'bytes': end - start,
+            'start': strict_hex(start), 'end': strict_hex(end),
+            'file_offset': strict_hex(offset), 'bytes': end - start,
             'sha256': digest}
     return records
 
@@ -721,7 +733,7 @@ def check_pins(data):
             check(got.hex() == expected,
                   f'byte pin mismatch {role} at +{rel:#x}')
         if role in EXPORTED:
-            records[role] = {hex(int(OWNERS[role][0], 16) + rel): expected
+            records[role] = {strict_hex(int(OWNERS[role][0], 16) + rel): expected
                              for rel, expected, _ in rows}
     return records
 
@@ -825,7 +837,7 @@ def caller_census(data):
         target = va + 5 + struct.unpack_from('<i', body, i + 1)[0]
         if target in CENSUS_SUBJECTS:
             calls[CENSUS_SUBJECTS[target]].append(
-                {'site': hex(va), 'containing_fde': containing(va)})
+                {'site': strict_hex(va), 'containing_fde': containing(va)})
         i = body.find(b'\xe8', i + 1)
     tails = {name: [] for name in CENSUS_SUBJECTS.values()}
     i = body.find(b'\xe9')
@@ -833,7 +845,7 @@ def caller_census(data):
         va = base + i
         target = va + 5 + struct.unpack_from('<i', body, i + 1)[0]
         if target in CENSUS_SUBJECTS:
-            tails[CENSUS_SUBJECTS[target]].append(hex(va))
+            tails[CENSUS_SUBJECTS[target]].append(strict_hex(va))
         i = body.find(b'\xe9', i + 1)
     lea_refs = {name: [] for name in CENSUS_SUBJECTS.values()}
     for prefix in (b'\x48\x8d', b'\x4c\x8d'):
@@ -843,7 +855,7 @@ def caller_census(data):
                 target = (base + j + 7 +
                           struct.unpack_from('<i', body, j + 3)[0])
                 if target in CENSUS_SUBJECTS:
-                    lea_refs[CENSUS_SUBJECTS[target]].append(hex(base + j))
+                    lea_refs[CENSUS_SUBJECTS[target]].append(strict_hex(base + j))
             j = body.find(prefix, j + 1)
     lea_refs = {k: sorted(set(v)) for k, v in lea_refs.items()}
     for name, sites in calls.items():
@@ -866,7 +878,7 @@ def rip_references(data, target):
     body = bytes(data[text_sec['offset']:
                       text_sec['offset'] + text_sec['size']])
     hits = []
-    for i in range(len(body) - 7):
+    for i in strict_range(len(body) - 7):
         byte = body[i]
         if byte in (0x48, 0x4C, 0x49, 0x4D) and body[i + 1] in RIP_OPS \
                 and (body[i + 2] & 0xC7) == 0x05:
@@ -898,7 +910,7 @@ def slot_census(data):
     check(rela is not None, 'missing.rela.dyn section')
     check(rela['size'] % 24 == 0, 'truncated.rela.dyn section')
     entries = {}
-    for i in range(rela['size'] // 24):
+    for i in strict_range(rela['size'] // 24):
         off, typ, add = struct.unpack_from('<QQq', data,
                                            rela['offset'] + 24 * i)
         entries[off] = (typ, add)
@@ -906,15 +918,15 @@ def slot_census(data):
           'b-side caller relocation slot changed')
     neighbours = {}
     for slot in (0x64B9188, 0x64B91A0, 0x64B91A8):
-        neighbours[hex(slot)] = hex(entries[slot][1])
+        neighbours[strict_hex(slot)] = strict_hex(entries[slot][1])
     check(rip_references(data, B_SIDE_SLOT) == [],
           'b-side slot gained a rip-relative reference')
     return {
-        'function': hex(B_SIDE_CALLER),
+        'function': strict_hex(B_SIDE_CALLER),
         'file_wide_qword_occurrences': len(occurrences),
-        'relocation': {'slot': hex(B_SIDE_SLOT), 'type': 8,
+        'relocation': {'slot': strict_hex(B_SIDE_SLOT), 'type': 8,
                        'section': '.data.rel.ro',
-                       'addend': hex(B_SIDE_CALLER)},
+                       'addend': strict_hex(B_SIDE_CALLER)},
         'neighbour_addends': neighbours,
         'rip_relative_references_to_slot': [],
     }
@@ -934,7 +946,7 @@ def analyze(data=None):
             'sha256': TARGET_SHA256},
         'packet': WORK_ITEM,
         'captured_code_executed': False,
-        'copy_slot': hex(COPY_SLOT),
+        'copy_slot': strict_hex(COPY_SLOT),
         'owners': owner_records,
         'pins': pin_records,
         'call_census': census,

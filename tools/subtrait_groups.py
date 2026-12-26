@@ -18,6 +18,12 @@ Usage:
     python3 tools/subtrait_groups.py check
 """
 
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
 import hashlib
 import json
 import struct
@@ -114,7 +120,7 @@ def relocations(data: bytes) -> dict:
     sec = next(s for s in sections(data) if s["name"] == ".rela.dyn")
     out = {}
     raw = data[sec["offset"]:sec["offset"] + sec["size"]]
-    for i in range(0, len(raw), 24):
+    for i in strict_range(0, len(raw), 24):
         off, info, addend = struct.unpack_from("<QQq", raw, i)
         out[off] = {"type": info & 0xFFFFFFFF, "addend": addend}
     return out
@@ -153,8 +159,7 @@ def is_header(rel: dict, data: bytes, fdes: dict, va: int) -> bool:
 
 def header_bases(rel: dict, data: bytes, fdes: dict) -> list:
     sec = next(s for s in sections(data) if s["name"] == ".data.rel.ro")
-    return [va for va in range(sec["address"],
-                               sec["address"] + sec["size"], 8)
+    return [va for va in strict_range(sec["address"], sec["address"] + sec["size"], 8)
             if is_header(rel, data, fdes, va)]
 
 
@@ -272,14 +277,14 @@ def glue_record(data: bytes, fdes: dict, body: int) -> dict:
     # variants free a 24-byte fat-pair cell at +0x38 first, so
     # earlier immediates may name that cell instead.
     sizes = []
-    for i in range(len(raw) - 5):
+    for i in strict_range(len(raw) - 5):
         if raw[i] == 0xBE:
             v = struct.unpack_from("<I", raw, i + 1)[0]
             if 0 < v <= 0x100 and v % 8 == 0:
                 sizes.append(v)
     require(bool(sizes), f"glue at {hx(body)} has no size immediate")
     called = None
-    for i in range(len(raw) - 5):
+    for i in strict_range(len(raw) - 5):
         if raw[i] == 0xE8:
             disp = struct.unpack_from("<i", raw, i + 1)[0]
             called = body + i + 5 + disp
@@ -349,7 +354,7 @@ def analyze(data: bytes) -> dict:
         pair_sizes = []
         pair_tids = []
         parsed = []
-        for g in range(k):
+        for g in strict_range(k):
             goff = 0x60 + g * 0x30
             s0 = cell(rel, data, base + goff)
             s1 = cell(rel, data, base + goff + 8)
@@ -424,7 +429,7 @@ def analyze(data: bytes) -> dict:
             })
         # slot-5 shims belong to the next group's pair type; the
         # last group's sixth slot is the boundary cell.
-        for g in range(k - 1):
+        for g in strict_range(k - 1):
             s5 = parsed[g].pop("_s5")
             glue5 = glue_record(data, fdes, s5)
             parsed[g]["drop_shim_slot5"] = glue5
@@ -447,7 +452,7 @@ def analyze(data: bytes) -> dict:
                     (base, g, glue5["dealloc_size"],
                      pair_sizes[g + 1]))
         tail_target = parsed[k - 1].pop("_s5")
-        for g in range(k):
+        for g in strict_range(k):
             if g < k - 1:
                 continue
             parsed[g]["drop_shim_slot5"] = None
@@ -460,14 +465,14 @@ def analyze(data: bytes) -> dict:
         }
         require(own["dealloc_size"] == pair_sizes[0],
                 f"+0x58 shim size != first pair size at {hx(base)}")
-        self_groups = [g for g in range(k)
+        self_groups = [g for g in strict_range(k)
                        if pair_tids[g] == mtid]
         require(len(self_groups) == 1,
                 f"member {hx(base)} must have exactly one "
                 f"self group")
         member["self_group_index"] = self_groups[0]
         member["io_group_indices"] = [
-            g for g in range(k)
+            g for g in strict_range(k)
             if parsed[g]["accessor"]["returns_type_id"]
             == IO_TYPE_ID]
         member["groups"] = parsed

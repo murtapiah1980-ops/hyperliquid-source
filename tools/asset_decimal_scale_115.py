@@ -12,6 +12,18 @@ readelf output is parsed and the binary is never executed. Standard library only
     python3 tools/asset_decimal_scale_115.py --out <dir>
 """
 
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
+
 import argparse
 import hashlib
 import os
@@ -188,11 +200,11 @@ class Harness:
         memory = self.machine.memory
         memory.reset(USED)
         memory.put_bytes(HEAP_BASE + 0x400, bytes((index * 7 + 3) & 0xFF for index in range(0x100)))
-        memory.put_bytes(OUT, bytes((0x60 + index) & 0xFF for index in range(OUT_SIZE)))
+        memory.put_bytes(OUT, bytes((0x60 + index) & 0xFF for index in strict_range(OUT_SIZE)))
         chosen = case["entries"][case["idx"] % ENTRY_COUNT][0] if case["target"] == ENTRY else case.get("idx", 0)
-        for index in range(RECORDS):
+        for index in strict_range(RECORDS):
             at = RECS + index * STRIDE
-            memory.put_bytes(at, bytes((0x31 + 5 * index + 3 * j) & 0xFF for j in range(STRIDE)))
+            memory.put_bytes(at, bytes((0x31 + 5 * index + 3 * j) & 0xFF for j in strict_range(STRIDE)))
             memory.write(at + LOW_AT, 1, case["lo"] if index == chosen else 0x33)
             memory.write(at + HIGH_AT, 1, case["hi"] if index == chosen else 0x33)
         memory.write(VEC + 0x20, 8, RECS)
@@ -460,7 +472,7 @@ def stream_cases(count, seed=0x5EED0115):
 
 def _stream_cases(count, seed):
     stream = lcg(seed)
-    for index in range(count):
+    for index in strict_range(count):
         kind = TARGETS[index % len(TARGETS)]
         lo = next(stream) % 6 if next(stream) & 3 else next(stream) & 0xFF
         diff = next(stream) % 24 if next(stream) & 3 else next(stream) & 0xFF
@@ -479,7 +491,7 @@ def _stream_cases(count, seed):
         elif kind == ROUNDED:
             yield mkcase(kind, "v%d" % index, lo=lo, hi=hi, x=word(stream), idx=idx, d=word(stream) if next(stream) % 17 else 0, flag=next(stream) & 0x1FF if next(stream) & 1 else 0)
         else:
-            entries = [(next(stream) % 6 if next(stream) % 9 else word(stream), word(stream)) for _ in range(ENTRY_COUNT)]
+            entries = [(next(stream) % 6 if next(stream) % 9 else word(stream), word(stream)) for _ in strict_range(ENTRY_COUNT)]
             flag = next(stream) & 0x1FF if next(stream) & 1 else 0
             yield mkcase(kind, "v%d" % index, lo=lo, hi=hi, flag=flag, a=word(stream), b=word(stream), idx=idx % 7 if next(stream) % 13 else word(stream), entries=entries)
 
@@ -744,7 +756,7 @@ def sites(image, target, lo, hi):
         raise ValueError('sites requires exact int lo <= target <= hi')
     text_va, text = image.text_bytes()
     found = []
-    for at in range(target - text_va, hi - text_va - 5):
+    for at in strict_range(target - text_va, hi - text_va - 5):
         if text[at:at + 2] == b"\xff\x15":
             slot = text_va + at + 6 + struct.unpack_from("<i", text, at + 2)[0]
             if slot in (SLOT_DIV, SLOT_PANIC, SLOT_PANIC3):
@@ -813,7 +825,7 @@ def generate(out, case_count=24000):
     sizes = {target: image.exact_fde(target) for target in TARGETS}
     for target in TARGETS:
         if reached[target] != len(tables[target]) and target != POW:
-            missing = [hex(row.va) for row in tables[target] if row.va not in seen]
+            missing = [strict_hex(row.va) for row in tables[target] if row.va not in seen]
             raise EvidenceError("unreached instructions in %s: %s" % (NAMES[target], missing[:6]))
     mutant_cases = named + list(stream_cases(2400, seed=0xABCD0115))
     killed, survivors = run_mutants(image, tables, seen, mutant_cases)

@@ -12,6 +12,59 @@ Provides:
 
 Static parsing only; the captured node binary is never executed.
 """
+
+
+def _exact_json_loads(value):
+    if isinstance(value, (bytes, bytearray)):
+        text = bytes(value).decode("utf-8")
+    elif isinstance(value, str):
+        text = value
+    else:
+        raise TypeError(
+            f"exact JSON requires str or UTF-8 bytes, "
+            f"not {type(value).__name__}")
+    if text.startswith("\ufeff"):
+        raise ValueError("exact JSON refuses a byte-order mark")
+
+    def unique_object(pairs):
+        obj = {}
+        for key, item in pairs:
+            if key in obj:
+                raise ValueError(f"duplicate JSON object key: {key!r}")
+            obj[key] = item
+        return obj
+
+    def refuse_constant(name):
+        raise ValueError(f"non-finite JSON constant refused: {name}")
+
+    def finite_float(text_value):
+        number = float(text_value)
+        if number != number or abs(number) == float("inf"):
+            raise ValueError(
+                f"non-finite JSON number refused: {text_value}")
+        return number
+
+    parsed = json.loads(
+        text, object_pairs_hook=unique_object,
+        parse_constant=refuse_constant, parse_float=finite_float)
+
+    def refuse_surrogates(node):
+        if isinstance(node, str):
+            try:
+                node.encode("utf-8")
+            except UnicodeEncodeError:
+                raise ValueError(
+                    "exact JSON refuses lone-surrogate text") from None
+        elif isinstance(node, dict):
+            for key, item in node.items():
+                refuse_surrogates(key)
+                refuse_surrogates(item)
+        elif isinstance(node, list):
+            for item in node:
+                refuse_surrogates(item)
+
+    refuse_surrogates(parsed)
+    return parsed
 import argparse
 from collections import Counter
 import hashlib
@@ -209,7 +262,7 @@ def import_ledgers(target, root=ROOT, exclude=()):
     # 4. Settled call-site windows (records.json)
     cs_path = root / CALLSITE_RECORDS
     if cs_path.is_file() and cs_path.resolve() not in excluded:
-        doc = json.loads(cs_path.read_text())
+        doc = _exact_json_loads(cs_path.read_text())
         for w in doc.get("windows", []):
             status = w.get("status", "")
             if status.startswith("settled"):
@@ -281,7 +334,7 @@ def import_ledgers(target, root=ROOT, exclude=()):
         for line in bv_log_path.read_text().splitlines():
             prefix = "windows whose verdict changes when unix_millis is in another crate: "
             if line.startswith(prefix):
-                changed = json.loads(line[len(prefix):])
+                changed = _exact_json_loads(line[len(prefix):])
                 for hex_va, pair in changed.items():
                     if isinstance(pair, list) and len(pair) == 2 and pair[1] == "equal":
                         va = int(hex_va, 16)
@@ -358,7 +411,7 @@ def import_ledgers(target, root=ROOT, exclude=()):
         if not p.is_file() or p.resolve() in excluded:
             continue
         if kind == "json":
-            doc = json.loads(p.read_text())
+            doc = _exact_json_loads(p.read_text())
             vas = [int(r[col], 16) for r in doc.get("records", [])
                    if isinstance(r.get("equal"), dict) and len(r["equal"]) == 3
                    and all(v is True for v in r["equal"].values())]
@@ -393,7 +446,7 @@ def import_ledgers(target, root=ROOT, exclude=()):
 def summarize_registry_unwind(target, root=ROOT):
     """Compute exact live unwind coverage across research/catalogue/byte-coverage.json."""
     root = Path(root)
-    cat = json.loads((root / "research/catalogue/byte-coverage.json").read_bytes())
+    cat = _exact_json_loads((root / "research/catalogue/byte-coverage.json").read_bytes())
     compared = {}
     for w in cat["windows"]:
         if w.get("target", "node115") != "node115":

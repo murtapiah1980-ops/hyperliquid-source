@@ -70,6 +70,18 @@ Answers, all static and re-derived by analyze() below:
     payload_drop_x5's pad stores 0 into the state word at
     0x5cfc4da before any unwind can reach it.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
 import bisect
 import hashlib
 import json
@@ -311,7 +323,7 @@ def read(va, data, size=None):
             end = (section['offset'] + section['size'] if size is None
                    else offset + size)
             return offset, bytes(data[offset:end])
-    raise ValueError(hex(va))
+    raise ValueError(strict_hex(va))
 
 
 def check(condition, message):
@@ -337,8 +349,8 @@ def owners(data):
         check((start, end) in extents, f'missing FDE {role}')
         offset, body = read(start, data, end - start)
         check(sha(body) == digest, f'body hash mismatch {role}')
-        records[role] = {'start': hex(start), 'end': hex(end),
-                         'file_offset': hex(offset),
+        records[role] = {'start': strict_hex(start), 'end': strict_hex(end),
+                         'file_offset': strict_hex(offset),
                          'bytes': end - start, 'sha256': digest}
     return records
 
@@ -353,7 +365,7 @@ def check_pins(data):
                        len(bytes.fromhex(expected))]
             check(got.hex() == expected,
                   f'byte pin mismatch {role} at {va:#x}')
-        records[role] = {hex(va): expected for va, expected in rows}
+        records[role] = {strict_hex(va): expected for va, expected in rows}
     return records
 
 
@@ -361,7 +373,7 @@ def rela_entries(data):
     secs = sections(data)
     dyn = next(s for s in secs if s['name'] == '.rela.dyn')
     out = {}
-    for i in range(dyn['size'] // 24):
+    for i in strict_range(dyn['size'] // 24):
         off, info, add = struct.unpack_from(
             '<QQq', data, dyn['offset'] + i * 24)
         out.setdefault(off, []).append((info & 0xffffffff, add))
@@ -375,8 +387,8 @@ def slots(data):
         rows = rela.get(slot)
         check(bool(rows), f'slot {name} {slot:#x} has no relocation')
         typ, add = rows[0]
-        records[name] = {'slot': hex(slot), 'type': typ,
-                         'target': hex(add) if typ == 8 else None}
+        records[name] = {'slot': strict_hex(slot), 'type': typ,
+                         'target': strict_hex(add) if typ == 8 else None}
     return records
 
 
@@ -442,7 +454,7 @@ def reference_census(data):
         role = next(r for r, (a, b, _) in OWNERS.items()
                     if a == fde['start'] and b == fde['end'])
         found[tgt]['direct_branches'].append(
-            {'site': hex(site), 'kind': kind, 'containing_body': role})
+            {'site': strict_hex(site), 'kind': kind, 'containing_body': role})
 
     # (b) 64-bit pointer and (c) 32-bit immediate occurrences in
     # every file-backed section
@@ -467,7 +479,7 @@ def reference_census(data):
                         if seg[j:j + 8] == p64:
                             start = j + 1
                             continue
-                    found[t][key].append(hex(s['address'] + j))
+                    found[t][key].append(strict_hex(s['address'] + j))
                     start = j + 1
 
     # (d) relocation addends naming a target
@@ -475,7 +487,7 @@ def reference_census(data):
         for typ, add in rows:
             if add in targets:
                 found[add]['relocation_addends'].append(
-                    {'offset': hex(off), 'type': typ})
+                    {'offset': strict_hex(off), 'type': typ})
 
     # (e) rip-relative address computations: lea (any REX) and
     # FF /2, /4 indirect branches through [rip+disp32]
@@ -501,7 +513,7 @@ def reference_census(data):
                 tgt = va0 + i + 6 + disp
                 if tgt in targets:
                     found[tgt]['rip_relative'].append(
-                        {'site': hex(va0 + j), 'form': 'lea'})
+                        {'site': strict_hex(va0 + j), 'form': 'lea'})
         for m in _FF_BYTES.finditer(seg):
             i = m.start()
             for pre in (1, 0):
@@ -519,7 +531,7 @@ def reference_census(data):
                 tgt = va0 + i + 6 + disp
                 if tgt in targets:
                     found[tgt]['rip_relative'].append(
-                        {'site': hex(va0 + j), 'form': 'indirect'})
+                        {'site': strict_hex(va0 + j), 'form': 'indirect'})
 
     records = {}
     expected = {
@@ -540,7 +552,7 @@ def reference_census(data):
         for key in ('pointer_occurrences', 'immediate32_occurrences',
                     'relocation_addends', 'rip_relative'):
             check(got[key] == [], f'{role}: {key} not empty: {got[key]}')
-        records[role] = {'target': hex(t), **got}
+        records[role] = {'target': strict_hex(t), **got}
 
     # (f) fall-through into drain_x4: the preceding FDE must be
     # the pinned preceding body and the gap must be int3 fill
@@ -555,9 +567,9 @@ def reference_census(data):
     check(is_int3_fill(data, text_sec, pe, DRAIN_TARGETS['drain_x4']),
           'gap before drain_x4 is not int3 fill')
     records['fallthrough'] = {
-        'preceding_fde': {'start': hex(ps), 'end': hex(pe)},
-        'int3_fill': {'start': hex(pe),
-                      'end': hex(DRAIN_TARGETS['drain_x4'])},
+        'preceding_fde': {'start': strict_hex(ps), 'end': strict_hex(pe)},
+        'int3_fill': {'start': strict_hex(pe),
+                      'end': strict_hex(DRAIN_TARGETS['drain_x4'])},
         'excluded': True}
     return records
 
@@ -662,12 +674,12 @@ def parse_lsda(data, lsda_va, func_start):
         ln, p = _enc_read(raw, p, cs_enc, 0)
         lp, p = _enc_read(raw, p, cs_enc, 0)
         act, p = _uleb(raw, p)
-        entries.append({'start': hex(func_start + st),
-                        'end': hex(func_start + st + ln),
-                        'landing_pad': hex(lpbase + lp) if lp else None,
+        entries.append({'start': strict_hex(func_start + st),
+                        'end': strict_hex(func_start + st + ln),
+                        'landing_pad': strict_hex(lpbase + lp) if lp else None,
                         'action': act})
     check(p == cs_end, 'LSDA call-site table length mismatch')
-    return {'lsda': hex(lsda_va), 'lpbase': hex(lpbase),
+    return {'lsda': strict_hex(lsda_va), 'lpbase': strict_hex(lpbase),
             'entries': entries}
 
 
@@ -726,8 +738,8 @@ def covering(entries, site):
 
 def objdump_range(data, start, end):
     text = subprocess.run(
-        ['objdump', '-d', '--start-address', hex(start),
-         '--stop-address', hex(end), str(TARGET)],
+        ['objdump', '-d', '--start-address', strict_hex(start),
+         '--stop-address', strict_hex(end), str(TARGET)],
         check=True, capture_output=True, text=True).stdout
     return text.replace(str(TARGET), SNAPSHOT, 1)
 
@@ -799,7 +811,7 @@ def unwind_audit(data, census, lsda):
               f'{fam}: glue payload-drop call mismatch {direct}')
         entry = covering(glue_entries, p['glue_payload_call'])
         check(entry is not None and
-              entry['landing_pad'] == hex(p['pad']),
+              entry['landing_pad'] == strict_hex(p['pad']),
               f'{fam}: payload-drop call not assigned the drain pad')
         # the drain call (sole reference, from the census) sits
         # inside that pad; the pad ends where the LSDA entry
@@ -818,7 +830,7 @@ def unwind_audit(data, census, lsda):
               f'{fam}: pre-store calls mismatch {pre_store}')
         drop_entry = covering(payload_entries, p['drop_call'])
         check(drop_entry is not None and
-              drop_entry['landing_pad'] == hex(p['payload_pad']) and
+              drop_entry['landing_pad'] == strict_hex(p['payload_pad']) and
               drop_entry['action'] == 5,
               f'{fam}: drop call pad mismatch')
         check(covering(payload_entries, p['dealloc_call']) is None,
@@ -837,25 +849,25 @@ def unwind_audit(data, census, lsda):
               f'{fam}: pad dealloc unexpectedly has a landing pad')
 
         records[fam] = {
-            'glue_payload_call': hex(p['glue_payload_call']),
+            'glue_payload_call': strict_hex(p['glue_payload_call']),
             'glue_pad_for_payload_call': entry['landing_pad'],
-            'drain_call_site': hex(p['drain_call']),
-            'drain_call_within_pad': {'pad_start': hex(p['pad']),
-                                      'pad_end': hex(pad_end)},
+            'drain_call_site': strict_hex(p['drain_call']),
+            'drain_call_within_pad': {'pad_start': strict_hex(p['pad']),
+                                      'pad_end': strict_hex(pad_end)},
             'payload_pre_store_calls': {
-                'drop_call': hex(p['drop_call']),
+                'drop_call': strict_hex(p['drop_call']),
                 'drop_call_pad': drop_entry['landing_pad'],
                 'drop_call_action': drop_entry['action'],
-                'dealloc_call': hex(p['dealloc_call']),
+                'dealloc_call': strict_hex(p['dealloc_call']),
                 'dealloc_call_pad': None},
             'payload_state_stores': {
-                'normal_path': hex(p['state_store']),
-                'in_payload_pad': hex(p['pad_state_store'])},
+                'normal_path': strict_hex(p['state_store']),
+                'in_payload_pad': strict_hex(p['pad_state_store'])},
             'payload_panic_tail_jmp': {
-                'site': hex(p['panic_jmp']),
+                'site': strict_hex(p['panic_jmp']),
                 'after_state_store': True, 'pad': None},
             'payload_pad_calls_before_state_store': [
-                hex(p['pad_dealloc_call'])],
+                strict_hex(p['pad_dealloc_call'])],
             'state_word_on_glue_pad_entry': 0,
         }
     return records

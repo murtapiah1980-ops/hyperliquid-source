@@ -10,6 +10,10 @@ result copy and the callee-saved registers against the model.  Nothing from
 the binary is executed natively and no other program is invoked.
 """
 
+
+def _strict_zip(*iterables):
+    return zip(*iterables, strict=True)
+
 import argparse
 import hashlib
 import json
@@ -669,7 +673,7 @@ def _strict_eq(a, b):
     if type(a) is not type(b):
         return False
     if type(a) is tuple:
-        return len(a) == len(b) and all(_strict_eq(x, y) for x, y in zip(a, b))
+        return len(a) == len(b) and all(_strict_eq(x, y) for x, y in _strict_zip(a, b))
     return a == b
 
 
@@ -683,7 +687,7 @@ def compare(real, mod, extra_ok=True):
         return False
     if type(t1) is not tuple or type(t2) is not tuple or len(t1) != len(t2):
         return False
-    for a, b in zip(t1, t2):
+    for a, b in _strict_zip(t1, t2):
         if type(a) is not tuple or type(b) is not tuple or not a or not b:
             return False
         if a[0] == 'handler':
@@ -926,7 +930,7 @@ def main(argv=None):
     reals = [run_real(image, *c)[0] for c in detect]
     controls = []
     for name, params in model_mutants():
-        hit = any(not compare(r, model(*c, params=params)) for r, c in zip(reals, detect))
+        hit = any(not compare(r, model(*c, params=params)) for r, c in _strict_zip(reals, detect))
         controls.append(('model-mutant', name, hit))
     for name, va, old, new in byte_damage():
         if image.byte(va) != old:

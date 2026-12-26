@@ -9,6 +9,28 @@ the AL-immediate ALU forms added) so the tool needs no disassembler.
 
 Usage: python3 tools/order_value_gate_115.py --out <folder>
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
+
+
+def strict_bin(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_bin() refuses bool packet integers")
+    return bin(value)
+
+
+def strict_isinstance_int(value):
+    return isinstance(value, int) and not isinstance(value, bool)
 import argparse
 import bisect
 import collections
@@ -69,7 +91,7 @@ class Image:
         self.data = data
         shoff = struct.unpack_from("<Q", data, 0x28)[0]
         entsize, count, strndx = struct.unpack_from("<HHH", data, 0x3a)
-        rows = [struct.unpack_from("<IIQQQQIIQQ", data, shoff + i * entsize) for i in range(count)]
+        rows = [struct.unpack_from("<IIQQQQIIQQ", data, shoff + i * entsize) for i in strict_range(count)]
         strings = rows[strndx][4]
         self.sections = {}
         for row in rows:
@@ -97,7 +119,7 @@ class Image:
             fail("unexpected .eh_frame_hdr table encoding")
         count = struct.unpack_from("<I", self.data, off + 8)[0]
         rows = []
-        for i in range(count):
+        for i in strict_range(count):
             start, fde = struct.unpack_from("<ii", self.data, off + 12 + 8 * i)
             start += addr
             fde_off = self.file_offset(fde + addr)
@@ -458,7 +480,7 @@ class Machine:
         tag = self.tags.get(at)
         if tag is not None and tag[0] == size:
             return tag[1]
-        chunk = [self.mem.get(at + i) for i in range(size)]
+        chunk = [self.mem.get(at + i) for i in strict_range(size)]
         if None in chunk:
             return None
         return const(int.from_bytes(bytes(chunk), "little"))
@@ -467,9 +489,9 @@ class Machine:
         if address is None or address.a:
             fail(f"store through a non-constant address at {self.pc:#x}")
         at = address.v
-        for i in range(at - 7, at + size):
+        for i in strict_range(at - 7, at + size):
             self.tags.pop(i, None)
-        for i in range(size):
+        for i in strict_range(size):
             self.mem.pop(at + i, None)
         if value is None:
             return
@@ -502,7 +524,7 @@ class Machine:
             over = bool((left ^ right) & (left ^ res) & sign)
         else:
             over = bool(~(left ^ right) & (left ^ res) & sign)
-        self.flags = [carry, res == 0, bool(res & sign), over, bin(res & 0xFF).count('1') % 2 == 0]  # PF: even parity of low byte
+        self.flags = [carry, res == 0, bool(res & sign), over, strict_bin(res & 0xFF).count('1') % 2 == 0]  # PF: even parity of low byte
 
     def compare(self, left, right, bits):
         """Flags of left-right, with cuts at every value that can change them."""
@@ -551,7 +573,7 @@ class Machine:
         if left.a or right.a:
             fail(f"logic on an input form at {self.pc:#x}")
         value = {"and": left.v & right.v, "or": left.v | right.v, "xor": left.v ^ right.v}[kind]
-        self.flags = [False, value == 0, bool(value >> (bits - 1)), False, bin(value & 0xFF).count('1') % 2 == 0]
+        self.flags = [False, value == 0, bool(value >> (bits - 1)), False, strict_bin(value & 0xFF).count('1') % 2 == 0]
         return const(value)
 
     def test(self, left, right, bits):
@@ -563,7 +585,7 @@ class Machine:
                 fail(f"test on an input form at {self.pc:#x}")
             self.cross(left, [1, 1 << (bits - 1)])
         value = left.v & right.v
-        self.flags = [False, value == 0, bool(value >> (bits - 1)), False, bin(value & 0xFF).count('1') % 2 == 0]
+        self.flags = [False, value == 0, bool(value >> (bits - 1)), False, strict_bin(value & 0xFF).count('1') % 2 == 0]
 
     def shift(self, value, kind, count, bits):
         if value is None:
@@ -595,7 +617,7 @@ class Machine:
         of = None
         if count == 1:
             of = bool(result >> (bits - 1)) != cf if kind == 4 else bool(source >> (bits - 1))
-        self.flags = [cf, result == 0, bool(result >> (bits - 1)), of, bin(result & 0xFF).count('1') % 2 == 0]
+        self.flags = [cf, result == 0, bool(result >> (bits - 1)), of, strict_bin(result & 0xFF).count('1') % 2 == 0]
         return const(result)
 
     def multiply(self, left, right, bits):
@@ -656,7 +678,7 @@ class Machine:
 
     def run(self, start):
         self.pc = start
-        for _ in range(MAX_STEPS):
+        for _ in strict_range(MAX_STEPS):
             if self.pc in self.stop_at:
                 raise Done("stop", self.pc)
             self.step()
@@ -1118,7 +1140,7 @@ def spec(case, flaw=None):
         skip = False
     if not skip:
         total = case.total0
-        for i in range(case.count):
+        for i in strict_range(case.count):
             total = min(U64, total + case.elements[i])
         if flaw == "sum_strict":
             reject = total > case.limit
@@ -1144,7 +1166,7 @@ def spec(case, flaw=None):
 
 
 def fill(machine, at, size, byte=0x5a):
-    for i in range(size):
+    for i in strict_range(size):
         machine.mem[at + i] = byte
 
 
@@ -1185,7 +1207,7 @@ def build_world(image, case, start):
         for reg, value in wanted.items():
             got = machine.regs[reg]
             if got is None or got.v != value & U64:
-                fail(f"{name} saw register {reg} = {None if got is None else hex(got.v)}, wanted {value:#x}")
+                fail(f"{name} saw register {reg} = {None if got is None else strict_hex(got.v)}, wanted {value:#x}")
 
     def key_at(machine, reg):
         at = machine.regs[reg]
@@ -1356,7 +1378,7 @@ def make_case(rng, copy):
     case.total0 = rng.pick(TOTALS)
     case.elements = tuple(rng.pick(ELEMENT_VALUES) for _ in range(5))
     total = case.total0
-    for i in range(case.count):
+    for i in strict_range(case.count):
         total = min(U64, total + case.elements[i])
     mode = rng.next() % 5
     case.limit = (max(0, total - 1), total, min(U64, total + 1), rng.next() * rng.next() & U64, 0)[mode]
@@ -1368,7 +1390,7 @@ def make_case(rng, copy):
 
 def cases_for(copy, count):
     rng = Lcg(0x5eed0000 + copy)
-    for _ in range(count):
+    for _ in strict_range(count):
         yield make_case(rng, copy)
 
 
@@ -1412,7 +1434,7 @@ def predict_calls(case):
         calls.append("set_total")
         calls.extend(["element_total"] * case.count)
         total = case.total0
-        for i in range(case.count):
+        for i in strict_range(case.count):
             total = min(U64, total + case.elements[i])
         if total >= case.limit:
             return calls
@@ -1451,7 +1473,7 @@ class Trace:
 def is_conditional(key):
     if type(key) not in (int, tuple):
         raise ValueError('is_conditional requires exact int/tuple key')
-    return (isinstance(key, int) and 0x70 <= key <= 0x7f) or (isinstance(key, tuple) and 0x80 <= key[1] <= 0x8f)
+    return (strict_isinstance_int(key) and 0x70 <= key <= 0x7f) or (isinstance(key, tuple) and 0x80 <= key[1] <= 0x8f)
 
 
 class Tracer(Machine):
@@ -1496,7 +1518,7 @@ def run_case_traced(image, case, start, trace):
 def outcome_text(outcome):
     if type(outcome) is not tuple:
         raise ValueError('outcome_text requires exact tuple outcome')
-    return " ".join(str(part) if not isinstance(part, int) else hex(part) for part in outcome)
+    return " ".join(str(part) if not strict_isinstance_int(part) else strict_hex(part) for part in outcome)
 
 
 def verify_copies(image, count=CASES_PER_COPY):
@@ -1578,17 +1600,17 @@ def mutation_sites(image, start, size=GATE_SIZE):
         data = image.data
         if isinstance(key, tuple) and 0x80 <= key[1] <= 0x8f:
             sites.append(("branch inverted", va + 1, data[image.file_offset(va + 1)] ^ 1))
-        elif isinstance(key, int) and 0x70 <= key <= 0x7f:
+        elif strict_isinstance_int(key) and 0x70 <= key <= 0x7f:
             sites.append(("branch inverted", va, data[image.file_offset(va)] ^ 1))
         elif key == 0xc7 and insn.wide16:
             sites.append(("tag constant", va + insn.size - 2, data[image.file_offset(va + insn.size - 2)] ^ 1))
-        elif isinstance(key, int) and 0xb8 <= key <= 0xbf and insn.size == 10:
+        elif strict_isinstance_int(key) and 0xb8 <= key <= 0xbf and insn.size == 10:
             sites.append(("wide constant", va + 2, data[image.file_offset(va + 2)] ^ 1))
         elif key == 0x81 and (data[insn.modrm] >> 3) & 7 == 7:
             sites.append(("compare constant", va + insn.size - 4, data[image.file_offset(va + insn.size - 4)] ^ 1))
         elif key in (0x80, 0x83) and (data[insn.modrm] >> 3) & 7 == 7 and data[insn.modrm] >> 6 in (1, 2):
             sites.append(("compare constant", va + insn.size - 1, data[image.file_offset(va + insn.size - 1)] ^ 1))
-        elif isinstance(key, int) and key in (0x3c,):
+        elif strict_isinstance_int(key) and key in (0x3c,):
             sites.append(("compare constant", va + 1, data[image.file_offset(va + 1)] ^ 1))
         elif key in (0x8b, 0x89, 0x8a, 0x88, 0xc6, 0x80, (0x0f, 0xb6)):
             mod, rm = data[insn.modrm] >> 6, data[insn.modrm] & 7
@@ -1611,7 +1633,7 @@ def controls(image, start, cases, label=""):
             hit = first_mismatch(image, cases, start)
         finally:
             patch(image, va, before)
-        row = [label + kind, hex(va), before.hex(), bytes([byte]).hex(), "no" if hit is None else "yes",
+        row = [label + kind, strict_hex(va), before.hex(), bytes([byte]).hex(), "no" if hit is None else "yes",
                "" if hit is None else hit[0], "" if hit is None else hit[1]]
         (survivors if hit is None else rows).append(row)
     for flaw in (FLAWS if not label else ()):
@@ -1651,8 +1673,8 @@ def reach_rows(image, traces):
         insns = sweep(image, start, start + GATE_SIZE)
         executed = traces[start].executed
         missing = [insn.va - start for insn in insns if insn.va not in executed]
-        rows.append([copy, hex(start), len(insns), len(insns) - len(missing),
-                     " ".join(hex(x) for x in missing)])
+        rows.append([copy, strict_hex(start), len(insns), len(insns) - len(missing),
+                     " ".join(strict_hex(x) for x in missing)])
     return rows
 
 
@@ -1664,7 +1686,7 @@ def edge_rows(image, traces):
             if is_conditional(insn.key):
                 taken = (insn.va, True) in traces[start].edges
                 fell = (insn.va, False) in traces[start].edges
-                rows.append([copy + 1, hex(insn.va - start), hex(insn.target - start), int(taken), int(fell)])
+                rows.append([copy + 1, strict_hex(insn.va - start), strict_hex(insn.target - start), int(taken), int(fell)])
     return rows
 
 
@@ -1673,7 +1695,7 @@ def field_rows(traces):
     for copy, start in enumerate(GATES):
         for name, counter in (("state", traces[start].state_reads), ("order", traces[start].order_reads)):
             for (offset, size), count in sorted(counter.items()):
-                rows.append([copy + 1, name, hex(offset), size, count])
+                rows.append([copy + 1, name, strict_hex(offset), size, count])
     return rows
 
 
@@ -1699,7 +1721,7 @@ def diff_rows(image):
             else:
                 names = [name for name, position in LAYOUT_FIELDS if rel <= position < rel + first.size]
                 kind = "layout offset " + ",".join(names)
-            rows.append([copy + 1, hex(rel), kind, a.hex(), b.hex()])
+            rows.append([copy + 1, strict_hex(rel), kind, a.hex(), b.hex()])
     return rows
 
 
@@ -1708,7 +1730,7 @@ def caller_rows(image):
     text = bytes(data[image.text_off:image.text_off + image.text_size])
     slots = {}
     addr, off, size = image.sections[".rela.dyn"]
-    for pos in range(off, off + size, 24):
+    for pos in strict_range(off, off + size, 24):
         offset, info, addend = struct.unpack_from("<QQq", data, pos)
         if info & 0xffffffff == 8 and addend in GATES:
             slots[offset] = addend
@@ -1734,8 +1756,8 @@ def caller_rows(image):
         extent = image.fde_of(va)
         starts = swept.setdefault(extent, {insn.va for insn in sweep(image, *extent)})
         if va in starts:
-            rows.append([hex(gate), kind, hex(va), hex(extent[0])])
-    return rows, {hex(slot): hex(gate) for slot, gate in sorted(slots.items())}
+            rows.append([strict_hex(gate), kind, strict_hex(va), strict_hex(extent[0])])
+    return rows, {strict_hex(slot): strict_hex(gate) for slot, gate in sorted(slots.items())}
 
 
 TABLE = {
@@ -1783,7 +1805,7 @@ def analyse(data):
         raise ToolError("analyse requires exact bytes data")
     image = Image(bytearray(data))
     result = {"image": image}
-    result["extents"] = {hex(g): [hex(x) for x in image.fde_of(g)] for g in GATES}
+    result["extents"] = {strict_hex(g): [strict_hex(x) for x in image.fde_of(g)] for g in GATES}
     for g in GATES:
         if image.fde_of(g)[1] - g != GATE_SIZE:
             fail(f"gate {g:#x} is not {GATE_SIZE:#x} bytes")
@@ -1829,8 +1851,8 @@ def summarise(result):
         "writes_to_state_order_key": 0,
         "instructions_executed": {row[1]: [row[3], row[2]] for row in reach},
         "gate_constants": {"min_value": MIN_VALUE, "max_value": MAX_VALUE, "product_cap": PRODUCT_CAP,
-                           "min_shift_form": 0x9502f9 << 10, "min_payload": hex(MIN_PAYLOAD),
-                           "max_payload": hex(MAX_PAYLOAD)},
+                           "min_shift_form": 0x9502f9 << 10, "min_payload": strict_hex(MIN_PAYLOAD),
+                           "max_payload": strict_hex(MAX_PAYLOAD)},
         "callers": len(result["callers"]), "reloc_slots": result["slots"],
     }
 
@@ -1844,8 +1866,8 @@ def generate(data):
     sites = []
     for copy, rows in sorted(result["sites"].items()):
         for index, (va, target, kind) in enumerate(rows):
-            sites.append([copy + 1, index, ROLES[index], hex(va), kind, hex(target)])
-    layouts = [[copy + 1, name, hex(value)] for copy, layout in sorted(result["layouts"].items())
+            sites.append([copy + 1, index, ROLES[index], strict_hex(va), kind, strict_hex(target)])
+    layouts = [[copy + 1, name, strict_hex(value)] for copy, layout in sorted(result["layouts"].items())
                for name, value in layout.items()]
     outcomes = [[copy + 1, text, count] for (copy, text), count in sorted(verify["histogram"].items())]
     samples = [[row[0] + 1] + row[1:] for row in verify["samples"]]

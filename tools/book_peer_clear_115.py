@@ -1,5 +1,27 @@
 #!/usr/bin/env python3
 """Reconstruct node 115 reciprocal peer clearing and associated order lookup."""
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
+
+
+def strict_bin(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_bin() refuses bool packet integers")
+    return bin(value)
+
+
+def strict_isinstance_int(value):
+    return isinstance(value, int) and not isinstance(value, bool)
 # Portions of the test-world builder adapt tools/book_peer_links_115.py,
 # Copyright (c) 2026 Hyperliquid Source contributors, under the MIT License.
 # See LICENSE at the repository root for permission and warranty terms.
@@ -108,7 +130,7 @@ class Image:
     def relocations(self):
         """Yield (slot, type, addend, symbol index) for .rela.dyn."""
         rela = self.named[".rela.dyn"]
-        for at in range(rela["offset"], rela["offset"] + rela["size"], 24):
+        for at in strict_range(rela["offset"], rela["offset"] + rela["size"], 24):
             slot, info, addend = struct.unpack_from("<QQq", self.blob, at)
             yield slot, info & 0xFFFFFFFF, addend, info >> 32
 
@@ -837,7 +859,7 @@ class Machine:
     def read_code(self, va, count):
         offset = self.image.range_offset(va, count)
         data = bytearray(self.image.blob[offset:offset + count])
-        for index in range(count):
+        for index in strict_range(count):
             if va + index in self.patches:
                 data[index] = self.patches[va + index]
         return data
@@ -886,7 +908,7 @@ class Machine:
         self.cf = self.of = False
         self.zf = result & MASK[width] == 0
         self.sf = bool(result & SIGN[width])
-        self.pf = bin(result & 0xFF).count("1") % 2 == 0
+        self.pf = strict_bin(result & 0xFF).count("1") % 2 == 0
 
     def add_sub(self, left, right, carry, width, subtract):
         mask = MASK[width]
@@ -901,7 +923,7 @@ class Machine:
             self.of = bool(~(left ^ right) & (left ^ result) & SIGN[width])
         self.zf = result == 0
         self.sf = bool(result & SIGN[width])
-        self.pf = bin(result & 0xFF).count("1") % 2 == 0
+        self.pf = strict_bin(result & 0xFF).count("1") % 2 == 0
         return result
 
     def push(self, value, width=8):
@@ -1092,7 +1114,7 @@ class Machine:
             # extends into an r64 destination.
             crc = self.get(row.a, 4)
             source = self.get(row.b, row.cc)
-            for index in range(row.cc):
+            for index in strict_range(row.cc):
                 crc ^= source >> (8 * index) & 0xFF
                 for _ in range(8):
                     crc = (crc >> 1) ^ (0x82F63B78 if crc & 1 else 0)
@@ -1237,7 +1259,7 @@ class Machine:
                 self.put(row.a, width, value)
                 self.zf = value == 0
                 self.sf = bool(value & SIGN[width])
-                self.pf = bin(value & 0xFF).count("1") % 2 == 0
+                self.pf = strict_bin(value & 0xFF).count("1") % 2 == 0
                 if count == 1:
                     self.of = bool(high & SIGN[width]) != bool(value & SIGN[width])
             else:  # a zero count still clears the upper half of a 32-bit register
@@ -1408,7 +1430,7 @@ class Machine:
                 size = {"punpckhbw": 1, "punpckhwd": 2, "punpckhdq": 4}[op]
                 count = 8 // size
                 lanes = []
-                for index in range(count):
+                for index in strict_range(count):
                     shift = 64 + 8 * size * index
                     lanes.append((left_vec >> shift) & MASK[size])
                     lanes.append((right_vec >> shift) & MASK[size])
@@ -1423,7 +1445,7 @@ class Machine:
                 high = (1 << (8 * dst_size - 1)) - 1 if op != "packuswb" else 255
                 lanes = []
                 for value in (left_vec, right_vec):
-                    for index in range(16 // src_size):
+                    for index in strict_range(16 // src_size):
                         lane = (value >> (8 * src_size * index)) & MASK[src_size]
                         if lane & SIGN[src_size]:
                             lane -= 1 << (8 * src_size)
@@ -1449,7 +1471,7 @@ class Machine:
                          "pcmpgtd": 4}[op]
                 bits = 8 * size
                 lanes = 0
-                for at in range(0, 128, bits):
+                for at in strict_range(0, 128, bits):
                     lv = (left_vec >> at) & MASK[size]
                     rv = (right_vec >> at) & MASK[size]
                     if op == "pcmpeqw":
@@ -1495,7 +1517,7 @@ class Machine:
         elif op in ("pcmpeqb", "pcmpeqd"):
             size = 1 if op == "pcmpeqb" else 4
             left, right = self.xmm[row.a[1]].to_bytes(16, "little"), self.vector(row.b).to_bytes(16, "little")
-            lanes = (b"\xff" * size if left[at:at + size] == right[at:at + size] else bytes(size) for at in range(0, 16, size))
+            lanes = (b"\xff" * size if left[at:at + size] == right[at:at + size] else bytes(size) for at in strict_range(0, 16, size))
             self.xmm[row.a[1]] = int.from_bytes(b"".join(lanes), "little")
         elif op == "pmovmskb":
             data = self.xmm[row.b[1]].to_bytes(16, "little")
@@ -1515,7 +1537,7 @@ class Machine:
             source = self.get(row.b, row.width)
             self.cf = self.of = self.sf = self.pf = self.af = False
             self.zf = source == 0
-            self.put(row.a, row.width, bin(source).count("1"))
+            self.put(row.a, row.width, strict_bin(source).count("1"))
         elif op == "movhps":
             self.xmm[row.a[1]] = (self.xmm[row.a[1]] & MASK[8]) | self.get(row.b, 8) << 64
         elif op == "movlhps":
@@ -1712,7 +1734,7 @@ class Rng:
     def blob(self, count):
         _require_fields(self, "gen")
         gen = self.gen
-        data = b"".join(((next(gen) << 31) ^ next(gen)).to_bytes(8, "little") for _ in range((count + 7) // 8))
+        data = b"".join(((next(gen) << 31) ^ next(gen)).to_bytes(8, "little") for _ in strict_range((count + 7) // 8))
         return data[:count]
 
     def key20(self):
@@ -1781,17 +1803,17 @@ def compare_value(left, right):
 def shape(rng, height):
     if height == 0:
         return rng.between(1, NODE_CAPACITY)
-    return [shape(rng, height - 1) for _ in range(rng.between(2, 4))]
+    return [shape(rng, height - 1) for _ in strict_range(rng.between(2, 4))]
 
 
 def count_keys(plan):
-    if isinstance(plan, int):
+    if strict_isinstance_int(plan):
         return plan
     return sum(count_keys(child) for child in plan) + len(plan) - 1
 
 
 def assemble(plan, items, at):
-    if isinstance(plan, int):
+    if strict_isinstance_int(plan):
         take = items[at[0]:at[0] + plan]
         at[0] += plan
         return Node([k for k, _ in take], [v for _, v in take], [])
@@ -1839,7 +1861,7 @@ class Builder:
         order.kids_at = self.alloc(8 * max(order.kids_cap, 1), 8)
         for number, kid in enumerate(order.kids):
             self.put(order.kids_at + 8 * number, 8, kid)
-        for number in range(len(order.kids), order.kids_cap):
+        for number in strict_range(len(order.kids), order.kids_cap):
             self.put(order.kids_at + 8 * number, 8, rng.below(1 << 30) | 1 << 40)
         self.put(order.body + 0x30, 8, order.kids_cap)
         self.put(order.body + KIDS_PTR, 8, order.kids_at)
@@ -1862,7 +1884,7 @@ class Builder:
         if len(node.kids):
             self.put(node.addr + (UT_EDGES if user_kind else OT_EDGES) + 8 * len(node.kids), 8, 0)
         if not user_kind:
-            for number in range(len(node.keys), NODE_CAPACITY):
+            for number in strict_range(len(node.keys), NODE_CAPACITY):
                 self.put(node.addr + OT_KEYS + 8 * number, 8, rng.below(5000))
 
 
@@ -1871,7 +1893,7 @@ def make_order(rng, oid, ids, tag_percent=20):
     parent = rng.pick(ids) if ids and rng.chance(55) else None
     peer = rng.pick(ids) if ids and rng.chance(30) else None
     kids = []
-    for _ in range(rng.between(0, 9) if rng.chance(70) else 0):
+    for _ in strict_range(rng.between(0, 9) if rng.chance(70) else 0):
         kids.append(rng.pick(ids) if ids and rng.chance(75) else rng.between(1, 1 << 30))
     return Order(oid, tag, parent, peer, kids, rng.below(1 << 30))
 
@@ -1902,7 +1924,7 @@ def build_world(machine, rng, plan):
     world.book = book
     # users
     user_count = plan["users"]
-    key_set = {rng.key20() for _ in range(user_count)}
+    key_set = {rng.key20() for _ in strict_range(user_count)}
     if user_count and rng.chance(20):
         key_set.add(rng.pick((b"\x00" * KEY_BYTES, b"\xff" * KEY_BYTES,
                               b"\x00" + b"\xff" * 19,
@@ -1920,7 +1942,7 @@ def build_world(machine, rng, plan):
     all_ids = order_ids(rng, plan["orders"] + 6)
     for number, key in enumerate(keys):
         count = plan["orders"] if number == plan["target"] % max(len(keys), 1) else rng.between(0, 5)
-        ids = sorted(rng.pick(all_ids) for _ in range(count))
+        ids = sorted(rng.pick(all_ids) for _ in strict_range(count))
         ids = sorted(set(ids))
         mode = plan["order_mode"] if number == plan["target"] % max(len(keys), 1) else rng.pick(["ring", "tree"])
         orders = [make_order(rng, oid, all_ids) for oid in ids]
@@ -2005,7 +2027,7 @@ def build_world(machine, rng, plan):
     builder.put(book + BOOK_SLAB_PTR, 8, world.slab_ptr)
     builder.put(book + BOOK_SLAB_LEN, 8, slab_count)
     builder.fill(world.slab_ptr, SLAB_STRIDE * (slab_count + 3), rng)
-    for number in range(slab_count):
+    for number in strict_range(slab_count):
         at = world.slab_ptr + number * SLAB_STRIDE
         tag = VACANT if rng.chance(20) else 0
         user_key = rng.pick(keys) if keys and rng.chance(75) else rng.key20()
@@ -2021,7 +2043,7 @@ def build_world(machine, rng, plan):
     builder.fill(world.index_ptr, INDEX_STRIDE * max(index_len, 1), rng)
     builder.put(book + BOOK_INDEX_PTR, 8, world.index_ptr)
     builder.put(book + BOOK_INDEX_LEN, 8, index_len)
-    for number in range(index_len):
+    for number in strict_range(index_len):
         slot = rng.below(slab_count + 2) if slab_count else rng.below(3)
         world.index_slots.append(slot)
         builder.put(world.index_ptr + number * INDEX_STRIDE + INDEX_SLOT, 8, slot)
@@ -2060,7 +2082,7 @@ def even_plan(count, height):
     while True:
         rest = count - (children - 1)
         base, extra = divmod(rest, children)
-        sizes = [base + (1 if n < extra else 0) for n in range(children)]
+        sizes = [base + (1 if n < extra else 0) for n in strict_range(children)]
         if height == 1 and all(1 <= s <= NODE_CAPACITY for s in sizes):
             return sizes
         if height == 2 and all(3 <= s <= 4 * NODE_CAPACITY + 3 for s in sizes):
@@ -2453,8 +2475,8 @@ def pick_world_input(world, rng, number, operation):
         first_slot = (world.index_slots[first_index]
                       if first_index is not None and first_index < world.index_len
                       else None)
-        other_index = next((i for i in range(world.index_len) if i != first_index), None)
-        other_slot = next((i for i in range(len(world.slab)) if i != first_slot), None)
+        other_index = next((i for i in strict_range(world.index_len) if i != first_index), None)
+        other_slot = next((i for i in strict_range(len(world.slab)) if i != first_slot), None)
         if chosen is not None and other_index is not None and other_slot is not None:
             peer = (first + 0x9e3779b97f4a7c15) & MASK[8]
             while peer in world.ids or peer in world.oid_map or peer == first:
@@ -2480,7 +2502,7 @@ def pick_world_input(world, rng, number, operation):
         # or the low 32-bit value alone, as a successful probe.
         world.oid_map[first] = world.index_len
         world.probe_overrides[(first, 0)] = (status, 0)
-        world.fault = "first-probe-status-" + hex(status)
+        world.fault = "first-probe-status-" + strict_hex(status)
     return key, first
 
 
@@ -2530,8 +2552,8 @@ def render_events(events):
     def part(value):
         if isinstance(value, bytes):
             return value.hex()
-        if isinstance(value, int):
-            return hex(value)
+        if strict_isinstance_int(value):
+            return strict_hex(value)
         return str(value)
     return "|".join(",".join(part(item) for item in event) for event in events) or "-"
 
@@ -2605,8 +2627,8 @@ def execute_case(harness, body_index, number, mutation=None, capture=False):
             "writes_expected_actual": render_writes(spec.writes, after),
             "expected_panic": render_panic(spec.panic),
             "actual_panic": render_panic(panic),
-            "expected_pointer": "-" if expected_ptr is None else hex(expected_ptr),
-            "actual_rax": "-" if ret is None else hex(ret),
+            "expected_pointer": "-" if expected_ptr is None else strict_hex(expected_ptr),
+            "actual_rax": "-" if ret is None else strict_hex(ret),
             "expected_tag": "-" if expected_tag is None else expected_tag,
             "actual_tag": "-" if body["op"] != LOOKUP or panic is not None else tag,
         }
@@ -2698,7 +2720,7 @@ def witness_labels(row):
     if row["fault"] != "none":
         labels.append("fault-" + row["fault"])
     if row["order_id"] in (0, 1 << 63, MASK[8]):
-        labels.append("id-" + hex(row["order_id"]))
+        labels.append("id-" + strict_hex(row["order_id"]))
     return labels
 
 
@@ -2706,7 +2728,7 @@ def run_cases(image, count, sample_writer=None, witness_writer=None, test_contro
     """Stream one generated world at a time; retain counts and control witnesses."""
     decoded = verify_decoding(image)
     controls = make_controls(image, decoded) if test_controls else []
-    grouped = {i: [c for c in controls if c["body"] == i] for i in range(len(BODIES))}
+    grouped = {i: [c for c in controls if c["body"] == i] for i in strict_range(len(BODIES))}
     harness = Harness(image)
     mutant = Harness(image)
     mutant.machine.step_limit = 12000
@@ -2721,15 +2743,15 @@ def run_cases(image, count, sample_writer=None, witness_writer=None, test_contro
     sample_count = 0
     seen_labels = set()
     for body_index, body in enumerate(BODIES):
-        for number in range(count):
+        for number in strict_range(count):
             capture = sample_writer is not None and sample_number(number)
             ok, row = execute_case(harness, body_index, number, capture=capture)
             if not ok:
                 raise EvidenceError("comparison mismatch: %s case %d" %
-                                    (hex(body["entry"]), number))
+                                    (strict_hex(body["entry"]), number))
             case_count += 1
             if row["order_id"] in boundary_ids:
-                boundary_counts["order_id"][hex(row["order_id"])] += 1
+                boundary_counts["order_id"][strict_hex(row["order_id"])] += 1
             if row["key"] in boundary_keys:
                 boundary_counts["user_key"][row["key"]] += 1
             hits = coverage[body["entry"]]
@@ -2742,13 +2764,13 @@ def run_cases(image, count, sample_writer=None, witness_writer=None, test_contro
             tally[outcome] += 1
             if capture:
                 proof = row["comparison"]
-                sample_writer.writerow((body_index, hex(body["entry"]), number,
+                sample_writer.writerow((body_index, strict_hex(body["entry"]), number,
                                         row["seed"], row["key"], row["order_id"],
                                         row["users_mode"], row["orders_mode"],
                                         row["probe"], row["fault"], row["calls"], row["writes"],
                                         int(row["panic"]), row["steps"],
-                                        "-" if row["first_tag"] is None else hex(row["first_tag"]),
-                                        "-" if row["first_peer"] is None else hex(row["first_peer"]),
+                                        "-" if row["first_tag"] is None else strict_hex(row["first_tag"]),
+                                        "-" if row["first_peer"] is None else strict_hex(row["first_peer"]),
                                         proof["expected_tag"], proof["actual_tag"],
                                         proof["expected_pointer"], proof["actual_rax"],
                                         proof["expected_panic"], proof["actual_panic"],
@@ -2760,7 +2782,7 @@ def run_cases(image, count, sample_writer=None, witness_writer=None, test_contro
                     for label in witness_labels(row):
                         if label not in seen_labels:
                             seen_labels.add(label)
-                            witness_writer.writerow((label, body_index, hex(body["entry"]), number))
+                            witness_writer.writerow((label, body_index, strict_hex(body["entry"]), number))
             for control in grouped[body_index]:
                 if control["detected"]:
                     continue
@@ -2865,7 +2887,7 @@ def checked_call_sites(image):
                     any(row.op in ("jcc", "jmp", "jmpi", "ret") for row in rows)):
                 raise EvidenceError("caller prefix is not straight-line fallthrough")
             count = len(rows)
-        yield (hex(site), hex(start), hex(end), hex(target),
+        yield (strict_hex(site), strict_hex(start), strict_hex(end), strict_hex(target),
                bytes_at(image, site, 5).hex(), actual_prefix.hex() if prefix else "-",
                actual_saved.hex() if saved else "-", count)
 
@@ -2935,19 +2957,19 @@ def integrity_controls(image):
     record("negative-byte-range", lambda: bytes_at(image, BODIES[0]["entry"], -1))
     for body in BODIES:
         start, end = body["entry"], body["end"]
-        record("interior-" + hex(start), lambda start=start: image.exact_fde(start + 1))
+        record("interior-" + strict_hex(start), lambda start=start: image.exact_fde(start + 1))
         raw = bytes_at(image, start, end - start)
         changed = bytearray(raw)
         changed[len(changed) // 2] ^= 1
         original_hash = hashlib.sha256(raw).hexdigest()
-        record("body-byte-" + hex(start),
+        record("body-byte-" + strict_hex(start),
                lambda changed=changed, original_hash=original_hash:
                require_digest(hashlib.sha256(changed).hexdigest(), original_hash))
     for site, prefix in ARGUMENT_PREFIXES.items():
         actual = bytes_at(image, site - len(prefix), len(prefix))
         changed = bytearray(actual)
         changed[0] ^= 1
-        record("caller-prefix-byte-" + hex(site),
+        record("caller-prefix-byte-" + strict_hex(site),
                lambda changed=changed, prefix=prefix:
                require_equal_bytes(changed, prefix))
         expected_save = ARGUMENT_SAVES[site]
@@ -2955,11 +2977,11 @@ def integrity_controls(image):
         actual_save = bytes_at(image, caller + 0x1e, len(expected_save))
         changed_save = bytearray(actual_save)
         changed_save[0] ^= 1
-        record("caller-save-byte-" + hex(site),
+        record("caller-save-byte-" + strict_hex(site),
                lambda changed_save=changed_save, expected_save=expected_save:
                require_equal_bytes(changed_save, expected_save))
     for slot, kind, index, addend, symbol in checked_relocations(image):
-        record("relocation-type-bit-" + hex(slot),
+        record("relocation-type-bit-" + strict_hex(slot),
                lambda slot=slot, kind=kind, index=index, addend=addend, symbol=symbol:
                require_relocation(slot, kind ^ 1, index, addend, symbol))
     for body in BODIES:
@@ -2969,7 +2991,7 @@ def integrity_controls(image):
             altered = list(rows)
             altered[position] = copy.copy(rows[position])
             altered[position].target += 1
-            record("cfg-" + kind + "-" + hex(body["entry"]),
+            record("cfg-" + kind + "-" + strict_hex(body["entry"]),
                    lambda body=body, altered=altered: check_cfg(body, altered))
     return results
 
@@ -2988,11 +3010,11 @@ def instruction_rows(decoded, coverage):
         hit = coverage[body["entry"]]
         for ins in decoded[body["entry"]]:
             arms = labels[hit["edges"].get(ins.va, 0)] if ins.op == "jcc" else "-"
-            yield (body_index, hex(body["entry"]), hex(ins.va),
-                   hex(ins.va - body["entry"]), ins.data.hex(), ins.op,
+            yield (body_index, strict_hex(body["entry"]), strict_hex(ins.va),
+                   strict_hex(ins.va - body["entry"]), ins.data.hex(), ins.op,
                    ins.width, "-" if ins.cc is None else ins.cc,
                    repr(ins.a), repr(ins.b),
-                   "-" if ins.target is None else hex(ins.target),
+                   "-" if ins.target is None else strict_hex(ins.target),
                    int(ins.va in hit["instructions"]), arms)
 
 
@@ -3000,14 +3022,14 @@ def scope_rows(image, decoded):
     for body in BODIES:
         start, end = image.exact_fde(body["entry"])
         raw = bytes_at(image, start, end - start)
-        yield (body["op"], hex(start), hex(end), hex(image.offset(start)),
+        yield (body["op"], strict_hex(start), strict_hex(end), strict_hex(image.offset(start)),
                len(raw), len(decoded[start]), hashlib.sha256(raw).hexdigest())
 
 
 def cfg_rows(decoded):
     for body in BODIES:
         rows = decoded[body["entry"]]
-        yield (hex(body["entry"]), len(rows),
+        yield (strict_hex(body["entry"]), len(rows),
                sum(row.op == "jcc" for row in rows),
                sum(row.op == "jmp" for row in rows),
                sum(row.op == "call" for row in rows),
@@ -3025,8 +3047,8 @@ def outcome_rows(tally):
 
 def control_rows(controls, checks):
     for item in controls:
-        yield (item["kind"], hex(BODIES[item["body"]]["entry"]),
-               "-" if item["va"] == 0 else hex(item["va"]),
+        yield (item["kind"], strict_hex(BODIES[item["body"]]["entry"]),
+               "-" if item["va"] == 0 else strict_hex(item["va"]),
                item["detail"], int(item["detected"]),
                "-" if item["witness"] is None else item["witness"],
                item["attempted"], item["traps"])
@@ -3052,7 +3074,7 @@ def generate(image, folder, cases_per_body=CASES_PER_BODY):
                 checked_call_sites(image))
     write_table(folder / "relocations.tsv",
                 ("slot", "type", "symbol_index", "addend", "symbol"),
-                ((hex(slot), kind, index, hex(addend), symbol or "-")
+                ((strict_hex(slot), kind, index, strict_hex(addend), symbol or "-")
                  for slot, kind, index, addend, symbol in checked_relocations(image)))
     with ((folder / "cases.tsv").open("w", encoding="utf-8", newline="") as handle,
           (folder / "witnesses.tsv").open("w", encoding="utf-8", newline="") as witness_file):
@@ -3091,7 +3113,7 @@ def generate(image, folder, cases_per_body=CASES_PER_BODY):
         hits = coverage[body["entry"]]
         branches = [ins for ins in instructions if ins.op == "jcc"]
         coverage_stats.append({
-            "entry": hex(body["entry"]),
+            "entry": strict_hex(body["entry"]),
             "instructions": len(instructions),
             "instructions_reached": sum(ins.va in hits["instructions"] for ins in instructions),
             "conditional_branches": len(branches),

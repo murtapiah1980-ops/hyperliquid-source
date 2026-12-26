@@ -12,6 +12,22 @@ flipped on the bytes to show that the comparison can fail. No disassembler or EL
 never executed. Standard library only.
 """
 
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_bin(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_bin() refuses bool packet integers")
+    return bin(value)
+
+
+def strict_isinstance_int(value):
+    return isinstance(value, int) and not isinstance(value, bool)
+
 import argparse
 import bisect
 import hashlib
@@ -141,7 +157,7 @@ class Image:
     def relocations(self):
         """Yield (slot, type, addend, symbol index) for .rela.dyn."""
         rela = self.named[".rela.dyn"]
-        for at in range(rela["offset"], rela["offset"] + rela["size"], 24):
+        for at in strict_range(rela["offset"], rela["offset"] + rela["size"], 24):
             slot, info, addend = struct.unpack_from("<QQq", self.blob, at)
             yield slot, info & 0xFFFFFFFF, addend, info >> 32
 
@@ -778,7 +794,7 @@ class Machine:
     def read_code(self, va, count):
         offset = self.image.offset(va)
         data = bytearray(self.image.blob[offset:offset + count])
-        for index in range(count):
+        for index in strict_range(count):
             if va + index in self.patches:
                 data[index] = self.patches[va + index]
         return data
@@ -822,7 +838,7 @@ class Machine:
         self.cf = self.of = False
         self.zf = result & MASK[width] == 0
         self.sf = bool(result & SIGN[width])
-        self.pf = bin(result & 0xFF).count("1") % 2 == 0
+        self.pf = strict_bin(result & 0xFF).count("1") % 2 == 0
 
     def add_sub(self, left, right, carry, width, subtract):
         mask = MASK[width]
@@ -837,7 +853,7 @@ class Machine:
             self.of = bool(~(left ^ right) & (left ^ result) & SIGN[width])
         self.zf = result == 0
         self.sf = bool(result & SIGN[width])
-        self.pf = bin(result & 0xFF).count("1") % 2 == 0
+        self.pf = strict_bin(result & 0xFF).count("1") % 2 == 0
         return result
 
     def push(self, value):
@@ -983,7 +999,7 @@ class Machine:
             # extends into an r64 destination.
             crc = self.get(row.a, 4)
             source = self.get(row.b, row.cc)
-            for index in range(row.cc):
+            for index in strict_range(row.cc):
                 crc ^= source >> (8 * index) & 0xFF
                 for _ in range(8):
                     crc = (crc >> 1) ^ (0x82F63B78 if crc & 1 else 0)
@@ -996,10 +1012,10 @@ class Machine:
             left, right = self.xmm[row.a[1]], self.vector(row.b)
             if op == "paddw":
                 self.xmm[row.a[1]] = sum(((((left >> shift) & MASK[size]) + ((right >> shift) & MASK[size])) & MASK[size]) << shift
-                                         for shift in range(0, 128, 8 * size))
+                                         for shift in strict_range(0, 128, 8 * size))
             else:
                 self.xmm[row.a[1]] = sum(((((left >> shift) & MASK[size]) - ((right >> shift) & MASK[size])) & MASK[size]) << shift
-                                         for shift in range(0, 128, 8 * size))
+                                         for shift in strict_range(0, 128, 8 * size))
         elif op == "movzx":
             self.put(row.a, width, self.get(row.b, row.cc))
         elif op == "set":
@@ -1117,7 +1133,7 @@ class Machine:
                 self.put(row.a, width, value)
                 self.zf = value == 0
                 self.sf = bool(value & SIGN[width])
-                self.pf = bin(value & 0xFF).count("1") % 2 == 0
+                self.pf = strict_bin(value & 0xFF).count("1") % 2 == 0
                 if count == 1:
                     self.of = bool(high & SIGN[width]) != bool(value & SIGN[width])
             else:  # a zero count still clears the upper half of a 32-bit register
@@ -1425,7 +1441,7 @@ class Machine:
                 size = {"punpckhbw": 1, "punpckhwd": 2, "punpckhdq": 4}[op]
                 count = 8 // size
                 lanes = []
-                for index in range(count):
+                for index in strict_range(count):
                     shift = 64 + 8 * size * index
                     lanes.append((left_vec >> shift) & MASK[size])
                     lanes.append((right_vec >> shift) & MASK[size])
@@ -1440,7 +1456,7 @@ class Machine:
                 high = (1 << (8 * dst_size - 1)) - 1 if op != "packuswb" else 255
                 lanes = []
                 for value in (left_vec, right_vec):
-                    for index in range(16 // src_size):
+                    for index in strict_range(16 // src_size):
                         lane = (value >> (8 * src_size * index)) & MASK[src_size]
                         if lane & SIGN[src_size]:
                             lane -= 1 << (8 * src_size)
@@ -1466,7 +1482,7 @@ class Machine:
                          "pcmpgtd": 4}[op]
                 bits = 8 * size
                 lanes = 0
-                for at in range(0, 128, bits):
+                for at in strict_range(0, 128, bits):
                     lv = (left_vec >> at) & MASK[size]
                     rv = (right_vec >> at) & MASK[size]
                     if op == "pcmpeqw":
@@ -1588,7 +1604,7 @@ class Rng:
     def blob(self, count):
         _require_fields(self, "gen")
         gen = self.gen
-        data = b"".join(((next(gen) << 31) ^ next(gen)).to_bytes(8, "little") for _ in range((count + 7) // 8))
+        data = b"".join(((next(gen) << 31) ^ next(gen)).to_bytes(8, "little") for _ in strict_range((count + 7) // 8))
         return data[:count]
 
     def key20(self):
@@ -1655,17 +1671,17 @@ def compare_value(left, right):
 def shape(rng, height):
     if height == 0:
         return rng.between(1, NODE_CAPACITY)
-    return [shape(rng, height - 1) for _ in range(rng.between(2, 4))]
+    return [shape(rng, height - 1) for _ in strict_range(rng.between(2, 4))]
 
 
 def count_keys(plan):
-    if isinstance(plan, int):
+    if strict_isinstance_int(plan):
         return plan
     return sum(count_keys(child) for child in plan) + len(plan) - 1
 
 
 def assemble(plan, items, at):
-    if isinstance(plan, int):
+    if strict_isinstance_int(plan):
         take = items[at[0]:at[0] + plan]
         at[0] += plan
         return Node([k for k, _ in take], [v for _, v in take], [])
@@ -1713,7 +1729,7 @@ class Builder:
         order.kids_at = self.alloc(8 * max(order.kids_cap, 1), 8)
         for number, kid in enumerate(order.kids):
             self.put(order.kids_at + 8 * number, 8, kid)
-        for number in range(len(order.kids), order.kids_cap):
+        for number in strict_range(len(order.kids), order.kids_cap):
             self.put(order.kids_at + 8 * number, 8, rng.below(1 << 30) | 1 << 40)
         self.put(order.body + 0x30, 8, order.kids_cap)
         self.put(order.body + KIDS_PTR, 8, order.kids_at)
@@ -1736,7 +1752,7 @@ class Builder:
         if len(node.kids):
             self.put(node.addr + (UT_EDGES if user_kind else OT_EDGES) + 8 * len(node.kids), 8, 0)
         if not user_kind:
-            for number in range(len(node.keys), NODE_CAPACITY):
+            for number in strict_range(len(node.keys), NODE_CAPACITY):
                 self.put(node.addr + OT_KEYS + 8 * number, 8, rng.below(5000))
 
 
@@ -1745,7 +1761,7 @@ def make_order(rng, oid, ids, tag_percent=20):
     parent = rng.pick(ids) if ids and rng.chance(55) else None
     peer = rng.pick(ids) if ids and rng.chance(30) else None
     kids = []
-    for _ in range(rng.between(0, 9) if rng.chance(70) else 0):
+    for _ in strict_range(rng.between(0, 9) if rng.chance(70) else 0):
         kids.append(rng.pick(ids) if ids and rng.chance(75) else rng.between(1, 1 << 30))
     return Order(oid, tag, parent, peer, kids, rng.below(1 << 30))
 
@@ -1767,7 +1783,7 @@ def build_world(machine, rng, plan):
     world.book = book
     # users
     user_count = plan["users"]
-    keys = sorted({rng.key20() for _ in range(user_count)})
+    keys = sorted({rng.key20() for _ in strict_range(user_count)})
     world.absent_keys = [extreme for extreme in (b"\xff" * KEY_BYTES, b"\x00" * KEY_BYTES) if extreme not in keys]
     for near in keys[:3]:
         twin = near[:-1] + bytes([near[-1] ^ 1])
@@ -1780,7 +1796,7 @@ def build_world(machine, rng, plan):
     all_ids = order_ids(rng, plan["orders"] + 6)
     for number, key in enumerate(keys):
         count = plan["orders"] if number == plan["target"] % max(len(keys), 1) else rng.between(0, 5)
-        ids = sorted(rng.pick(all_ids) for _ in range(count))
+        ids = sorted(rng.pick(all_ids) for _ in strict_range(count))
         ids = sorted(set(ids))
         mode = plan["order_mode"] if number == plan["target"] % max(len(keys), 1) else rng.pick(["ring", "tree"])
         orders = [make_order(rng, oid, all_ids) for oid in ids]
@@ -1865,7 +1881,7 @@ def build_world(machine, rng, plan):
     builder.put(book + BOOK_SLAB_PTR, 8, world.slab_ptr)
     builder.put(book + BOOK_SLAB_LEN, 8, slab_count)
     builder.fill(world.slab_ptr, SLAB_STRIDE * (slab_count + 3), rng)
-    for number in range(slab_count):
+    for number in strict_range(slab_count):
         at = world.slab_ptr + number * SLAB_STRIDE
         tag = VACANT if rng.chance(20) else 0
         user_key = rng.pick(keys) if keys and rng.chance(75) else rng.key20()
@@ -1881,7 +1897,7 @@ def build_world(machine, rng, plan):
     builder.fill(world.index_ptr, INDEX_STRIDE * max(index_len, 1), rng)
     builder.put(book + BOOK_INDEX_PTR, 8, world.index_ptr)
     builder.put(book + BOOK_INDEX_LEN, 8, index_len)
-    for number in range(index_len):
+    for number in strict_range(index_len):
         slot = rng.below(slab_count + 2) if slab_count else rng.below(3)
         world.index_slots.append(slot)
         builder.put(world.index_ptr + number * INDEX_STRIDE + INDEX_SLOT, 8, slot)
@@ -1920,7 +1936,7 @@ def even_plan(count, height):
     while True:
         rest = count - (children - 1)
         base, extra = divmod(rest, children)
-        sizes = [base + (1 if n < extra else 0) for n in range(children)]
+        sizes = [base + (1 if n < extra else 0) for n in strict_range(children)]
         if height == 1 and all(1 <= s <= NODE_CAPACITY for s in sizes):
             return sizes
         if height == 2 and all(3 <= s <= 4 * NODE_CAPACITY + 3 for s in sizes):
@@ -2193,8 +2209,8 @@ def choose_call(rng, world, op):
                 set_parent(world, order, holder.oid)
                 aim_map(world, rng, key, holder.oid, first)
                 if rng.chance(80):
-                    kids = [rng.between(1, 1 << 30) for _ in range(rng.between(0, 12))]
-                    for _ in range(rng.between(0, 3)):
+                    kids = [rng.between(1, 1 << 30) for _ in strict_range(rng.between(0, 12))]
+                    for _ in strict_range(rng.between(0, 3)):
                         kids.insert(rng.below(len(kids) + 1), first)
                     set_kids(world, holder, kids, rng)
     return key, first, second
@@ -2216,7 +2232,7 @@ def set_kids(world, holder, kids, rng):
     holder.kids = list(kids)
     holder.kids_cap = len(kids) + rng.below(3)
     holder.kids_at = builder.alloc(8 * max(holder.kids_cap, 1), 8)
-    for number in range(holder.kids_cap):
+    for number in strict_range(holder.kids_cap):
         builder.put(holder.kids_at + 8 * number, 8, kids[number] if number < len(kids) else rng.below(1 << 30) | 1 << 40)
     builder.put(holder.body + 0x30, 8, holder.kids_cap)
     builder.put(holder.body + KIDS_PTR, 8, holder.kids_at)
@@ -2261,7 +2277,7 @@ def aim_map(world, rng, key, oid, kid=None):
             entry["key"] = bytes([key[0] ^ 1]) + key[1:] if rng.chance(50) else key[:-1] + bytes([key[-1] ^ 0x80])
         builder.memory.put_bytes(at + SLAB_KEY, entry["key"])
         if kid is not None and rng.chance(85):
-            others = [rng.between(1, 1 << 30) for _ in range(rng.between(0, 6))]
+            others = [rng.between(1, 1 << 30) for _ in strict_range(rng.between(0, 6))]
             others.insert(rng.below(len(others) + 1), kid)
             set_kids(world, entry["order"], others, rng)
         if rng.chance(30):
@@ -2409,8 +2425,8 @@ def run_all(image, count):
     harness = new_harness(image)
     rows, failures = [], []
     tally = {}
-    for body_index in range(len(BODIES)):
-        for number in range(count):
+    for body_index in strict_range(len(BODIES)):
+        for number in strict_range(count):
             harness.machine.steps = 0
             ok, row = run_case(harness, body_index, number)
             if not ok:
@@ -2426,13 +2442,13 @@ def variant_controls(image, per_variant=160):
     out = []
     for variant in VARIANTS:
         detected, tried = False, 0
-        for body_index in range(len(BODIES)):
+        for body_index in strict_range(len(BODIES)):
             op = BODIES[body_index]["op"]
             if variant in ("peer-same-id", "no-second-link") and op != LINK:
                 continue
             if variant in ("detach-keeps-parent", "retain-first-only") and op != DETACH:
                 continue
-            for number in range(per_variant):
+            for number in strict_range(per_variant):
                 tried += 1
                 ok, _ = run_case(harness, body_index, number, variant)
                 if not ok:
@@ -2511,7 +2527,7 @@ def run_mutants(image):
     rows, survivors = [], []
     for body_index, body in enumerate(BODIES):
         listing = decode_body(image, body)
-        order = list(range(PROBE_PER_BODY))
+        order = list(strict_range(PROBE_PER_BODY))
         for row in listing:
             for kind, make in (("jcc", jcc_patch), ("imm", imm_patch)):
                 patches = make(image, row)

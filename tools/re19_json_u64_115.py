@@ -12,6 +12,12 @@ callees stubbed at their call interface, and every case is compared with the pur
 ordered call trace.  The binary is never executed.  Names (reader, number parser, error constructors) are inferences
 from the code shape, not from strings.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
 import argparse
 import hashlib
 import json
@@ -464,15 +470,15 @@ class Rng:
 
 
 def digits(rng, lo, hi):
-    return bytes(0x30 + rng.below(10) for _ in range(lo + rng.below(hi - lo + 1)))
+    return bytes(0x30 + rng.below(10) for _ in strict_range(lo + rng.below(hi - lo + 1)))
 
 
 def token(rng, mode):
-    ws = bytes(rng.pick(WS) for _ in range(rng.below(4)))
+    ws = bytes(rng.pick(WS) for _ in strict_range(rng.below(4)))
     if mode == 0:
-        return ws + digits(rng, 1, 22) + bytes(rng.below(256) for _ in range(rng.below(3)))
+        return ws + digits(rng, 1, 22) + bytes(rng.below(256) for _ in strict_range(rng.below(3)))
     if mode == 1:
-        return ws + b"-" + digits(rng, 1, 21) + bytes(rng.below(256) for _ in range(rng.below(2)))
+        return ws + b"-" + digits(rng, 1, 21) + bytes(rng.below(256) for _ in strict_range(rng.below(2)))
     if mode == 2:
         edge = (0x2f, 0x3a, 0x2c, 0x2e, 0x2b, 0x0b, 0x0c, 0x08, 0x21, 0x40, 0x80, 0xff)
         return ws + bytes([rng.pick(edge) if rng.below(2) else rng.below(256)]) + digits(rng, 0, 4)
@@ -484,7 +490,7 @@ def token(rng, mode):
         return ws + rng.pick((b"0", b"00", b"01", b"0.5", b"0e1", b"-0", b"-00", b"-01", b"0 ", b"09")) \
             + digits(rng, 0, 2)
     if mode == 6:
-        return bytes(rng.below(256) for _ in range(rng.below(13)))
+        return bytes(rng.below(256) for _ in strict_range(rng.below(13)))
     if mode == 7:
         return ws + rng.pick((b"-", b"-x", b"- 1", b"--1", b"-+1", b"+1", b".5", b"e5", b"\x0b1", b"\x0c1", b"1"))
     return ws + digits(rng, 1, 3) + rng.pick((b"", b".", b"e", b"E+", b",", b"}", b"\xff", b":", b"/", b"\x00"))
@@ -495,7 +501,7 @@ def make_case(idx):
     entry = "reader" if idx % 2 == 0 else "number"
     mode = (idx // 2) % 9
     body = token(rng, mode)
-    prefix = bytes(rng.below(256) for _ in range(rng.below(3)))
+    prefix = bytes(rng.below(256) for _ in strict_range(rng.below(3)))
     data = prefix + body
     start = len(prefix) if rng.below(8) else rng.below(len(data) + 1)
     if entry == "number" and start == len(prefix) and rng.below(8):
@@ -507,7 +513,7 @@ def make_case(idx):
 
 
 def all_cases(count=CASES):
-    for i in range(count):
+    for i in strict_range(count):
         yield make_case(i)
 
 

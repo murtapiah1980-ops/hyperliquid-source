@@ -22,6 +22,12 @@ The tool runs the real machine code with the concrete evaluator of tools/re16_st
 stubs that scramble caller-saved registers) and compares each case with the pure-Python models, including the call trace.
 The binary is never executed.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
 import argparse
 import hashlib
 import json
@@ -141,7 +147,7 @@ def pick_norm(s):
     if k == 0:
         return s.pick((b"..", b".", b"", b"...", b".rmp", b".RMP", b"a.", b"a..", b"x.rmp.", b"..rmp", b"a.rmp.rmp"))
     if k == 3:
-        return bytes(s.pick(b"abc./rmpRMP") for _ in range(s.below(9)))
+        return bytes(s.pick(b"abc./rmpRMP") for _ in strict_range(s.below(9)))
     if k == 2:
         return s.pick(STEMS) + s.pick(EXTS)
     return s.pick(STEMS) + b"." + s.pick(EXTS)
@@ -216,7 +222,7 @@ def ctxb_case(s, idx):
 def all_cases(fn, count):
     _require_fields('WA', 'WB', 'E670', 'E740', 'PRE', 'CTXB')
     s = mat.Stream(f"re16-state-writer-115-{fn:x}")
-    for k in range(count):
+    for k in strict_range(count):
         yield (writer_case(s, k) if fn in (WA, WB) else err_case(s, k, fn == E670) if fn in (E670, E740) else
                pre_case(s, k) if fn == PRE else ctxb_case(s, k) if fn == CTXB else ser_case(s, k))
 

@@ -47,6 +47,12 @@ explicit length-branch transliteration vs a plain byte copy) and
 cross-checks them on 2400 deterministic cases. The node binary is
 never executed.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
 import argparse
 import hashlib
 import json
@@ -251,11 +257,11 @@ def generate_cases(count=CASE_COUNT, seed=CASE_SEED):
     rng = random.Random(seed)
     cases = list(STRUCTURED_CONTENTS)
     for length in BOUNDARY_LENGTHS:
-        cases.append(bytes(rng.randrange(256) for _ in range(length)))
+        cases.append(bytes(rng.randrange(256) for _ in strict_range(length)))
     while len(cases) < count:
         length = rng.choice((0, 1, 2, 3, 4, 5, 15, 16, 17, 31, 32,
                              rng.randrange(0, 65), rng.randrange(0, 1025)))
-        cases.append(bytes(rng.randrange(256) for _ in range(length)))
+        cases.append(bytes(rng.randrange(256) for _ in strict_range(length)))
     return cases[:count]
 
 

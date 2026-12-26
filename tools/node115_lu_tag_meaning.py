@@ -45,6 +45,24 @@ test) is checked exactly.  Importing this module mutates
 nothing and reads nothing.
 """
 
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
+
+
+def strict_abs(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_abs() refuses bool packet integers")
+    return abs(value)
+
 import hashlib
 import json
 import os
@@ -473,7 +491,7 @@ def _json_value(value, what, exact, seen, depth):
                          "values, not %s" % (what, type(value).__name__))
     elif value is not None and type(value) is not bool and not (
             type(value) is float and value == value
-            and abs(value) != float("inf")):
+            and strict_abs(value) != float("inf")):
         raise ValueError("%s carries a non-JSON value: %r" % (what, value))
     return value
 
@@ -667,7 +685,7 @@ def _elf_sections(data):
     _int(e_shstrndx, "section-name table index", 0, e_shnum - 1)
     if e_shoff + e_shnum * 64 > len(data):
         raise ValueError("ELF section header table is truncated")
-    raw = [header(i) for i in range(e_shnum)]
+    raw = [header(i) for i in strict_range(e_shnum)]
     strtab = raw[e_shstrndx]
     if strtab[1] != 3:
         raise ValueError("section-name table is not a string table")
@@ -947,7 +965,7 @@ def _rela_entries(data):
     if entsize != 24 or size % entsize:
         raise ValueError(".rela.dyn entry identity is not exact")
     return [struct.unpack_from("<QQq", data, off + i * entsize)
-            for i in range(size // entsize)]
+            for i in strict_range(size // entsize)]
 
 
 def _reloc_addends(data):
@@ -1457,17 +1475,17 @@ def _check_packet(packet):
                  "name": "node #115", "bytes": NODE_SIZE,
                  "sha256": NODE_SHA},
              "records target identity is not exact")
-    _require(records["helper"]["start"] == hex(BODIES["helper"][0])
-             and records["helper"]["end"] == hex(BODIES["helper"][1])
+    _require(records["helper"]["start"] == strict_hex(BODIES["helper"][0])
+             and records["helper"]["end"] == strict_hex(BODIES["helper"][1])
              and records["helper"]["bytes"] == 703
              and records["helper"]["instructions"] == 165
              and records["helper"]["sha256"] == BODIES["helper"][2]
-             and records["helper"]["ret"] == hex(EXHIBITS["helper"][2]),
+             and records["helper"]["ret"] == strict_hex(EXHIBITS["helper"][2]),
              "records helper identity is not exact")
     _require(records["callsite_excerpt"]["start"]
-             == hex(BODIES["callsite"][0])
+             == strict_hex(BODIES["callsite"][0])
              and records["callsite_excerpt"]["end"]
-             == hex(BODIES["callsite"][1])
+             == strict_hex(BODIES["callsite"][1])
              and records["callsite_excerpt"]["bytes"] == 87
              and records["callsite_excerpt"]["sha256"]
              == BODIES["callsite"][2],
@@ -1486,16 +1504,16 @@ def _check_packet(packet):
              "records Locations are not exact")
     _require(records["panic_strings"] == {
                  "timers_disabled_115B": PANIC_MSG.decode("ascii"),
-                 "timers_disabled_at": hex(PANIC_AT),
+                 "timers_disabled_at": strict_hex(PANIC_AT),
                  "timer_error_fragment": TIMER_FRAG.decode("ascii"),
-                 "timer_error_at": hex(TIMER_AT)},
+                 "timer_error_at": strict_hex(TIMER_AT)},
              "records panic strings are not exact")
     _require(records["coop_path_second_arg"] == {
-                 "got_slot": hex(COOP_SLOT),
-                 "addend": hex(COOP_ADDEND),
+                 "got_slot": strict_hex(COOP_SLOT),
+                 "addend": strict_hex(COOP_ADDEND),
                  "string": COOP_PATH.decode("ascii")},
              "records coop path is not exact")
-    _require(records["got_census"]["slot"] == hex(CENSUS_SLOT)
+    _require(records["got_census"]["slot"] == strict_hex(CENSUS_SLOT)
              and records["got_census"]["indirect_call_sites"] == 27
              and records["got_census"]["direct_E8_callers"] == 0
              and [int(site, 16)
@@ -1528,7 +1546,7 @@ def _check_packet(packet):
         _require(jumps == list(JUMPS[name]),
                  "%s exhibited jumps are not exact" % name)
         _require(rets == ([] if ret is None else [ret]),
-                 "%s ret sites: %s" % (name, [hex(x) for x in rets]))
+                 "%s ret sites: %s" % (name, [strict_hex(x) for x in rets]))
         # Every rip-relative comment target must agree with the
         # disp32 in its own byte column; GOT call slots are
         # collected for the relocation check in main().
@@ -1686,7 +1704,7 @@ def tls_offsets(helper):
     if len(instruction) != 7 or instruction[:3] != bytes.fromhex('49c7c7'):
         raise ValueError('helper TLS-base instruction mismatch')
     base = struct.unpack_from('<i', instruction, 3)[0]
-    result = {'r15': hex(base)}
+    result = {'r15': strict_hex(base)}
     for name, offset, prefix in (
         ('state_byte', 0x27, '64410fb647'),
         ('word', 0x55, '64410fb76f'),
@@ -1696,7 +1714,7 @@ def tls_offsets(helper):
         raw = helper[offset:offset + len(prefix) + 1]
         if len(raw) != len(prefix) + 1 or raw[:-1] != prefix:
             raise ValueError(f'helper TLS operand mismatch: {name}')
-        result[name] = f"fs:[{hex(base + struct.unpack('<b', raw[-1:])[0])}]"
+        result[name] = f"fs:[{strict_hex(base + struct.unpack('<b', raw[-1:])[0])}]"
     return result
 
 
@@ -1809,7 +1827,7 @@ def main():
         text = data[TEXT_OFF:TEXT_OFF + TEXT_SIZE]
         sites = _ff15_census(text, TEXT_VA, CENSUS_SLOT)
         if sites != list(CENSUS_SITES):
-            fail(f"GOT census {[hex(s) for s in sites]} != recorded")
+            fail(f"GOT census {[strict_hex(s) for s in sites]} != recorded")
         e8 = _e8_census(text, TEXT_VA, [BODIES["helper"][0]])
         if e8[BODIES["helper"][0]]:
             fail("unexpected direct E8 caller of helper")

@@ -50,6 +50,24 @@ exactly.  Importing this module mutates nothing and reads
 nothing.
 """
 
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
+
+
+def strict_abs(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_abs() refuses bool packet integers")
+    return abs(value)
+
 import argparse
 import hashlib
 import json
@@ -411,7 +429,7 @@ def _json_value(value, what, exact, seen, depth):
                          "values, not %s" % (what, type(value).__name__))
     elif value is not None and type(value) is not bool and not (
             type(value) is float and value == value
-            and abs(value) != float("inf")):
+            and strict_abs(value) != float("inf")):
         raise ValueError("%s carries a non-JSON value: %r" % (what, value))
     return value
 
@@ -605,7 +623,7 @@ def _elf_sections(data):
     _int(e_shstrndx, "section-name table index", 0, e_shnum - 1)
     if e_shoff + e_shnum * 64 > len(data):
         raise ValueError("ELF section header table is truncated")
-    raw = [header(i) for i in range(e_shnum)]
+    raw = [header(i) for i in strict_range(e_shnum)]
     strtab = raw[e_shstrndx]
     if strtab[1] != 3:
         raise ValueError("section-name table is not a string table")
@@ -879,7 +897,7 @@ def _rela_entries(data):
     if entsize != 24 or size % entsize:
         raise ValueError(".rela.dyn entry identity is not exact")
     return [struct.unpack_from("<QQq", data, off + i * entsize)
-            for i in range(size // entsize)]
+            for i in strict_range(size // entsize)]
 
 
 def _reloc_addends(data):
@@ -1402,12 +1420,12 @@ def _check_packet(packet, hex_path=None, records_path=None):
         _require(claimed[off:off + len(needle) // 2]
                  == bytes.fromhex(needle),
                  "handler.hex missing %s at body offset %s"
-                 % (name, hex(off)))
+                 % (name, strict_hex(off)))
     _require(hashlib.sha256(claimed).hexdigest() == BODY_SHA,
              "handler.hex sha mismatch")
     _require(claimed[RET_SITE - BODY_LO] == 0xC3,
              "ret misplaced (expected c3 at body offset %s)"
-             % hex(RET_SITE - BODY_LO))
+             % strict_hex(RET_SITE - BODY_LO))
     lines = _objdump_lines(packet)
     _require(len(_instruction_addrs(lines)) == STRICT_COUNT,
              "objdump strict count is not exact")
@@ -1422,7 +1440,7 @@ def _check_packet(packet, hex_path=None, records_path=None):
              "exhibited call sites are not exact")
     _require(jumps == list(JUMPS), "exhibited jumps are not exact")
     _require(rets == [RET_SITE],
-             "ret sites: %s" % [hex(x) for x in rets])
+             "ret sites: %s" % [strict_hex(x) for x in rets])
     _require(sum(1 for row in rows
                  if row[2] == "nop" or row[3].startswith("nop "))
              == NOP_COUNT, "nop count is not exact")
@@ -1445,7 +1463,7 @@ def _check_packet(packet, hex_path=None, records_path=None):
         text = by_va.get(va, "")
         for frag in frags:
             _require(frag in text,
-                     "site %s: %r lacks %r" % (hex(va), text, frag))
+                     "site %s: %r lacks %r" % (strict_hex(va), text, frag))
     # No node writes: every memory-destination store must target
     # the stack spills, the bucket cmpxchg, or the bucket xadd.
     for addr_text, _byte_text, mnemonic, operands in rows:
@@ -1468,7 +1486,7 @@ def _body_census(body):
         raise ValueError("body length is not exact")
     got = {}
     e8 = {target: 0 for target in E8_SCAN}
-    for i in range(len(body) - 6):
+    for i in strict_range(len(body) - 6):
         if body[i] == 0xFF and body[i + 1] == 0x15:
             disp = struct.unpack_from("<i", body, i + 2)[0]
             slot = BODY_LO + i + 6 + disp
@@ -1496,7 +1514,7 @@ def _caller_sites(text):
         va = TEXT_VA + pos
         if va + 5 + struct.unpack_from("<i", text, pos + 1)[0] \
                 == BODY_LO:
-            sites.append(hex(va))
+            sites.append(strict_hex(va))
         pos += 1
     return sites
 
@@ -1604,8 +1622,8 @@ def main():
         for slot, want in EXPECT_GOT.items():
             entry = rela.get(slot)
             if entry is None or entry[0] != 8 or entry[1] != want:
-                fail(f"GOT {hex(slot)} -> "
-                     f"{entry[1] if entry else None} != {hex(want)}")
+                fail(f"GOT {strict_hex(slot)} -> "
+                     f"{entry[1] if entry else None} != {strict_hex(want)}")
         for slot_text, target_text in \
                 records["got_resolutions"].items():
             slot = int(slot_text, 16)
@@ -1619,7 +1637,7 @@ def main():
             entry = rela.get(va)
             if entry is None or entry[0] != 8 \
                     or entry[1] != PANIC_FILE_VA:
-                fail(f"panic Location {hex(va)} does not point at "
+                fail(f"panic Location {strict_hex(va)} does not point at "
                      f"the file string")
 
         body = data[BODY_LO - 0x1000:BODY_HI - 0x1000]
@@ -1663,7 +1681,7 @@ def main():
             _ptr, length = struct.unpack_from("<QQ", data, off)
             ln, cl = struct.unpack_from("<II", data, off + 16)
             if (length, ln, cl) != (73, line, col):
-                fail(f"Location {hex(va)} = ({length}, {ln}, {cl}) "
+                fail(f"Location {strict_hex(va)} = ({length}, {ln}, {cl}) "
                      f"!= (73, {line}, {col})")
         file_off = _va_offset(sections, PANIC_FILE_VA,
                               len(PANIC_FILE), 0, "panic file string")
@@ -1673,7 +1691,7 @@ def main():
             off = _va_offset(sections, va, len(prefix), 0,
                              "panic message")
             if data[off:off + len(prefix)] != prefix:
-                fail("panic message prefix mismatch at %s" % hex(va))
+                fail("panic message prefix mismatch at %s" % strict_hex(va))
 
         counts, e8_counts = _body_census(body)
         if counts != GOT_SCAN:

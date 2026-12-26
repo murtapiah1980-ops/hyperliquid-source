@@ -8,6 +8,24 @@ sequence of boundary calls. Names are inferences from the code shape.
     python3 tools/re19_json_number_tail_115.py --out research/work-items/RE-019-json-number-tail-115
 """
 
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_bin(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_bin() refuses bool packet integers")
+    return bin(value)
+
+
+def strict_abs(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_abs() refuses bool packet integers")
+    return abs(value)
+
 import bisect
 import hashlib
 import math
@@ -98,7 +116,7 @@ class Image:
     def relocations(self):
         """Yield (slot, type, addend, symbol index) for .rela.dyn."""
         rela = self.named[".rela.dyn"]
-        for at in range(rela["offset"], rela["offset"] + rela["size"], 24):
+        for at in strict_range(rela["offset"], rela["offset"] + rela["size"], 24):
             slot, info, addend = struct.unpack_from("<QQq", self.blob, at)
             yield slot, info & 0xFFFFFFFF, addend, info >> 32
 
@@ -806,7 +824,7 @@ class Machine:
     def read_code(self, va, count):
         offset = self.image.offset(va)
         data = bytearray(self.image.blob[offset:offset + count])
-        for index in range(count):
+        for index in strict_range(count):
             if va + index in self.patches:
                 data[index] = self.patches[va + index]
         return data
@@ -855,7 +873,7 @@ class Machine:
         self.cf = self.of = False
         self.zf = result & MASK[width] == 0
         self.sf = bool(result & SIGN[width])
-        self.pf = bin(result & 0xFF).count("1") % 2 == 0
+        self.pf = strict_bin(result & 0xFF).count("1") % 2 == 0
 
     def add_sub(self, left, right, carry, width, subtract):
         mask = MASK[width]
@@ -870,7 +888,7 @@ class Machine:
             self.of = bool(~(left ^ right) & (left ^ result) & SIGN[width])
         self.zf = result == 0
         self.sf = bool(result & SIGN[width])
-        self.pf = bin(result & 0xFF).count("1") % 2 == 0
+        self.pf = strict_bin(result & 0xFF).count("1") % 2 == 0
         return result
 
     def push(self, value, width=8):
@@ -1232,7 +1250,7 @@ class Machine:
                 self.put(row.a, width, value)
                 self.zf = value == 0
                 self.sf = bool(value & SIGN[width])
-                self.pf = bin(value & 0xFF).count("1") % 2 == 0
+                self.pf = strict_bin(value & 0xFF).count("1") % 2 == 0
                 if count == 1:
                     self.of = bool(high & SIGN[width]) != bool(value & SIGN[width])
             else:  # a zero count still clears the upper half of a 32-bit register
@@ -1403,7 +1421,7 @@ class Machine:
                 size = {"punpckhbw": 1, "punpckhwd": 2, "punpckhdq": 4}[op]
                 count = 8 // size
                 lanes = []
-                for index in range(count):
+                for index in strict_range(count):
                     shift = 64 + 8 * size * index
                     lanes.append((left_vec >> shift) & MASK[size])
                     lanes.append((right_vec >> shift) & MASK[size])
@@ -1418,7 +1436,7 @@ class Machine:
                 high = (1 << (8 * dst_size - 1)) - 1 if op != "packuswb" else 255
                 lanes = []
                 for value in (left_vec, right_vec):
-                    for index in range(16 // src_size):
+                    for index in strict_range(16 // src_size):
                         lane = (value >> (8 * src_size * index)) & MASK[src_size]
                         if lane & SIGN[src_size]:
                             lane -= 1 << (8 * src_size)
@@ -1444,7 +1462,7 @@ class Machine:
                          "pcmpgtd": 4}[op]
                 bits = 8 * size
                 lanes = 0
-                for at in range(0, 128, bits):
+                for at in strict_range(0, 128, bits):
                     lv = (left_vec >> at) & MASK[size]
                     rv = (right_vec >> at) & MASK[size]
                     if op == "pcmpeqw":
@@ -1490,7 +1508,7 @@ class Machine:
         elif op in ("pcmpeqb", "pcmpeqd"):
             size = 1 if op == "pcmpeqb" else 4
             left, right = self.xmm[row.a[1]].to_bytes(16, "little"), self.vector(row.b).to_bytes(16, "little")
-            lanes = (b"\xff" * size if left[at:at + size] == right[at:at + size] else bytes(size) for at in range(0, 16, size))
+            lanes = (b"\xff" * size if left[at:at + size] == right[at:at + size] else bytes(size) for at in strict_range(0, 16, size))
             self.xmm[row.a[1]] = int.from_bytes(b"".join(lanes), "little")
         elif op == "pmovmskb":
             data = self.xmm[row.b[1]].to_bytes(16, "little")
@@ -1510,7 +1528,7 @@ class Machine:
             source = self.get(row.b, row.width)
             self.cf = self.of = self.sf = self.pf = self.af = False
             self.zf = source == 0
-            self.put(row.a, row.width, bin(source).count("1"))
+            self.put(row.a, row.width, strict_bin(source).count("1"))
         elif op == "movhps":
             self.xmm[row.a[1]] = (self.xmm[row.a[1]] & MASK[8]) | self.get(row.b, 8) << 64
         elif op == "movlhps":
@@ -1755,7 +1773,7 @@ def finish_model(acc, e, positive, env, o, trace, state):
 
     def count(v):
         sv = v - (1 << 32) if v >> 31 else v
-        return sv if o["no_abs"] and sv < 0 else abs(sv)
+        return sv if o["no_abs"] and sv < 0 else strict_abs(sv)
 
     c = count(e)
     guard = 0
@@ -1779,7 +1797,7 @@ def finish_model(acc, e, positive, env, o, trace, state):
         x = x / f
     else:
         x = x * f
-        if abs(x) == math.inf and not o["no_inf_check"]:
+        if strict_abs(x) == math.inf and not o["no_inf_check"]:
             trace.append(("peek", 0xE, state["idx"]))
             return 3, error_word(2, o["wrong_peek_code"], state["idx"])
     return finish_sign(x, positive, o)
@@ -2069,7 +2087,7 @@ TAILS = (b"", b".", b".0", b".5", b".25", b".x", b"..", b".e", b".E", b".e5", b"
 
 def make_case(rng):
     kind = rng.random()
-    digits = "".join(rng.choice("0123456789") for _ in range(rng.choice((0, 1, 1, 2, 3, 5, 8, 12, 17, 19, 20)))).encode()
+    digits = "".join(rng.choice("0123456789") for _ in strict_range(rng.choice((0, 1, 1, 2, 3, 5, 8, 12, 17, 19, 20)))).encode()
     if rng.random() < 0.5:
         acc = rng.choice(NOTABLE)
     elif digits:
@@ -2080,7 +2098,7 @@ def make_case(rng):
     dl = rng.choice((0, 1, 1, 0, 2, 0x80, 0xFF))
     if kind < 0.55:
         count = rng.choice((0, 1, 2, 3, 4, 6, 9, 12, 16, 17, 18, 19, 20, 21, 22, 25, 30, 40, 80, 150, 200, 320, 330))
-        fraction = bytes(rng.choice(b"0123456789") if rng.random() < 0.85 else rng.choice(b"0000000005") for _ in range(count))
+        fraction = bytes(rng.choice(b"0123456789") if rng.random() < 0.85 else rng.choice(b"0000000005") for _ in strict_range(count))
         tail = b"." + fraction
         end = rng.random()
         if end < 0.25:
@@ -2090,7 +2108,7 @@ def make_case(rng):
     elif kind < 0.8:
         tail = rng.choice(TAILS)
     else:
-        tail = bytes(rng.getrandbits(8) for _ in range(rng.choice((0, 1, 2, 5))))
+        tail = bytes(rng.getrandbits(8) for _ in strict_range(rng.choice((0, 1, 2, 5))))
     data = prefix + tail
     idx = len(prefix)
     if rng.random() < 0.06:
@@ -2118,7 +2136,7 @@ def fragment_cases(rng, count):
     es = [-1, -2, -17, -308, -309, -0x134, -0x135, -0x136, -0x268, -0x269, -0x26A, -0x3FF, -0x400, -700, -1000, -2000, 0, 1, 17, 308, 309,
           0x134, 0x135, 0x136, 400, 1000, 0x7FFFFFFF - 1, -3000, -0x1D1, -0x1D0, -0x1CF]
     accs = [0, 1, 7, 10, 123456789, (1 << 53) + 1, (1 << 63) + 5, (1 << 64) - 1, 0x1999999999999999, 10 ** 18, 2, 3]
-    for _ in range(count):
+    for _ in strict_range(count):
         e = rng.choice(es) if rng.random() < 0.6 else rng.randint(-4000, 800)
         if e == 0x7FFFFFFF - 1:
             e = 5000
@@ -2216,7 +2234,7 @@ def prove(image, env, total_cases, fragment_cases_n):
     install(machine, env)
     full = []
     gen = all_cases(total_cases, CASE_SEED)
-    for _ in range(total_cases):
+    for _ in strict_range(total_cases):
         full.append(next(gen))
     frag = list(fragment_cases(random.Random(CASE_SEED + 1), fragment_cases_n))
     sample, kinds, mismatches = [], {}, 0
@@ -2507,12 +2525,12 @@ def peek_cases(rng, count):
     words = (b"false", b"true", b"null")
     for first in range(256):
         for _ in range(3):
-            rest = bytes(rng.getrandbits(8) for _ in range(rng.choice((0, 1, 3, 6))))
+            rest = bytes(rng.getrandbits(8) for _ in strict_range(rng.choice((0, 1, 3, 6))))
             yield bytes([first]) + rest, 0, rng.getrandbits(64), rng.getrandbits(64)
     for word in words:
-        for cut in range(1, len(word) + 1):
+        for cut in strict_range(1, len(word) + 1):
             yield word[:cut], 0, rng.getrandbits(64), rng.getrandbits(64)
-        for pos in range(len(word)):
+        for pos in strict_range(len(word)):
             for bad in (0x00, 0x20, 0x41, 0xFF, word[pos] ^ 1, word[pos] + 1, word[pos] - 1):
                 mutated = bytearray(word)
                 mutated[pos] = bad
@@ -2520,16 +2538,16 @@ def peek_cases(rng, count):
         yield word + b"s", 0, rng.getrandbits(64), rng.getrandbits(64)
         yield b" " + word, 1, rng.getrandbits(64), rng.getrandbits(64)
     for k in range(48):
-        yield b" " * k + b"\"" + bytes(rng.getrandbits(8) for _ in range(k % 5)), k, rng.getrandbits(64), rng.getrandbits(64)
-    for _ in range(count):
+        yield b" " * k + b"\"" + bytes(rng.getrandbits(8) for _ in strict_range(k % 5)), k, rng.getrandbits(64), rng.getrandbits(64)
+    for _ in strict_range(count):
         kind = rng.random()
         if kind < 0.3:
             base = rng.choice(words)
-            data = base[:rng.randint(0, len(base))] + bytes(rng.getrandbits(8) for _ in range(rng.randint(0, 3)))
+            data = base[:rng.randint(0, len(base))] + bytes(rng.getrandbits(8) for _ in strict_range(rng.randint(0, 3)))
         elif kind < 0.5:
             data = rng.choice((b"[", b"{", b"\"", b"\"abc\"", b"-", b"-1", b"-1.5e3", b"7", b"123", b"0.5", b"9" * 25, b"-" + b"9" * 25, b"-x", b"\"", b" x"))
         else:
-            data = bytes(rng.choice(b"[]{}\"-0123456789ftnaelrus, x") for _ in range(rng.randint(0, 6)))
+            data = bytes(rng.choice(b"[]{}\"-0123456789ftnaelrus, x") for _ in strict_range(rng.randint(0, 6)))
         idx = len(data) if rng.random() < 0.05 else (rng.randint(0, len(data)) if rng.random() < 0.3 else 0)
         yield data, idx, rng.getrandbits(64), rng.getrandbits(64)
 
@@ -2638,7 +2656,7 @@ def main():
     tsv(out / "kinds.tsv", ["result", "last_call", "cases"], [(k[0], k[1], v) for k, v in sorted(r["kinds"].items())])
     constants = {"scale_constant": repr(env["scale"]), "table_slot": "%#x" % SLOT_TABLE, "table_va": "%#x" % env["table_va"],
                  "table_first": repr(env["table"][0]), "table_last": repr(env["table"][-1]), "table_len": len(env["table"]),
-                 "table_is_powers_of_ten": all(env["table"][i] == float("1e%d" % i) for i in range(len(env["table"]))),
+                 "table_is_powers_of_ten": all(env["table"][i] == float("1e%d" % i) for i in strict_range(len(env["table"]))),
                  "sign_mask": "%#x" % env["sign"], "magic_a": env["magic_a"].hex(), "magic_b": env["magic_b"].hex(),
                  "accumulator_limit": "%#x" % LIMIT, "scale_threshold": "%#x" % TABLE_LEN}
     (out / "constants.json").write_text(json.dumps(constants, indent=1, sort_keys=True) + "\n")

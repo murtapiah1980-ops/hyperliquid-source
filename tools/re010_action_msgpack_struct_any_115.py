@@ -27,6 +27,10 @@ ext -> depth-checked ext visitor. This tool:
 5. proves instruction coverage up to a named residue (LSDA landing pads, ud2)
    and that wrong reconstructions and corrupted images are rejected.
 """
+
+
+def _strict_zip(*iterables):
+    return zip(*iterables, strict=True)
 import argparse
 import hashlib
 import json
@@ -450,8 +454,8 @@ class Copy:
                     self.slots.append(slot)
         if len(self.callees) != len(ROLES):
             raise Fault(f'{label}: {len(self.callees)} direct callees')
-        self.role = dict(zip(self.callees, ROLES))
-        self.by_role = dict(zip(ROLES, self.callees))
+        self.role = dict(_strict_zip(self.callees, ROLES))
+        self.by_role = dict(_strict_zip(ROLES, self.callees))
         if img.plt_symbol(self.by_role['_Unwind_Resume']) != '_Unwind_Resume':
             raise Fault(f'{label}: last callee is not the _Unwind_Resume PLT stub')
         self.slot_targets = {}
@@ -473,7 +477,7 @@ class Copy:
     def bind_consts(self, base):
         """Rodata operands of this copy at the instruction indices where C1 uses C1_CONSTS."""
         found = {}
-        for mine, ref in zip(self.insns, base.insns):
+        for mine, ref in _strict_zip(self.insns, base.insns):
             if ref.op == 'lea' and ref.b[5]:
                 rv = ref.va + ref.size + ref.b[4]
                 for k, v in C1_CONSTS.items():

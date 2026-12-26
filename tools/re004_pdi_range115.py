@@ -3,6 +3,12 @@
 
 from __future__ import annotations
 
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
+
 import csv
 import hashlib
 import io
@@ -127,7 +133,7 @@ def verify_records() -> None:
     for name, offset, size, expected in BODIES:
         va = offset + 0x1000
         end = va + size
-        if selected.get((hex(va), hex(end))) != expected:
+        if selected.get((strict_hex(va), strict_hex(end))) != expected:
             raise ValueError(f"records mismatch: {name}")
 
 

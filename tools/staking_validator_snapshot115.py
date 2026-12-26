@@ -7,6 +7,18 @@ drop. No disassembler output is parsed and the binary is never executed. Standar
 
     python3 tools/staking_validator_snapshot115.py --out <dir>
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_bin(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_bin() refuses bool packet integers")
+    return bin(value)
 import argparse
 import bisect
 import collections
@@ -102,7 +114,7 @@ class Image:
     def relocations(self):
         """Yield (slot, type, addend, symbol index) for .rela.dyn."""
         rela = self.named[".rela.dyn"]
-        for at in range(rela["offset"], rela["offset"] + rela["size"], 24):
+        for at in strict_range(rela["offset"], rela["offset"] + rela["size"], 24):
             slot, info, addend = struct.unpack_from("<QQq", self.blob, at)
             yield slot, info & 0xFFFFFFFF, addend, info >> 32
 
@@ -758,7 +770,7 @@ class Machine:
     def read_code(self, va, count):
         offset = self.image.offset(va)
         data = bytearray(self.image.blob[offset:offset + count])
-        for index in range(count):
+        for index in strict_range(count):
             if va + index in self.patches:
                 data[index] = self.patches[va + index]
         return data
@@ -809,7 +821,7 @@ class Machine:
         self.cf = self.of = False
         self.zf = result & MASK[width] == 0
         self.sf = bool(result & SIGN[width])
-        self.pf = bin(result & 0xFF).count("1") % 2 == 0
+        self.pf = strict_bin(result & 0xFF).count("1") % 2 == 0
 
     def add_sub(self, left, right, carry, width, subtract):
         mask = MASK[width]
@@ -824,7 +836,7 @@ class Machine:
             self.of = bool(~(left ^ right) & (left ^ result) & SIGN[width])
         self.zf = result == 0
         self.sf = bool(result & SIGN[width])
-        self.pf = bin(result & 0xFF).count("1") % 2 == 0
+        self.pf = strict_bin(result & 0xFF).count("1") % 2 == 0
         return result
 
     def push(self, value):
@@ -1207,7 +1219,7 @@ class Machine:
                 self.put(row.a, width, value)
                 self.zf = value == 0
                 self.sf = bool(value & SIGN[width])
-                self.pf = bin(value & 0xFF).count("1") % 2 == 0
+                self.pf = strict_bin(value & 0xFF).count("1") % 2 == 0
                 if count == 1:
                     self.of = bool(high & SIGN[width]) != bool(value & SIGN[width])
             else:  # a zero count still clears the upper half of a 32-bit register
@@ -1437,7 +1449,7 @@ class Machine:
                 size = {"punpckhbw": 1, "punpckhwd": 2, "punpckhdq": 4}[op]
                 count = 8 // size
                 lanes = []
-                for index in range(count):
+                for index in strict_range(count):
                     shift = 64 + 8 * size * index
                     lanes.append((left_vec >> shift) & MASK[size])
                     lanes.append((right_vec >> shift) & MASK[size])
@@ -1452,7 +1464,7 @@ class Machine:
                 high = (1 << (8 * dst_size - 1)) - 1 if op != "packuswb" else 255
                 lanes = []
                 for value in (left_vec, right_vec):
-                    for index in range(16 // src_size):
+                    for index in strict_range(16 // src_size):
                         lane = (value >> (8 * src_size * index)) & MASK[src_size]
                         if lane & SIGN[src_size]:
                             lane -= 1 << (8 * src_size)
@@ -1478,7 +1490,7 @@ class Machine:
                          "pcmpgtd": 4}[op]
                 bits = 8 * size
                 lanes = 0
-                for at in range(0, 128, bits):
+                for at in strict_range(0, 128, bits):
                     lv = (left_vec >> at) & MASK[size]
                     rv = (right_vec >> at) & MASK[size]
                     if op == "pcmpeqw":
@@ -1524,7 +1536,7 @@ class Machine:
         elif op in ("pcmpeqb", "pcmpeqd"):
             size = 1 if op == "pcmpeqb" else 4
             left, right = self.xmm[row.a[1]].to_bytes(16, "little"), self.vector(row.b).to_bytes(16, "little")
-            lanes = (b"\xff" * size if left[at:at + size] == right[at:at + size] else bytes(size) for at in range(0, 16, size))
+            lanes = (b"\xff" * size if left[at:at + size] == right[at:at + size] else bytes(size) for at in strict_range(0, 16, size))
             self.xmm[row.a[1]] = int.from_bytes(b"".join(lanes), "little")
         elif op == "pmovmskb":
             data = self.xmm[row.b[1]].to_bytes(16, "little")
@@ -1544,7 +1556,7 @@ class Machine:
             source = self.get(row.b, row.width)
             self.cf = self.of = self.sf = self.pf = self.af = False
             self.zf = source == 0
-            self.put(row.a, row.width, bin(source).count("1"))
+            self.put(row.a, row.width, strict_bin(source).count("1"))
         elif op == "movhps":
             self.xmm[row.a[1]] = (self.xmm[row.a[1]] & MASK[8]) | self.get(row.b, 8) << 64
         elif op == "movlhps":
@@ -1834,7 +1846,7 @@ class Lookup:
                 largest = min(12, (len(items) + 1) // (minimum(level - 1) + 1))
                 fan = smallest + self.stream.next(largest - smallest + 1)
                 room = len(items) - (fan - 1)
-                sizes = [room // fan + (1 if index < room % fan else 0) for index in range(fan)]
+                sizes = [room // fan + (1 if index < room % fan else 0) for index in strict_range(fan)]
                 chosen, kids, cursor = [], [], 0
                 for index, size in enumerate(sizes):
                     kids.append(node(items[cursor:cursor + size], level - 1))
@@ -1958,7 +1970,7 @@ class Lookup:
             length = self.read(node + geom["length"], 2)
             if length > 11 or (level and length == 0):
                 raise EvidenceError("node length %d" % length)
-            for slot in range(length + 1 if level else length):
+            for slot in strict_range(length + 1 if level else length):
                 if level:
                     walk(self.read(node + geom["edges"] + 8 * slot), level - 1, node, slot)
                 if slot < length:
@@ -1981,7 +1993,7 @@ class Lookup:
         state = struct.pack("<QQQQQQQQQ", tag, 0, root, height, tag, 0, root, height, len(entries))
         self.put(ITER_AT, state)
         out = []
-        for _ in range(len(entries) + 1 + world.get("extra", 0)):
+        for _ in strict_range(len(entries) + 1 + world.get("extra", 0)):
             got = machine.run(ITER_NEXT, {RDI: ITER_AT})
             if got == 0:
                 out.append(None)
@@ -2096,13 +2108,13 @@ def make_snaps(stream, count, kinds, serial, tree_sizes):
     _check_kinds_sizes(kinds, tree_sizes)
     _check_int(serial, "serial", 0, (1 << 64) - 1)
     snaps, epoch = [], (1 << 40 if serial % 3 == 0 else 100) + stream.next(50)
-    for index in range(count):
+    for index in strict_range(count):
         epoch += 1 + stream.next(9)
         kind = kinds[stream.next(len(kinds))]
         size = tree_sizes[stream.next(len(tree_sizes))] if kind == "tree" else COUNTS[stream.next(len(COUNTS))]
         base = serial * 1000 + index * 300
         snaps.append(dict(epoch=epoch, kind=kind, head=stream.next(7), spare=stream.next(4),
-                          addrs=tuple(address(base + n) for n in range(size))))
+                          addrs=tuple(address(base + n) for n in strict_range(size))))
     return snaps
 
 
@@ -2197,11 +2209,11 @@ def all_cases(per_group=1):
             for kinds in (("vec",), ("tree",), ("vec", "tree")):
                 for target in TARGETS:
                     for probe in PROBES:
-                        for repeat in range(per_group):
+                        for repeat in strict_range(per_group):
                             serial += 1
                             sizes = TREE_COUNTS if snap_count <= 12 else (0, 1, 11, 12, 20)
                             yield ("lookup", VALIDATOR, lookup_world(serial, outer, snap_count, kinds, sizes, target, probe))
-    for serial in range(1, 1 + 900):
+    for serial in strict_range(1, 1 + 900):
         stream = Stream(serial + 7000)
         count = SNAP_COUNTS[stream.next(len(SNAP_COUNTS))]
         world = lookup_world(serial + 7000, "ring", count, ("vec", "tree"), (0, 2, 12), "middle", "absent")
@@ -2209,7 +2221,7 @@ def all_cases(per_group=1):
             epochs = [s["epoch"] for s in world["snaps"]]
             world["epoch"] = epochs[stream.next(len(epochs))] + stream.next(2)
         yield ("ring_search", DEQUE_SEARCH, world)
-    for serial in range(1, 1 + 4000):
+    for serial in strict_range(1, 1 + 4000):
         stream = Stream(serial + 30000)
         count = SNAP_COUNTS[stream.next(len(SNAP_COUNTS))]
         base = lookup_world(serial + 30000, ("ring", "tree")[stream.next(2)], count, ("vec", "tree"), (0, 1, 12, 20),
@@ -2219,8 +2231,8 @@ def all_cases(per_group=1):
     exhaustive = 0
     for count in range(1, 8):
         for spare in range(0, 3):
-            for head in range(0, count + spare):
-                for pick in range(0, 2 * count + 1):
+            for head in strict_range(0, count + spare):
+                for pick in strict_range(0, 2 * count + 1):
                     exhaustive += 1
                     base = lookup_world(40000 + exhaustive, "ring", count, ("vec",), (0,), "first", "absent")
                     for index, snap in enumerate(base["snaps"]):
@@ -2235,12 +2247,12 @@ def all_cases(per_group=1):
         for extra in (0, 7, 90):
             serial = level * 10 + extra
             size = minimum(level) + extra
-            entries = [((n + 1).to_bytes(4, "big") + bytes([0x78]) * 28, bytes([0x41 + n % 5]) * 0x20 + address(serial * 900 + n) + bytes([0x32]) * 0x14) for n in range(size)]
+            entries = [((n + 1).to_bytes(4, "big") + bytes([0x78]) * 28, bytes([0x41 + n % 5]) * 0x20 + address(serial * 900 + n) + bytes([0x32]) * 0x14) for n in strict_range(size)]
             yield ("tree_deep", ITER_NEXT, dict(shape=serial + 12000, entries=tuple(entries), extra=0, height=level))
-    for serial in range(1, 1 + 700):
+    for serial in strict_range(1, 1 + 700):
         stream = Stream(serial + 9000)
         size = (0, 1, 2, 10, 11, 12, 13, 22, 23, 24, 60, 143, 144, 145, 300, 600)[stream.next(16)]
-        entries = [((n + 1).to_bytes(4, "big") + bytes([0x77]) * 28, bytes([0x40 + n % 5]) * 0x20 + address(serial * 700 + n) + bytes([0x31]) * 0x14) for n in range(size)]
+        entries = [((n + 1).to_bytes(4, "big") + bytes([0x77]) * 28, bytes([0x40 + n % 5]) * 0x20 + address(serial * 700 + n) + bytes([0x31]) * 0x14) for n in strict_range(size)]
         yield ("tree_iter", ITER_NEXT, dict(shape=serial + 9000, entries=tuple(entries), extra=stream.next(2)))
 
 
@@ -2292,7 +2304,7 @@ def edits_for(image, rows):
             at = row.size - 5 if row.size >= 6 else 0
             edits.append((row.va, "condition", {row.va + at: data[at] ^ 1}))
         elif row.op in ("cmov", "set"):
-            at = next(i for i in range(row.size) if data[i] == 0x0F) + 1
+            at = next(i for i in strict_range(row.size) if data[i] == 0x0F) + 1
             edits.append((row.va, "condition", {row.va + at: data[at] ^ 1}))
         elif row.imm_at is not None and row.op not in ("call", "jmp"):
             edits.append((row.va, "immediate", {row.va + row.imm_at: data[row.imm_at] ^ 1}))

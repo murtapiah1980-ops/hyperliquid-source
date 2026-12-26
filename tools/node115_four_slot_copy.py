@@ -1,5 +1,11 @@
 #!/usr/bin/env python3
 """Bind one #115 leaf from ELF bytes, without executing or disassembling it."""
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
 import argparse
 import hashlib
 import json
@@ -152,7 +158,7 @@ def inspect(data, authenticate=True):
     # The relocation is a RELA record: r_offset, r_info, signed addend.
     rela = next(s for s in secs if s['name'] == '.rela.dyn')
     matches = []
-    for p in range(rela['offset'], rela['offset'] + rela['size'], 24):
+    for p in strict_range(rela['offset'], rela['offset'] + rela['size'], 24):
         dest, info, addend = struct.unpack_from('<QQq', data, p)
         if dest == SLOT:
             matches.append((info, addend))

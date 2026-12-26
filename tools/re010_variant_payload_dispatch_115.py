@@ -31,6 +31,10 @@ This tool:
 4. proves 100% instruction coverage and that wrong reconstructions and
    corrupted images are rejected.
 """
+
+
+def _strict_zip(*iterables):
+    return zip(*iterables, strict=True)
 import argparse
 import hashlib
 import json
@@ -1445,7 +1449,7 @@ def generate(out_dir, data=None):
         mut_lines.append(f'spec\t{label}\t{name}\t{"killed case " + str(hit) if hit is not None else "SURVIVED"}')
     n_model = len(MODEL_VARIANTS) + len(SPEC_EDITS)
     ikilled = istatic = itotal = 0
-    for fn, row in zip(fns, FUNCS):
+    for fn, row in _strict_zip(fns, FUNCS):
         cases, rows = all_rows[fn.label]
         wants = [got for _, _, got, _ in rows]
         for site in image_sites(img, fn):

@@ -14,6 +14,22 @@ This tool:
 4. proves full instruction coverage, a one-to-one name -> success-store map and
    that wrong reconstructions (mutants) are rejected.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_bin(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_bin() refuses bool packet integers")
+    return bin(value)
+
+
+def strict_isinstance_int(value):
+    return isinstance(value, int) and not isinstance(value, bool)
 import argparse
 import hashlib
 import json
@@ -75,7 +91,7 @@ class Image:
         self.by_name = {s['name']: s for s in self.secs}
         self.relative, self.symbolic = {}, {}
         rd = self.by_name['.rela.dyn']
-        for i in range(rd['size'] // 24):
+        for i in strict_range(rd['size'] // 24):
             off, info, add = struct.unpack_from('<QQq', data, rd['offset'] + i * 24)
             if info & 0xffffffff == 8:
                 self.relative[off] = add
@@ -130,7 +146,7 @@ class Image:
     def variants(self, va):
         _require_fields(self, "data", "secs", "relative")
         names = []
-        for i in range(VARIANT_COUNT):
+        for i in strict_range(VARIANT_COUNT):
             slot = va + 16 * i
             if slot not in self.relative:
                 raise ValueError(f'VARIANTS slot {slot:#x} has no RELATIVE relocation')
@@ -333,7 +349,7 @@ class Machine:
         self.flags = dict(z=0, c=0, s=0, o=0, p=0)
         self.calls, self.trace = [], []
         pc = start
-        for _ in range(limit):
+        for _ in strict_range(limit):
             if not start <= pc < end:
                 raise Fault(f'left function at {pc:#x}')
             ins = self.cache.get(pc)
@@ -403,7 +419,7 @@ class Machine:
             self.store(self.addr(opnd, nxt), v.to_bytes(w // 8, 'little'))
 
     def xget(self, opnd, nxt, n=16):
-        if isinstance(opnd, int):
+        if strict_isinstance_int(opnd):
             return self.x[opnd]
         if opnd[0] == 'r':
             return self.x[opnd[1]]
@@ -414,7 +430,7 @@ class Machine:
         r = res & m
         self.flags['z'] = int(r == 0)
         self.flags['s'] = r >> (w - 1) & 1
-        self.flags['p'] = int(bin(r & 0xFF).count('1') % 2 == 0)
+        self.flags['p'] = int(strict_bin(r & 0xFF).count('1') % 2 == 0)
         if kind == 'logic':
             self.flags['c'] = self.flags['o'] = 0
         elif kind == 'sub':
@@ -555,7 +571,7 @@ MUTANTS = {
     'rust_suffix_alias': lambda s, w: reconstructed_match(s[:-6] if s.endswith(b'Action') else s, w),
     'drop_last_variant': lambda s, w: reconstructed_match(s, w[:-1]),
     'off_by_one_index': lambda s, w: (lambda r: ('ok', r[1] + 1) if r[0] == 'ok' else r)(reconstructed_match(s, w)),
-    'swap_order_cancel': lambda s, w: reconstructed_match(s, [w[i] for i in (lambda l: l[:3] + [l[4], l[3]] + l[5:])(list(range(len(w))))]),
+    'swap_order_cancel': lambda s, w: reconstructed_match(s, [w[i] for i in (lambda l: l[:3] + [l[4], l[3]] + l[5:])(list(strict_range(len(w))))]),
     'length_only_check': lambda s, w: next((('ok', i) for i, n in enumerate(w) if len(s) == len(n) and s[:4] == n[:4]), ('unknown', None)),
     'ignore_last_byte': lambda s, w: next((('ok', i) for i, n in enumerate(w) if len(s) == len(n) and s[:-1] == n[:-1]), ('unknown', None)),
     'accept_trailing_nul': lambda s, w: reconstructed_match(s.rstrip(b'\0'), w),
@@ -572,7 +588,7 @@ def build_cases(names):
     for n in names:
         add('exact', n)
     for n in names:
-        for i in range(len(n)):
+        for i in strict_range(len(n)):
             c = n[i]
             if 0x41 <= c <= 0x5a or 0x61 <= c <= 0x7a:
                 add('case_flip', n[:i] + bytes([c ^ 0x20]) + n[i + 1:])
@@ -608,7 +624,7 @@ def jump_table(img, insns):
     count = i1.b[1] + 1
     table = i3.va + i3.size + i3.b[4]
     rows = []
-    for k in range(count):
+    for k in strict_range(count):
         rel = struct.unpack('<i', img.read(table + 4 * k, 4))[0]
         rows.append((bias + k, table + rel))
     return bias, count, table, rows

@@ -7,6 +7,10 @@ call log. No disassembler output is parsed and the binary is never executed. Sta
 
     python3 tools/re8_quorum_count115.py --out <dir>
 """
+
+
+def _strict_zip(*iterables):
+    return zip(*iterables, strict=True)
 import argparse
 import bisect
 import collections
@@ -1702,7 +1706,7 @@ def memcmp_result(left, right):
         raise ValueError("memcmp operands must be bytes")
     if len(left) != len(right):
         raise ValueError("memcmp operands must have equal length")
-    for a, b in zip(left, right):
+    for a, b in _strict_zip(left, right):
         if a != b:
             return (a - b) & MASK[4]
     return 0

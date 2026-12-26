@@ -14,6 +14,10 @@ migration) on #115 bytes and records where #115 differs. No objdump or readelf o
 the binary is never executed. Standard library only.
 """
 
+
+def _strict_zip(*iterables):
+    return zip(*iterables, strict=True)
+
 import argparse
 import bisect
 import collections
@@ -2101,7 +2105,7 @@ def copy_differences(image, first, second):
     if [row.va - begin for row in rows] != [row.va - other for row in others]:
         raise EvidenceError("copies differ in instruction boundaries: %#x %#x" % (first, second))
     found = []
-    for row, peer in zip(rows, others):
+    for row, peer in _strict_zip(rows, others):
         left, right = row_shape(row, begin, end), row_shape(peer, other, other_end)
         if left != right:
             found.append({"first": first, "second": second, "offset": row.va - begin, "left": " ".join(map(str, left)),

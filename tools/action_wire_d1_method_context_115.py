@@ -1,5 +1,17 @@
 #!/usr/bin/env python3
 """Trace the node #115 d1 action-method dispatch and its signing-wrapper handoff."""
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
 import argparse
 import hashlib
 import json
@@ -124,7 +136,7 @@ def relocation_targets(data, secs, wanted):
     require(section['offset'] + section['size'] <= len(data),
             '.rela.dyn span is outside the file')
     found = {}
-    for pos in range(section['offset'], section['offset'] + section['size'], entry_size):
+    for pos in strict_range(section['offset'], section['offset'] + section['size'], entry_size):
         slot, info, addend = struct.unpack_from('<QQq', data, pos)
         if slot not in wanted:
             continue
@@ -133,7 +145,7 @@ def relocation_targets(data, secs, wanted):
                 f'{slot:#x}: expected symbol-free R_X86_64_RELATIVE')
         found[slot] = addend
     require(found == wanted, f'relocation target mismatch: {found!r}')
-    return [{'slot': hex(slot), 'relocation_type': 'R_X86_64_RELATIVE', 'addend': hex(target)}
+    return [{'slot': strict_hex(slot), 'relocation_type': 'R_X86_64_RELATIVE', 'addend': strict_hex(target)}
             for slot, target in sorted(found.items())]
 
 
@@ -164,15 +176,15 @@ def extract(data, *, expected_digest=TARGET_SHA256):
         raw = data[file_offset(data, text, va, len(bytes.fromhex(expected_hex))):
                    file_offset(data, text, va, len(bytes.fromhex(expected_hex))) + len(bytes.fromhex(expected_hex))]
         require(raw.hex() == expected_hex, f'instruction witness mismatch at {va:#x}: {raw.hex()}')
-        observed[hex(va)] = raw.hex()
+        observed[strict_hex(va)] = raw.hex()
 
     relocations = relocation_targets(data, secs, SLOT_TARGETS)
     return {
         'target': {'release': 115, 'size': len(data), 'sha256': digest,
                    'coordinate': 'ELF virtual address'},
         'scope': 'one d1 action-method dispatch, its nested callback boundary, and the digest-wrapper handoff',
-        'text': {'address': hex(text['address']), 'file_offset': hex(text['offset']), 'size': text['size']},
-        'fdes': [{'start': hex(start), 'end': hex(end), 'bytes': end - start}
+        'text': {'address': strict_hex(text['address']), 'file_offset': strict_hex(text['offset']), 'size': text['size']},
+        'fdes': [{'start': strict_hex(start), 'end': strict_hex(end), 'bytes': end - start}
                  for start, end in sorted(EXPECTED_FDES.items())],
         'reused_action_binding': {
             'index': 75, 'nominal_tag': '0xd1', 'rust_variant': 'SendToEvmWithData',

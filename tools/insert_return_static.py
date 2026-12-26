@@ -36,6 +36,18 @@ is identity-mapped; .text resolves at VA-0x1000;
 raw qwords plus their RELATIVE addend.
 """
 
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
+
 import hashlib
 import json
 import re
@@ -232,15 +244,15 @@ def owners(data):
                 offset = section['offset'] + (start
                                               - section['address'])
         records[role] = {
-            'start': hex(start), 'end': hex(end),
-            'file_offset': hex(offset), 'bytes': end - start,
+            'start': strict_hex(start), 'end': strict_hex(end),
+            'file_offset': strict_hex(offset), 'bytes': end - start,
             'sha256': digest}
     gstart, gend = GUARD_SHIM
     check((gstart, gend) in extents, 'no FDE for guard shim')
     check(sha(read(gstart, data, gend - gstart)) ==
           GUARD_SHIM_SHA256, 'guard shim digest drift')
     records['guard_shim'] = {
-        'start': hex(gstart), 'end': hex(gend),
+        'start': strict_hex(gstart), 'end': strict_hex(gend),
         'bytes': gend - gstart, 'sha256': GUARD_SHIM_SHA256,
         'note': 'extent/digest only; not exported'}
     return records
@@ -269,7 +281,7 @@ def exports(data, role):
     start, end = OWNERS[role]
     text = subprocess.run(
         ['objdump', '-d', '-M', 'intel', '--no-show-raw-insn',
-         '--start-address', hex(start), '--stop-address', hex(end),
+         '--start-address', strict_hex(start), '--stop-address', strict_hex(end),
          str(TARGET)],
         check=True, capture_output=True, text=True).stdout
     return text.replace(str(TARGET), SNAPSHOT, 1)
@@ -282,8 +294,8 @@ def disasm_rows(data, start, end):
         name = tmp.name
     try:
         text = subprocess.run(
-            ['objdump', '-d', '--start-address', hex(start),
-             '--stop-address', hex(end), name],
+            ['objdump', '-d', '--start-address', strict_hex(start),
+             '--stop-address', strict_hex(end), name],
             check=True, capture_output=True, text=True).stdout
     finally:
         Path(name).unlink()
@@ -336,7 +348,7 @@ def store_census(data, start, end, bases=None):
                 disp = int(raw_disp, 0)
         if bases is not None and base not in bases:
             continue
-        found.append({'site': hex(va), 'base': base, 'disp': disp})
+        found.append({'site': strict_hex(va), 'base': base, 'disp': disp})
     return found
 
 
@@ -422,7 +434,7 @@ def insert_call_sites(data):
         rel = int.from_bytes(blob[i + 1:i + 5], 'little',
                              signed=True)
         if base_va + i + 5 + rel == target:
-            hits.append({'site': hex(base_va + i),
+            hits.append({'site': strict_hex(base_va + i),
                          'kind': 'call' if blob[i] == 0xE8
                          else 'jmp'})
     check(hits == [{'site': '0x5cea8d0', 'kind': 'call'}],
@@ -437,7 +449,7 @@ def rela_entries(data):
             continue
         blob = data[section['offset']:
                     section['offset'] + section['size']]
-        for i in range(0, len(blob) - 23, 24):
+        for i in strict_range(0, len(blob) - 23, 24):
             off, info, addend = struct.unpack_from('<QQq', blob, i)
             entries[off] = (info & 0xFFFFFFFF, info >> 32, addend)
     return entries
@@ -452,7 +464,7 @@ def slots_census(data):
         check(typ == 8, f'slot {slot:#x} is not RELATIVE')
         check(addend == target,
               f'slot {slot:#x} resolves to {addend:#x}')
-        records[hex(slot)] = hex(target)
+        records[strict_hex(slot)] = strict_hex(target)
     return records
 
 
@@ -461,7 +473,7 @@ def strings_census(data):
     for role, (va, size, text) in STRINGS.items():
         raw = read(va, data, size)
         check(raw.decode() == text, f'string drift {role}')
-        records[role] = {'va': hex(va), 'bytes': size, 'text': text}
+        records[role] = {'va': strict_hex(va), 'bytes': size, 'text': text}
     return records
 
 
@@ -480,9 +492,9 @@ def locations_census(data):
         typ, _, addend = entries[va]
         check(typ == 8 and addend == ptr,
               f'location {va:#x} ptr resolves to {addend:#x}')
-        records[hex(va)] = {
-            'qwords': [hex(q) for q in qwords],
-            'file_ptr': hex(ptr), 'len': length,
+        records[strict_hex(va)] = {
+            'qwords': [strict_hex(q) for q in qwords],
+            'file_ptr': strict_hex(ptr), 'len': length,
             'line': line, 'col': col}
     return records
 
@@ -492,7 +504,7 @@ def pins_census(data):
     for site, want in PINS.items():
         raw = read(site, data, len(bytes.fromhex(want)))
         check(raw.hex() == want, f'pin drift at {site:#x}')
-        records[hex(site)] = want
+        records[strict_hex(site)] = want
     return records
 
 

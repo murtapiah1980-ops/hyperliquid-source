@@ -28,6 +28,18 @@ every flagged exception; the retained `consumer-windows.txt`
 export is the window evidence each classification rests on, and
 this tool regenerates it byte for byte.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
 import hashlib
 import json
 import struct
@@ -310,7 +322,7 @@ def extent_of(extents, va):
 def body_record(data, secs, extent):
     lo, hi = extent
     b = va_bytes(data, secs, lo, hi - lo)
-    return {'start': hex(lo), 'end': hex(hi), 'size': hi - lo,
+    return {'start': strict_hex(lo), 'end': strict_hex(hi), 'size': hi - lo,
             'sha256': hashlib.sha256(b).hexdigest()}
 
 
@@ -381,7 +393,7 @@ def relocation_addend(data, secs, r_off_want):
         if s['name'] != '.rela.dyn':
             continue
         blob = data[s['offset']:s['offset'] + s['size']]
-        for i in range(0, len(blob) - 23, 24):
+        for i in strict_range(0, len(blob) - 23, 24):
             r_off, r_info, r_add = struct.unpack_from('<QQq', blob, i)
             if r_off == r_off_want:
                 return r_add
@@ -396,7 +408,7 @@ def decode_location(data, secs, rec_va):
     # relocation at the record start supplies the string address
     ptr = relocation_addend(data, secs, rec_va)
     text = va_bytes(data, secs, ptr, ln).decode()
-    return {'record': hex(rec_va), 'file': text, 'line': line,
+    return {'record': strict_hex(rec_va), 'file': text, 'line': line,
             'column': col}
 
 
@@ -429,14 +441,14 @@ def analyze(data):
         rec = body_record(data, secs, ext)
         rows = []
         for s in sorted(bodies[lo], key=lambda x: x['va']):
-            ctx = SITE_CONTEXT[hex(s['va'])]
+            ctx = SITE_CONTEXT[strict_hex(s['va'])]
             ctx_counts[ctx] = ctx_counts.get(ctx, 0) + 1
-            rows.append({'site': hex(s['va']), 'context': ctx})
+            rows.append({'site': strict_hex(s['va']), 'context': ctx})
         rec['sites'] = rows
         rec['ensure_blocks_in_body'] = cell_refs_in_body(
             data, secs, ext[0], ext[1])
-        if hex(lo) in BODY_FILES:
-            rec['panic_location_files'] = BODY_FILES[hex(lo)]
+        if strict_hex(lo) in BODY_FILES:
+            rec['panic_location_files'] = BODY_FILES[strict_hex(lo)]
         consumers.append(rec)
     loc28 = decode_location(data, secs, LOC_BUILD_MODE_28)
     loc30 = decode_location(data, secs, LOC_BUILD_MODE_30)
@@ -455,8 +467,8 @@ def analyze(data):
         'artifact': 'artifacts/node/115/hl-node',
         'artifact_sha256': hashlib.sha256(data).hexdigest(),
         'base_commit': BASE_COMMIT,
-        'accessor_slot': {'slot': hex(SLOT),
-                          'target': hex(ACCESSOR[0]),
+        'accessor_slot': {'slot': strict_hex(SLOT),
+                          'target': strict_hex(ACCESSOR[0]),
                           'relocation': 'R_X86_64_RELATIVE'},
         'accessor': body_record(data, secs,
                                 extent_of(extents, ACCESSOR[0])),
@@ -474,7 +486,7 @@ def analyze(data):
                                     '0x1568df6..0x1568e10',
             'source_locations': [loc28, loc30],
             'literal_block': [
-                {'va': hex(v), 'len': ln, 'text': t}
+                {'va': strict_hex(v), 'len': ln, 'text': t}
                 for v, ln, t in LITERALS],
             'transform_fn': body_record(
                 data, secs, extent_of(extents, TRIM_FN[0])),

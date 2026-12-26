@@ -5,6 +5,10 @@ The target is never run.  Instruction bytes of each function are read from the E
 .text section, decoded by the small interpreter below and executed on a private
 byte-array memory.  Every result is compared with an independent big-integer model.
 """
+
+
+def _strict_zip(*iterables):
+    return zip(*iterables, strict=True)
 import argparse
 import hashlib
 import json
@@ -500,11 +504,11 @@ class Cpu:
         self.mem[:] = b'\xa5' * MEM_SIZE
         for off, blob in mem.items():
             self.mem[off:off + len(blob)] = blob
-        for reg, val in zip((7, 6, 2, 1, 8, 9), args):
+        for reg, val in _strict_zip((7, 6, 2, 1, 8, 9), args):
             self.regs[reg] = val & M64
         saved = (0x1111111111111111, 0x2222222222222222, 0x3333333333333333, 0x4444444444444444,
                  0x5555555555555555, 0x6666666666666666)
-        for reg, val in zip((3, 5, 12, 13, 14, 15), saved):
+        for reg, val in _strict_zip((3, 5, 12, 13, 14, 15), saved):
             self.regs[reg] = val
         self.regs[4] = rsp - 8
         self.store(rsp - 8, 64, SENTINEL)
@@ -514,7 +518,7 @@ class Cpu:
             if self.steps > STEP_LIMIT:
                 raise Fault('step limit')
             self.step()
-        callee_ok = all(self.regs[reg] == val for reg, val in zip((3, 5, 12, 13, 14, 15), saved))
+        callee_ok = all(self.regs[reg] == val for reg, val in _strict_zip((3, 5, 12, 13, 14, 15), saved))
         return self.regs[0], self.regs[4] == rsp, callee_ok
 
 
@@ -858,7 +862,7 @@ def generate(out):
     rows, samples, listing = [], [], []
     total = 0
     collected = {}
-    for (name, n, bad, lo, hi, seen), (_, va, kind, internal) in zip(sweep(image, collect=collected), SPECS):
+    for (name, n, bad, lo, hi, seen), (_, va, kind, internal) in _strict_zip(sweep(image, collect=collected), SPECS):
         start, end = image.extent(va)
         cpu, sample = collected[name]
         insns = sorted(cpu.cache)

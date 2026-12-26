@@ -77,6 +77,18 @@ Section mapping: .rodata identity, .text VA-0x1000,
 .data.rel.ro VA-0x2000 (via the section table).
 """
 
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
+
 import hashlib
 import json
 import re
@@ -270,8 +282,8 @@ def body_record(data, start, end, want_sha, extents):
                                           + section['size']):
             offset = section['offset'] + (start
                                            - section['address'])
-    return {'start': hex(start), 'end': hex(end),
-            'file_offset': hex(offset), 'bytes': end - start,
+    return {'start': strict_hex(start), 'end': strict_hex(end),
+            'file_offset': strict_hex(offset), 'bytes': end - start,
             'sha256': digest}
 
 
@@ -321,8 +333,8 @@ def exports(data, role):
     text = subprocess.run(
         ['objdump', '-d', '-M', 'intel',
          '--no-show-raw-insn',
-         '--start-address', hex(start),
-         '--stop-address', hex(end), str(TARGET)],
+         '--start-address', strict_hex(start),
+         '--stop-address', strict_hex(end), str(TARGET)],
         check=True, capture_output=True, text=True).stdout
     return text.replace(str(TARGET), SNAPSHOT, 1)
 
@@ -334,8 +346,8 @@ def disasm_rows(data, start, end):
         name = tmp.name
     try:
         text = subprocess.run(
-            ['objdump', '-d', '--start-address', hex(start),
-             '--stop-address', hex(end), name],
+            ['objdump', '-d', '--start-address', strict_hex(start),
+             '--stop-address', strict_hex(end), name],
             check=True, capture_output=True, text=True).stdout
     finally:
         Path(name).unlink()
@@ -357,7 +369,7 @@ def relocations(data):
     out = {}
     for name in ('.rela.dyn', '.rela.plt'):
         sec = secs[name]
-        for i in range(sec['size'] // 24):
+        for i in strict_range(sec['size'] // 24):
             off, info, add = struct.unpack_from(
                 '<QQq', data, sec['offset'] + i * 24)
             out[off] = (info & 0xFFFFFFFF, info >> 32, add)
@@ -380,12 +392,12 @@ def resolve_slots(data):
         check(slot in relocs, f'no relocation for {slot:#x}')
         typ, sym, add = relocs[slot]
         if typ == 8:            # RELATIVE
-            got[hex(slot)] = hex(add)
+            got[strict_hex(slot)] = strict_hex(add)
             check(add == want,
                   f'slot {slot:#x} -> {add:#x}, want {want:#x}')
         else:                   # symbolic (GLOB_DAT / JUMP_SLOT)
-            got[hex(slot)] = sym_name(sym)
-            check(got[hex(slot)] == want,
+            got[strict_hex(slot)] = sym_name(sym)
+            check(got[strict_hex(slot)] == want,
                   f'slot {slot:#x} name drift')
     return got
 
@@ -405,10 +417,10 @@ def rela_refs(data, roles):
         va = starts[role]
         out[role] = {
             'addend_hits': sorted(
-                hex(off) for off, (t, s, a) in relocs.items()
+                strict_hex(off) for off, (t, s, a) in relocs.items()
                 if a == va),
             'offset_hits': sorted(
-                hex(off) for off, (t, s, a) in relocs.items()
+                strict_hex(off) for off, (t, s, a) in relocs.items()
                 if off == va),
         }
     return out
@@ -429,7 +441,7 @@ def branch_census(data, targets):
                               signed=True)
         tgt = va0 + i + 5 + disp
         if tgt in want:
-            want[tgt].append({'site': hex(va0 + i),
+            want[tgt].append({'site': strict_hex(va0 + i),
                               'kind': 'call' if buf[i] == 0xE8
                               else 'jmp'})
     for m in re.finditer(rb'\x0f[\x80-\x8f]', buf):
@@ -438,7 +450,7 @@ def branch_census(data, targets):
                               signed=True)
         tgt = va0 + i + 6 + disp
         if tgt in want:
-            want[tgt].append({'site': hex(va0 + i),
+            want[tgt].append({'site': strict_hex(va0 + i),
                               'kind': 'jcc'})
     for m in re.finditer(rb'[\xeb\x70-\x7f]', buf):
         i = m.start()
@@ -446,10 +458,10 @@ def branch_census(data, targets):
                               signed=True)
         tgt = va0 + i + 2 + disp
         if tgt in want:
-            want[tgt].append({'site': hex(va0 + i),
+            want[tgt].append({'site': strict_hex(va0 + i),
                               'kind': 'jcc8' if buf[i] != 0xEB
                               else 'jmp8'})
-    return {hex(t): sorted(v, key=lambda e: int(e['site'], 16))
+    return {strict_hex(t): sorted(v, key=lambda e: int(e['site'], 16))
             for t, v in want.items()}
 
 
@@ -493,7 +505,7 @@ def lea_census(data):
                                       'little', signed=True)
                 tgt = va0 + i + 6 + disp
             if tgt in inv:
-                hits[inv[tgt]].append(hex(va0 + i))
+                hits[inv[tgt]].append(strict_hex(va0 + i))
                 if rex:
                     spans.append((i, i + 7))
 
@@ -520,7 +532,7 @@ def absolute_refs(data):
                 i = data.find(pat, i)
                 if i < 0:
                     break
-                hits.append(hex(i))
+                hits.append(strict_hex(i))
                 i += 1
             out[f'{name}_{width}'] = hits
     ranges = [(0x2CD8370, 0x2CD83AF), (0x2AE1690, 0x2AE27B2)]
@@ -534,9 +546,9 @@ def absolute_refs(data):
         for idx, val in enumerate(vals):
             if any(lo <= val < hi for lo, hi in ranges):
                 interior.append({'section': sec['name'],
-                                 'offset': hex(sec['offset']
+                                 'offset': strict_hex(sec['offset']
                                                + idx * 8),
-                                 'value': hex(val)})
+                                 'value': strict_hex(val)})
     out['interior_aligned'] = interior
     return out
 
@@ -548,7 +560,7 @@ def init_arrays(data):
     for name in ('.init_array', '.fini_array'):
         sec = secs[name]
         entries = []
-        for i in range(sec['size'] // 8):
+        for i in strict_range(sec['size'] // 8):
             va = sec['address'] + i * 8
             raw = struct.unpack_from(
                 '<Q', data, sec['offset'] + i * 8)[0]
@@ -557,7 +569,7 @@ def init_arrays(data):
             entries.append(raw)
         out[name[1:]] = {
             'count': len(entries),
-            'entries': [hex(e) for e in entries],
+            'entries': [strict_hex(e) for e in entries],
             'contains_thunk': 0x2CD8370 in entries,
             'contains_dispatcher': 0x2AE1690 in entries,
         }
@@ -619,7 +631,7 @@ def covering_stores(data, start, end, base_reg, byte_off):
         disp = int(m.group(1), 0) if m.group(1) else 0
         width = store_width(mnem, operands[0])
         if disp <= byte_off < disp + width:
-            found.append({'site': hex(va), 'mnem': mnem,
+            found.append({'site': strict_hex(va), 'mnem': mnem,
                           'src': operands[0], 'disp': disp,
                           'width': width})
     return found
@@ -628,9 +640,9 @@ def covering_stores(data, start, end, base_reg, byte_off):
 def decode_table(data, base, count):
     raw = read(base, data, count * 4)
     out = []
-    for i in range(count):
+    for i in strict_range(count):
         off = struct.unpack_from('<i', raw, i * 4)[0]
-        out.append(hex(base + off))
+        out.append(strict_hex(base + off))
     return out
 
 
@@ -648,7 +660,7 @@ def dispatcher_loop(data):
             if tgt < va:
                 spans.append((tgt, va))
             if va == 0x2AE21FF:
-                tail = {'head': hex(tgt), 'backedge': hex(va)}
+                tail = {'head': strict_hex(tgt), 'backedge': strict_hex(va)}
     check(tail is not None, 'dispatcher back-edge missing')
     inside = {}
     for name, site in (('driver_a', 0x2AE1A47),

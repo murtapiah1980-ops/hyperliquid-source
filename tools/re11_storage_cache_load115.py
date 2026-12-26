@@ -19,6 +19,10 @@ machine code with a small concrete x86-64 evaluator (no external programs, the b
 never executed) and compares every case with one pure-Python reconstruction.  Negative
 controls show that wrong reconstructions and corrupted code bytes are detected.
 """
+
+
+def _strict_zip(*iterables):
+    return zip(*iterables, strict=True)
 import argparse
 import hashlib
 import json
@@ -1466,7 +1470,7 @@ def run_case(m, c):
     events = setup(m, c)
     keep = {lo: bytes(buf) for lo, hi, buf in m.regions if lo in (FRAME_AT, ARG_AT, WMAP_AT, DBREF_AT, BOX_AT, VTABLE_AT)}
     acct_before = bytes(next(buf for lo, hi, buf in m.regions if lo == ACCT_AT))
-    for k, v in zip((3, 12, 13, 14, 15, 5), SAVED):
+    for k, v in _strict_zip((3, 12, 13, 14, 15, 5), SAVED):
         m.regs[k] = v
     m.regs[7], m.regs[6], m.regs[2] = FRAME_AT, ARG_AT, c["skip_reg"]
     got = {"events": events}

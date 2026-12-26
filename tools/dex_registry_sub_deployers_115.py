@@ -26,6 +26,18 @@ capture and out-of-range inputs run through the same comparison and must all be 
 Only the standard library and the repository's shared ELF/unwind parsers are used.  The capture
 is never executed; no external program is invoked.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_bin(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_bin() refuses bool packet integers")
+    return bin(value)
 import argparse
 import hashlib
 import json
@@ -372,7 +384,7 @@ class Machine:
         self.heap = HEAP_BASE
         self.sizes = {}
         # stack garbage: padding bytes of spilled words are never written by the code
-        for a in range(STACK_TOP - 0x600, STACK_TOP):
+        for a in strict_range(STACK_TOP - 0x600, STACK_TOP):
             self.mem[a] = 0xa5
 
     # memory
@@ -381,11 +393,11 @@ class Machine:
         if n == 8 and addr in self.image.reloc:
             return self.image.reloc[addr]
         if addr < SCRATCH_LO:
-            if any((addr + k) in self.mem for k in range(n)):
+            if any((addr + k) in self.mem for k in strict_range(n)):
                 raise Reject('mixed image/scratch read at 0x%x' % addr)
             return int.from_bytes(self.image.read(addr, n), 'little')
         out = bytearray()
-        for k in range(n):
+        for k in strict_range(n):
             b = self.mem.get(addr + k)
             if b is None:
                 raise Reject('read of unset scratch byte 0x%x' % (addr + k))
@@ -397,7 +409,7 @@ class Machine:
         if not (SCRATCH_LO <= addr and addr + n <= SCRATCH_HI):
             raise Reject('store outside scratch memory at 0x%x' % addr)
         data = (value & mask(n)).to_bytes(n, 'little')
-        for k in range(n):
+        for k in strict_range(n):
             self.mem[addr + k] = data[k]
 
     def poke(self, addr, data):
@@ -405,7 +417,7 @@ class Machine:
             self.mem[addr + k] = b
 
     def peek(self, addr, n):
-        return bytes(self.mem[addr + k] for k in range(n))
+        return bytes(self.mem[addr + k] for k in strict_range(n))
 
     def w64(self, addr, v):
         self.store(addr, v, 8)
@@ -456,7 +468,7 @@ class Machine:
         m = mask(size)
         self.zf = (r & m) == 0
         self.sf = bool((r >> (8 * size - 1)) & 1)
-        self.pf = bin(r & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
+        self.pf = strict_bin(r & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
         self.cf, self.of = cf, of
 
     def cond(self, c):
@@ -512,7 +524,7 @@ class Machine:
         self.regs[4] = STACK_TOP - 8
         self.store(self.regs[4], SENTINEL, 8)
         pc = entry
-        for _ in range(limit):
+        for _ in strict_range(limit):
             ins = decode(self.image, pc)
             self.cover.add(pc)
             self.steps += 1
@@ -752,7 +764,7 @@ TABLE_INNER = ('modifyApproval', 'modifyBackstopLiquidatorApproval', 'setReduceO
                'order', 'sendAsset', 'setOracle')
 WRAP_KEY = 'hip3Star'
 OUTER_FIRST = 8
-TAGS = tuple(range(OUTER_FIRST + len(TABLE_OUTER)))
+TAGS = tuple(strict_range(OUTER_FIRST + len(TABLE_OUTER)))
 
 # one row per copy family (copy 1 / 2 / 3); roles are checked against call order in derive_copies
 COPIES = (
@@ -939,7 +951,7 @@ class Model:
         seq = list(keys)
         if self.bad == 'addr_reverse':
             seq.reverse()
-        for k in range(n):
+        for k in strict_range(n):
             if k >= len(seq):
                 raise Exhausted()
             self.string(dst, self.hexline(seq[k]), True)
@@ -1015,7 +1027,7 @@ def make_stubs(world):
         new = m.heap
         m.heap += ((size + 15) & ~15) + 16
         old = m.sizes.get(ptr, 0)
-        for k in range(min(old, size)):
+        for k in strict_range(min(old, size)):
             if ptr + k in m.mem:
                 m.mem[new + k] = m.mem[ptr + k]
         m.sizes[new] = size
@@ -1030,7 +1042,7 @@ def make_stubs(world):
     def do_memcpy(m, a):
         dst, src, n = a[0], a[1], a[2]
         m.log.append(('memcpy', n))
-        for k in range(n):
+        for k in strict_range(n):
             m.mem[dst + k] = m.image.read(src + k, 1)[0] if src < SCRATCH_LO else m.mem[src + k]
         m.regs[0] = dst
 
@@ -1081,15 +1093,15 @@ def build_set(m, rng, height, maxlen, sizes=None):
         m.store(a + LEN_OFF, n, 2)
 
         def key(i):
-            k = bytes(rng.below(256) for _ in range(KEY_LEN))
+            k = bytes(rng.below(256) for _ in strict_range(KEY_LEN))
             m.poke(a + KEY_OFF + KEY_LEN * i, k)
             return k
 
         if h == 0:
-            for i in range(n):
+            for i in strict_range(n):
                 keys.append(key(i))
             return a
-        for i in range(n + 1):
+        for i in strict_range(n + 1):
             c = gen(h - 1, a, i)
             m.w64(a + EDGE_OFF + 8 * i, c)
             if i < n:
@@ -1197,7 +1209,7 @@ def rand_writer(rng, tight=False):
     pre = rng.pick((0, 0, 1, 2, 5))
     room = rng.pick(ROOMS) if tight else rng.pick(ROOMS + (4096, 4096))
     cap = 0 if (pre == 0 and room == 0 and rng.below(2)) else pre + room
-    data = bytes(0x41 + rng.below(26) for _ in range(pre)) if cap else b''
+    data = bytes(0x41 + rng.below(26) for _ in strict_range(pre)) if cap else b''
     return (cap, data, rng.pick(FLAGS), rng.pick(W18), rng.pick(W1A))
 
 
@@ -1238,7 +1250,7 @@ def gen_cases():
         for k in range(300):
             seed += 1
             cap = rng.pick((NICHE, NICHE, 0, 3, 8, 0x40))
-            buf = bytes(rng.pick((0, 1, 0x7f, 0x80, 0xa5, 0xff)) for _ in range(rng.pick((0, 0, 1, 2, 5))))
+            buf = bytes(rng.pick((0, 1, 0x7f, 0x80, 0xa5, 0xff)) for _ in strict_range(rng.pick((0, 0, 1, 2, 5))))
             buf = buf if cap == NICHE else buf[:cap]
             cnt = rng.pick((0, 1, 2, 15, 16, 17, 300))
             sset = ('empty',) if rng.below(3) == 0 else ('tree', rng.below(2), 1 + rng.below(4), 0)
@@ -1342,7 +1354,7 @@ def jump_table(image, by_start, entry, count=64):
     lea = [r for r in rows[:j[0]] if r.mn == 'lea' and r.b[5]][-1]
     base = lea.b[4]
     targets = []
-    for k in range(count):
+    for k in strict_range(count):
         off = sx(struct.unpack('<I', image.read(base + 4 * k, 4))[0], 32)
         t = base + off
         if not entry <= t < end:

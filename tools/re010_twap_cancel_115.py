@@ -4,6 +4,22 @@ The parser and thirteen execution helpers are selected FDEs. The earlier
 dispatcher and wrapper are read only at the sites required for attribution.
 All addresses are linked virtual addresses. This tool never runs the target.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
+
+
+def strict_isinstance_int(value):
+    return isinstance(value, int) and not isinstance(value, bool)
 import argparse
 import csv
 import hashlib
@@ -342,7 +358,7 @@ def relative_relocations(data, sec):
            and sec['offset'] >= 0 and sec['offset'] + sec['size'] <= len(data),
            'truncated .rela.dyn')
     result, seen = {}, set()
-    for pos in range(sec['offset'], sec['offset'] + sec['size'], 24):
+    for pos in strict_range(sec['offset'], sec['offset'] + sec['size'], 24):
         slot, info, addend = struct.unpack_from('<QQq', data, pos)
         demand(slot not in seen, 'duplicate relocation slot')
         seen.add(slot)
@@ -500,7 +516,7 @@ def dynamic_import(image, slot):
     strings = one_section('.dynstr', 3)
     demand(rela['size'] % 24 == 0 and symbols['size'] % 24 == 0, 'truncated dynamic records')
     matches = []
-    for off in range(rela['offset'], rela['offset'] + rela['size'], 24):
+    for off in strict_range(rela['offset'], rela['offset'] + rela['size'], 24):
         target, info, addend = struct.unpack_from('<QQq', image.data, off)
         if target == slot:
             matches.append((off, info, addend))
@@ -586,8 +602,8 @@ def pair_records(image, first, second, instructions):
         demand(left[pos:pos + len(prefix)] == prefix and right[pos:pos + len(prefix)] == prefix,
                'paired instruction opcode mismatch')
         p = pos + len(prefix)
-        demand(not any(i in covered for i in range(p, p + 4)), 'overlapping operand masks')
-        covered.update(range(p, p + 4))
+        demand(not any(i in covered for i in strict_range(p, p + 4)), 'overlapping operand masks')
+        covered.update(strict_range(p, p + 4))
         dl = struct.unpack('<i', left[p:p + 4])[0]
         dr = struct.unpack('<i', right[p:p + 4])[0]
         end_left = first + p + 4
@@ -596,7 +612,7 @@ def pair_records(image, first, second, instructions):
                          end_left + dl, end_right + dr))
         la[p:p + 4] = b'\0' * 4
         lb[p:p + 4] = b'\0' * 4
-    differences = [(i, left[i], right[i]) for i in range(n) if left[i] != right[i]]
+    differences = [(i, left[i], right[i]) for i in strict_range(n) if left[i] != right[i]]
     demand(all(i in covered for i, _, _ in differences), 'unmasked body difference')
     demand(la == lb, 'masked pair differs')
     return n, differences, operands, covered, hashlib.sha256(la).hexdigest()
@@ -605,7 +621,7 @@ def pair_records(image, first, second, instructions):
 def fixed_division_model(value, multiplier, shift):
     if type(value) is not int or type(multiplier) is not int or type(shift) is not int:
         raise ValueError('fixed_division_model requires exact int value/multiplier/shift')
-    demand(isinstance(value, int) and 0 <= value < 1 << 64, 'value outside u64')
+    demand(strict_isinstance_int(value) and 0 <= value < 1 << 64, 'value outside u64')
     return (value * multiplier) >> (64 + shift)
 
 
@@ -628,7 +644,7 @@ def compact_remove_plan(capacity, head, length, index):
     A copy is (destination index, source index, element count). This model is
     limited to valid compact-ring removals; it is not a general circular copy.
     """
-    demand(all(isinstance(n, int) for n in (capacity, head, length, index))
+    demand(all(strict_isinstance_int(n) for n in (capacity, head, length, index))
            and 0 < capacity <= ((1 << 64) - 1) // 112 and 0 <= head < capacity and 0 < length <= capacity
            and 0 <= index < length, 'invalid compact-ring input')
     row = (head + index) % capacity
@@ -674,7 +690,7 @@ def record_arithmetic_model(value, selector, multiplier, offset):
         raise ValueError('record_arithmetic_model requires exact int value/selector/multiplier/offset')
     """Synthetic unsigned model for the selected selector-less-than-two path."""
     maximum = (1 << 64) - 1
-    demand(isinstance(value, int) and 0 <= value <= maximum and selector in (0, 1)
+    demand(strict_isinstance_int(value) and 0 <= value <= maximum and selector in (0, 1)
            and multiplier > 0 and 0 < offset <= maximum, 'invalid record arithmetic input')
     tenfold = min(value * multiplier, maximum)
     combined = min(tenfold + selector, maximum)
@@ -685,7 +701,7 @@ def record_arithmetic_model(value, selector, multiplier, offset):
 def as_hex(value):
     if type(value) is not int:
         raise ValueError('as_hex requires exact int value')
-    return hex(value)
+    return strict_hex(value)
 
 
 def write_tsv(path, header, rows):
@@ -767,7 +783,7 @@ def generate(image, out):
                             as_hex(image.offset(cell, 4)), raw.hex(), as_hex(dest)))
     demand([r[-1] for r in switch_rows[1:]] == ['0x36b9332', '0x2bdbdde', '0x2bdaa19'],
            'selected dispatch arm mismatch')
-    for i in range(input_count):
+    for i in strict_range(input_count):
         cell, raw, dest = image.table_target(INPUT_TABLE, i, 0x39d0f20, 0x39d1b0a)
         switch_rows.append(('parser_input_kind', i + 1, i, as_hex(INPUT_TABLE), as_hex(cell),
                             as_hex(image.offset(cell, 4)), raw.hex(), as_hex(dest)))
@@ -909,7 +925,7 @@ def generate(image, out):
                (1, action_name.decode('ascii'), as_hex(0x3661e56), as_hex(0x3662625), selected_index)])
     write_tsv(out / 'descriptors.tsv', ('kind', 'index', 'slot_va', 'file_offset', 'string_va', 'length', 'text'), field_rows)
     relocation_rows = []
-    descriptor_slots = [FIELD_TABLE + 16 * i for i in range(field_count)] + [table + 16 * selected_index for table in VARIANT_TABLES]
+    descriptor_slots = [FIELD_TABLE + 16 * i for i in strict_range(field_count)] + [table + 16 * selected_index for table in VARIANT_TABLES]
     for slot in descriptor_slots + [0x64e5b38]:
         demand(slot in image.relocations, 'selected RELATIVE relocation missing')
         addend, record_off, info = image.relocations[slot]

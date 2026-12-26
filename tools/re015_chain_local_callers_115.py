@@ -1,5 +1,17 @@
 #!/usr/bin/env python3
 """List direct node #115 call sites to the Local/Sandbox/Testnet/Mainnet codec copy."""
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
 import argparse
 import hashlib
 import json
@@ -80,7 +92,7 @@ def extract(data):
     text = texts[0]
     _, fdes = eh_frame_records(data, secs)
     all_hits = {target: [] for target in EXPECTED}
-    for pos in range(text['offset'], text['offset'] + text['size'] - 4):
+    for pos in strict_range(text['offset'], text['offset'] + text['size'] - 4):
         if data[pos] != 0xe8:
             continue
         site = text['address'] + pos - text['offset']
@@ -101,7 +113,7 @@ def extract(data):
         rows = sorted(all_hits[target], key=lambda r: r['call_site'])
         sites = [row['call_site'] for row in rows]
         if tuple(sites) != expected_sites:
-            raise ValueError(f'{target:#x}: caller census changed: {[hex(x) for x in sites]}')
+            raise ValueError(f'{target:#x}: caller census changed: {[strict_hex(x) for x in sites]}')
         for row in rows:
             raw = bytes.fromhex(row['call_bytes'])
             if raw[0] != 0xe8 or row['call_site'] + 5 + struct.unpack('<i', raw[1:])[0] != target:

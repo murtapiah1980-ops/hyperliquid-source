@@ -16,6 +16,10 @@ writes evidence.json, instructions.tsv, vectors.tsv, controls.tsv and measure.js
 used: no objdump, readelf or other external program runs, so the results cannot depend on a binutils version.
 """
 
+
+def _strict_zip(*iterables):
+    return zip(*iterables, strict=True)
+
 import argparse
 import bisect
 import hashlib
@@ -795,7 +799,7 @@ class Machine:
             d = self.xb(ops[1]) if op == 'pmovmskb' else self.xb(ops[0])
             s = self.xb(ops[1])
             if op == 'pcmpeqb':
-                r = bytes(255 if x == y else 0 for x, y in zip(d, s))
+                r = bytes(255 if x == y else 0 for x, y in _strict_zip(d, s))
             elif op == 'pcmpeqd':
                 r = b''.join((b'\xff' * 4 if d[i:i + 4] == s[i:i + 4] else bytes(4)) for i in range(0, 16, 4))
             elif op == 'pcmpgtd':
@@ -808,7 +812,7 @@ class Machine:
             elif op == 'pcmpgtb':
                 r = bytes(0xff if (d[i] - 256 if d[i] & 0x80 else d[i]) > (s[i] - 256 if s[i] & 0x80 else s[i]) else 0 for i in range(16))
             elif op == 'pand':
-                r = bytes(x & y for x, y in zip(d, s))
+                r = bytes(x & y for x, y in _strict_zip(d, s))
             elif op == 'pmullw':
                 # Packed word multiply-low: low 16 bits of each signed
                 # 16x16 product (same low bits unsigned); no flags.
@@ -822,9 +826,9 @@ class Machine:
                                - int.from_bytes(s[i:i + 8], 'little'))
                               & U64).to_bytes(8, 'little') for i in (0, 8))
             elif op == 'por':
-                r = bytes(x | y for x, y in zip(d, s))
+                r = bytes(x | y for x, y in _strict_zip(d, s))
             elif op == 'pxor':
-                r = bytes(x ^ y for x, y in zip(d, s))
+                r = bytes(x ^ y for x, y in _strict_zip(d, s))
             elif op == 'punpcklbw':
                 r = bytes(b for i in range(8) for b in (d[i], s[i]))
             elif op == 'pshufd':

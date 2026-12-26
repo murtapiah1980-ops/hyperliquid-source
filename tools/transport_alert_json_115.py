@@ -13,6 +13,18 @@ Standard library only.
     python3 tools/transport_alert_json_115.py --out <dir>
 """
 
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_abs(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_abs() refuses bool packet integers")
+    return abs(value)
+
 import argparse
 import collections
 import hashlib
@@ -122,7 +134,7 @@ def spec_entry_into(vec, state, first, depth, indent, key, value, flags=frozense
         table[0x5C] = 0
     vec.put(b"\n" if first == 1 and "comma_first" not in flags else b",\n")
     if indent and not ("skip_indent" in flags):
-        for _ in range(depth):
+        for _ in strict_range(depth):
             vec.put(indent)
     vec.put(b'"')
     run = bytearray()
@@ -148,7 +160,7 @@ def spec_alert_into(vec, depth, indent, value, flags=frozenset()):
     spec_entry_into(vec, 0, 1, depth + 1, indent, KEY, value, flags)
     vec.put(b"\n")
     if depth != 0 and "no_close_indent" not in flags:
-        for _ in range(depth):
+        for _ in strict_range(depth):
             vec.put(indent)
     vec.put(b"}")
 
@@ -380,7 +392,7 @@ class Harness:
         memory = self.machine.memory
         ptr = BUF_AT if cap else 1
         if cap:
-            memory.put_bytes(BUF_AT, bytes(0xD0 + (index & 7) for index in range(cap)))
+            memory.put_bytes(BUF_AT, bytes(0xD0 + (index & 7) for index in strict_range(cap)))
             memory.put_bytes(BUF_AT, data)
         for offset, value in ((0, cap), (8, ptr), (0x10, len(data))):
             memory.write(VEC_AT + offset, 8, value)
@@ -519,18 +531,18 @@ def draw_value(stream):
 def draw_bytes(stream, count, wild):
     pool = b'"\\\x00\x01\x08\x09\n\x0c\r\x1f\x7f\x80\xffaz_/' if wild else b"abcdefghijklmnopqrstuvwxyz_"
     return bytes(pool[next(stream) % len(pool)] if next(stream) % 3 == 0 else (next(stream) % 256 if wild and next(stream) % 4 == 0
-                                                                              else 0x61 + next(stream) % 26) for _ in range(count))
+                                                                              else 0x61 + next(stream) % 26) for _ in strict_range(count))
 
 
 def draw_sink(stream):
     """Initial Vec contents: a capacity and a prefix that fits it."""
     cap = (0, 1, 2, 7, 8, 31, 64, 200)[next(stream) % 8] if next(stream) % 2 else next(stream) % 260
     length = 0 if cap == 0 else (next(stream) % (cap + 1) if next(stream) % 3 else cap - min(cap, next(stream) % 4))
-    return cap, bytes(0x41 + (index % 26) for index in range(length))
+    return cap, bytes(0x41 + (index % 26) for index in strict_range(length))
 
 
 def draw_indent(stream):
-    return bytes([0x20, 0x09, 0x2D, 0x78][next(stream) % 4] for _ in range((0, 1, 2, 2, 3, 4, 8)[next(stream) % 7]))
+    return bytes([0x20, 0x09, 0x2D, 0x78][next(stream) % 4] for _ in strict_range((0, 1, 2, 2, 3, 4, 8)[next(stream) % 7]))
 
 
 def draw_fail(stream):
@@ -539,7 +551,7 @@ def draw_fail(stream):
 
 def alert_cases(count, seed=0xA1E27C0F):
     stream = lcg(seed)
-    for _ in range(count):
+    for _ in strict_range(count):
         cap, data = draw_sink(stream)
         depth = (U64 if next(stream) % 40 == 0 else next(stream) % 6)
         yield Case("alert", cap=cap, data=data, indent=draw_indent(stream), depth=depth, has_value=(0, 1, 0x55)[next(stream) % 3],
@@ -548,7 +560,7 @@ def alert_cases(count, seed=0xA1E27C0F):
 
 def entry_cases(count, seed=0xE27213D1):
     stream = lcg(seed)
-    for _ in range(count):
+    for _ in strict_range(count):
         cap, data = draw_sink(stream)
         yield Case("entry", cap=cap, data=data, indent=draw_indent(stream), depth=next(stream) % 6, has_value=next(stream) % 2,
                    value=draw_value(stream), key=draw_bytes(stream, next(stream) % 40, next(stream) % 3 != 0),
@@ -557,13 +569,13 @@ def entry_cases(count, seed=0xE27213D1):
 
 def itoa_cases(count, seed=0x17A0B5):
     stream = lcg(seed)
-    for _ in range(count):
+    for _ in strict_range(count):
         yield Case("itoa", value=draw_value(stream))
 
 
 def grow_cases(count, seed=0x640B1):
     stream = lcg(seed)
-    for _ in range(count):
+    for _ in strict_range(count):
         cap = (0, 0, 1, 8, 100, 4096)[next(stream) % 6] if next(stream) % 2 else next(stream) % 200
         length = cap if next(stream) % 2 else min(cap, next(stream) % 8)
         add = (1, 2, 6, 1, 4000, 0)[next(stream) % 6] if next(stream) % 3 else next(stream) % 300
@@ -573,7 +585,7 @@ def grow_cases(count, seed=0x640B1):
 
 def finish_cases(count, seed=0xF1B15):
     stream = lcg(seed)
-    for _ in range(count):
+    for _ in strict_range(count):
         newcap = (0, 1, 8, 100, 1 << 40, 1 << 62, (1 << 63) - 1, U64)[next(stream) % 8] if next(stream) % 2 else next(stream) % 5000
         yield Case("finish", oldcap=(0, 0, 3, 40)[next(stream) % 4], newcap=newcap, align=(1, 1, 2, 8, 16, 17, 32, 64, 4096)[next(stream) % 9],
                    esize=(1, 1, 1, 2, 8, 24, 0)[next(stream) % 7], fail_at=draw_fail(stream))
@@ -664,8 +676,8 @@ def edits_of(image, reached):
             if row.imm_at is not None and row.imm_size in (1, 4) and row.op not in ("call", "jmp"):
                 out.append((row.va, "immediate", row.va + row.imm_at, data[row.imm_at], data[row.imm_at] ^ 1))
             for operand in (row.a, row.b):
-                if operand and operand[0] == "m" and operand[1] is not None and 0x8 <= abs(operand[4]) < 0x200 and operand[4] % 8 == 0:
-                    packed = struct.pack("<i", operand[4]) if abs(operand[4]) >= 128 else struct.pack("<b", operand[4])
+                if operand and operand[0] == "m" and operand[1] is not None and 0x8 <= strict_abs(operand[4]) < 0x200 and operand[4] % 8 == 0:
+                    packed = struct.pack("<i", operand[4]) if strict_abs(operand[4]) >= 128 else struct.pack("<b", operand[4])
                     spot = data.find(packed)
                     if spot >= 0 and data.count(packed) == 1:
                         out.append((row.va, "displacement", row.va + spot, data[spot], data[spot] ^ 8))
@@ -763,7 +775,7 @@ def caller_rows(image, targets):
     rows = []
     base, text = image.text_bytes()
     for target in targets:
-        for at in range(len(text) - 5):
+        for at in strict_range(len(text) - 5):
             if text[at] in (0xE8, 0xE9) and base + at + 5 + struct.unpack_from("<i", text, at + 1)[0] == target:
                 owner = max(start for start in image.starts if start <= base + at)
                 rows.append(("%#x" % (base + at), "call" if text[at] == 0xE8 else "jmp", "%#x" % target, "%#x" % owner))

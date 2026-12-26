@@ -26,6 +26,22 @@ N = 92 copy. This tool:
 5. proves full instruction coverage and that wrong reconstructions and
    corrupted images are rejected.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_bin(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_bin() refuses bool packet integers")
+    return bin(value)
+
+
+def strict_isinstance_int(value):
+    return isinstance(value, int) and not isinstance(value, bool)
 import argparse
 import bisect
 import hashlib
@@ -89,7 +105,7 @@ class Image:
         self.by_name = {s['name']: s for s in self.secs}
         self.relative = {}
         rd = self.by_name['.rela.dyn']
-        for i in range(rd['size'] // 24):
+        for i in strict_range(rd['size'] // 24):
             off, info, add = struct.unpack_from('<QQq', data, rd['offset'] + i * 24)
             if info & 0xffffffff == 8:
                 self.relative[off] = add
@@ -118,7 +134,7 @@ class Image:
         return rows[0]['end']
 
     def table(self, va, n):
-        return [va + struct.unpack('<i', self.read(va + 4 * i, 4))[0] for i in range(n)]
+        return [va + struct.unpack('<i', self.read(va + 4 * i, 4))[0] for i in strict_range(n)]
 
     def str_at(self, va, n):
         return self.read(va, n).decode()
@@ -530,7 +546,7 @@ class Machine:
         self.flags = dict(z=0, c=0, s=0, o=0, p=0)
         self.calls, self.entered = [], []
         pc = self.c.start
-        for _ in range(STEP_LIMIT):
+        for _ in strict_range(STEP_LIMIT):
             ins = self.cache.get(pc)
             if ins is None:
                 raise Fault(f'execution left the decoded functions at {pc:#x}')
@@ -624,7 +640,7 @@ class Machine:
         r = res & m
         self.flags['z'] = int(r == 0)
         self.flags['s'] = r >> (w - 1) & 1
-        self.flags['p'] = int(bin(r & 0xFF).count('1') % 2 == 0)
+        self.flags['p'] = int(strict_bin(r & 0xFF).count('1') % 2 == 0)
         if kind == 'logic':
             self.flags['c'] = self.flags['o'] = 0
         elif kind == 'sub':
@@ -860,7 +876,7 @@ def payloads(kind, n, bound):
     if kind == 'u':
         vals.update(((1 << 8 * n) - 1, 1 << (8 * n - 1), (1 << (8 * n - 1)) - 1))
         if n == 1:
-            vals.update(range(0, bound + 3))
+            vals.update(strict_range(0, bound + 3))
         else:
             vals.update((0, 1, bound - 1, bound, bound + 1))
             vals.update((0x100, 0x0100 | (bound - 1), (bound - 1) << 8 * (n - 1)))
@@ -872,8 +888,8 @@ def payloads(kind, n, bound):
     elif kind == 'f64':
         vals.update(F64_SPECIAL)
     out = [v.to_bytes(n, 'big') for v in sorted(vals) if v < 1 << 8 * n]
-    for k in range(n):  # short payloads -> EOF
-        out.append(bytes(range(0x11, 0x11 + k)))
+    for k in strict_range(n):  # short payloads -> EOF
+        out.append(bytes(strict_range(0x11, 0x11 + k)))
     out = out + [p + b'\x99' for p in out[:2]]  # trailing byte stays unread
     return out
 
@@ -909,7 +925,7 @@ def fmt_res(res):
     for v in res:
         if v is None:
             out.append('-')
-        elif isinstance(v, int):
+        elif strict_isinstance_int(v):
             out.append(f'{v:#x}')
         else:
             out.append(str(v))
@@ -960,7 +976,7 @@ def image_mutants(img, copy):
         ('fixpos_jne_to_je', None),
         ('u64_bound_plus_1', [(at(u64[1], u64[1].size - 1), copy.n_variants)]),
         ('u64_ja_to_jae', [(at(u64[2], 0), 0x73)] if u64[2].size == 2 else [(at(u64[2], 1), 0x83)]),
-        ('bswap32_dropped', [(at(bsw[0], 0) + k, 0x90) for k in range(bsw[0].size)]),
+        ('bswap32_dropped', [(at(bsw[0], 0) + k, 0x90) for k in strict_range(bsw[0].size)]),
         ('rol16_by_0', [(at(rol, rol.size - 1), 0)]),
         ('i8_signed_tag_to_unsigned', [(at(small_tag[0], small_tag[0].size - 1), 1)]),
         ('f64_tag_to_signed', [(at(small_tag[1], small_tag[1].size - 1), 2)]),
@@ -969,7 +985,7 @@ def image_mutants(img, copy):
         ('i8_movsx_to_movzx', [(at(sxi, sxi.raw.index(b'\x0f\xbe') + 1), 0xb6)]),
         ('eof_tag_2', [(at(eof_tag, eof_tag.size - 1), 2)]),
         ('passthrough_tag_3', [(at(pass_tag, pass_tag.size - 1), 3)]),
-        ('cvtss2sd_to_nop', [(at(cvt, 0) + k, 0x90) for k in range(cvt.size)]),
+        ('cvtss2sd_to_nop', [(at(cvt, 0) + k, 0x90) for k in strict_range(cvt.size)]),
         ('swap_u8_i8_arms', 'swap', tab0, tab1),
         ('swap_index_1_2', 'swap', idx0, idx1),
     ]
@@ -1083,7 +1099,7 @@ def generate(out_dir, data=None):
         summary['copies'].append({'copy': c.label, 'cases': len(rows), 'mismatches': bad,
                                   'instructions': sum(len(b) for b in c.funcs.values()),
                                   'uncovered': unc_all, 'n_variants': c.n_variants,
-                                  'index_is_identity': c.index == list(range(c.n_variants))})
+                                  'index_is_identity': c.index == list(strict_range(c.n_variants))})
     files['cases.tsv'] = case_lines
     files['coverage.tsv'] = cov_lines
 

@@ -38,6 +38,12 @@ offset is resolved through the section table (``.rodata`` identity,
 ``.text`` delta ``0x1000``, ``.data.rel.ro`` delta ``0x2000``).
 """
 
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
 import hashlib
 import json
 import re
@@ -2037,7 +2043,7 @@ def _rela_entries(data, secs):
             continue
         blob = _section_bytes(data, secs, sec['address'],
                               sec['address'] + sec['size'])
-        for off in range(0, len(blob) - 23, 24):
+        for off in strict_range(0, len(blob) - 23, 24):
             r_offset, r_info, r_addend = struct.unpack_from('<QQq', blob, off)
             entries.append((r_offset, r_info & 0xFFFFFFFF, r_info >> 32,
                             r_addend))
@@ -2324,7 +2330,7 @@ def _census(data, secs, ordered, decoded, targets):
         return None
 
     out = {name: {'e8': {}, 'e9': []} for name in targets.values()}
-    for i in range(len(tbody) - 5):
+    for i in strict_range(len(tbody) - 5):
         opcode = tbody[i]
         if opcode not in (0xE8, 0xE9):
             continue

@@ -5,6 +5,22 @@ The target is never run.  Instruction bytes of each function are read from the E
 .text section, decoded by the small interpreter below and executed on a private
 byte-array memory.  Every result is compared with an independent big-integer model.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_bin(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_bin() refuses bool packet integers")
+    return bin(value)
+
+
+def strict_isinstance_int(value):
+    return isinstance(value, int) and not isinstance(value, bool)
 import argparse
 import hashlib
 import json
@@ -78,7 +94,7 @@ class Image:
 
     def window(self, va, n):
         _require_fields(self, "data", "text")
-        return bytes(self.byte(va + i) for i in range(n))
+        return bytes(self.byte(va + i) for i in strict_range(n))
 
     def extent(self, va):
         _require_fields(self, "fde")
@@ -173,7 +189,7 @@ class Cpu:
         def imm(n):
             nonlocal pos
             v = 0
-            for i in range(n):
+            for i in strict_range(n):
                 v |= self.fetch(pos + i) << (8 * i)
             pos += n
             return v
@@ -338,7 +354,7 @@ class Cpu:
     def setszf(self, r, size):
         self.zf = int(r == 0)
         self.sf = (r >> (size - 1)) & 1
-        self.pf = int(bin(r & 0xff).count('1') % 2 == 0)
+        self.pf = int(strict_bin(r & 0xff).count('1') % 2 == 0)
 
     def cond(self, c):
         base = c >> 1
@@ -597,7 +613,7 @@ def is_wide(kind):
 
 
 def gen_cases(kind, rng, n):
-    for _ in range(n):
+    for _ in strict_range(n):
         mod = pick_mod(rng)
         case = {'mod': mod}
         wide = is_wide(kind)
@@ -631,7 +647,7 @@ def expected(kind, c, mut=None):
         return [(a[0] - c['b'][0]) % mod, (a[1] - c['b'][1]) % mod if mut != 'x-im-skip' else a[1]], None
     if kind == 'rsh':
         v, count = a[0], c['n'] - 1 if mut == 'n-1' else c['n']
-        for _ in range(count):
+        for _ in strict_range(count):
             v = half(v, mod) if mut != 'ignore-parity' else v >> 1
         return [v], None
     if kind == 'div2':
@@ -726,7 +742,7 @@ def fmt_ins(ins):
             parts.append(fmt_op(o))
         elif isinstance(o, bool):
             parts.append('L' if o else 'R')
-        elif isinstance(o, int):
+        elif strict_isinstance_int(o):
             parts.append('%x' % o)
         else:
             parts.append(str(o))

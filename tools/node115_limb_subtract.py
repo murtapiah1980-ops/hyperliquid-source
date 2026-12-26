@@ -1,5 +1,11 @@
 #!/usr/bin/env python3
 """Bind the #115 four-limb subtraction leaf by static ELF inspection."""
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
 import argparse
 import hashlib
 import json
@@ -131,7 +137,7 @@ def source_locations(data, secs, text):
         return matches[0]['offset'] + va - matches[0]['address']
 
     relocations = {}
-    for i in range(rela['offset'], rela['offset'] + rela['size'], 24):
+    for i in strict_range(rela['offset'], rela['offset'] + rela['size'], 24):
         place, info, addend = struct.unpack_from('<QQq', data, i)
         if place in wanted:
             if place in relocations or info != 8:

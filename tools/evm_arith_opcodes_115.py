@@ -18,6 +18,18 @@ small concrete x86-64 evaluator (no external programs, the binary is never execu
 case with one pure-Python EVM reconstruction.  Negative controls show that wrong reconstructions,
 corrupted handler bytes and bad inputs are detected.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_abs(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_abs() refuses bool packet integers")
+    return abs(value)
 import argparse
 import hashlib
 import json
@@ -184,7 +196,7 @@ class XMachine(base.TraceMachine):
             lane = (1 << width) - 1
             self.xmm[f["reg"]] = sum(
                 (((dst >> (width * i)) & lane) - ((src >> (width * i)) & lane) & lane)
-                << (width * i) for i in range(128 // width))
+                << (width * i) for i in strict_range(128 // width))
         elif op in (0x0f57, 0x0f28) and f["rm"][0] == "m":
             # xorps/xorpd and movaps/movapd fault on a misaligned
             # m128; the base evaluator loads it unaligned.
@@ -270,14 +282,14 @@ class XMachine(base.TraceMachine):
 def libc_stubs(m, image):
     def memcpy(mc):
         dst, src, n = mc.regs[7], mc.regs[6], mc.regs[2]
-        data = bytes(mc.load(src + i, 1) for i in range(n))
+        data = bytes(mc.load(src + i, 1) for i in strict_range(n))
         for i, x in enumerate(data):
             mc.store(dst + i, 1, x)
         mc.regs[0] = dst
 
     def memset(mc):
         dst, value, n = mc.regs[7], mc.regs[6] & 0xff, mc.regs[2]
-        for i in range(n):
+        for i in strict_range(n):
             mc.store(dst + i, 1, value)
         mc.regs[0] = dst
 
@@ -328,18 +340,18 @@ def apply_op(op, st, spec, mut=frozenset()):
             return 0
         if sgn(a) == -(1 << 255) and sgn(b) == -1:
             return 1 << 255 if "sdiv_overflow_zero" not in mut else 0
-        q = abs(sgn(a)) // abs(sgn(b))
+        q = strict_abs(sgn(a)) // strict_abs(sgn(b))
         if (sgn(a) < 0) != (sgn(b) < 0) and "sdiv_floor_fix" not in mut:
             q = -q
         elif "sdiv_floor_fix" in mut and (sgn(a) < 0) != (sgn(b) < 0):
-            q = -q - (1 if abs(sgn(a)) % abs(sgn(b)) else 0)
+            q = -q - (1 if strict_abs(sgn(a)) % strict_abs(sgn(b)) else 0)
         return q & M256
     if op == 0x06:
         return a % b if b else (a if "mod_zero_a" in mut else 0)
     if op == 0x07:
         if b == 0:
             return 0
-        r = abs(sgn(a)) % abs(sgn(b))
+        r = strict_abs(sgn(a)) % strict_abs(sgn(b))
         neg = sgn(a) < 0 if "smod_divisor_sign" not in mut else sgn(b) < 0
         return (-r if neg else r) & M256
     if op == 0x08:
@@ -487,8 +499,8 @@ def make_case(s, fam, op, i):
     if gate is not None and s.below(2):
         spec = s.pick([gate - 1, gate, gate + 1])
     n = s.below(arity) if s.below(8) == 0 else arity + s.pick([0, 0, 0, 1, 2, 5])
-    stack = [word(s) for _ in range(n)]
-    for slot in range(min(n, arity)):
+    stack = [word(s) for _ in strict_range(n)]
+    for slot in strict_range(min(n, arity)):
         stack[n - 1 - slot] = operand(s, op, slot)
     if op in (0x04, 0x05, 0x06, 0x07, 0x1c, 0x1d, 0x10, 0x11, 0x12, 0x13, 0x14) and n >= 2 and s.below(6) == 0:
         stack[n - 2] = stack[n - 1]  # equal operands
@@ -509,7 +521,7 @@ PER_OP = 200
 
 def cases_for(fam, op):
     s = base.Stream(f"evm-arith-{fam}-{op:#x}")
-    return [make_case(s, fam, op, i) for i in range(COUNTS.get(op, PER_OP))]
+    return [make_case(s, fam, op, i) for i in strict_range(COUNTS.get(op, PER_OP))]
 
 
 def groups():

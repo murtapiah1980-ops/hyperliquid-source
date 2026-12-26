@@ -19,6 +19,12 @@ Usage:
     python3 tools/accessor_parents.py check
 """
 
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
 import hashlib
 import json
 import struct
@@ -279,7 +285,7 @@ def relocations(data: bytes) -> dict:
     allocated = [(s['address'], s['address'] + s['size'])
                  for s in sections(data) if s['flags'] & _SHF_ALLOC]
     raw = data[sec["offset"]:sec["offset"] + sec["size"]]
-    for i in range(0, len(raw), 24):
+    for i in strict_range(0, len(raw), 24):
         off, info, addend = struct.unpack_from("<QQq", raw, i)
         typ, sym = info & 0xFFFFFFFF, info >> 32
         require(off % 8 == 0, f'unaligned relocation slot {hx(off)}')
@@ -400,8 +406,7 @@ def header_bases(rel: dict, data: bytes, fdes: dict) -> list:
     sec = _data_rel_ro(data)
     rel_map = _rel_map(rel)
     _fde_map(fdes)
-    return [va for va in range(sec["address"],
-                               sec["address"] + sec["size"] - 0x10, 8)
+    return [va for va in strict_range(sec["address"], sec["address"] + sec["size"] - 0x10, 8)
             if _is_header(rel_map, data, fdes, va)]
 
 
@@ -449,7 +454,7 @@ def slots_of(rel: dict, data: bytes, base: int, extent: int) -> list:
     require(extent % 8 == 0, 'vtable extent is not whole cells')
     rel_map = _rel_map(rel)
     out = []
-    for off in range(0x18, extent, 8):
+    for off in strict_range(0x18, extent, 8):
         kind, val = _cell(rel_map, data, base + off)
         out.append({"offset": hx(off),
                     "target": hx(val) if kind == "RELATIVE"
@@ -735,7 +740,7 @@ def analyze(data: bytes) -> dict:
                 + struct.unpack_from("<i", stub, 2)[0] == ANYHOW_DEBUG_SLOT,
                 f"Debug slot of {hx(base)} is not the anyhow stub")
         own_group = None
-        for index in range(groups):
+        for index in strict_range(groups):
             start = 0x58 + index * 0x30
             bodies = [int(by_off[start + 8 * i], 16) for i in range(6)]
             sizes = [body_bytes(fdes, b) for b in bodies]

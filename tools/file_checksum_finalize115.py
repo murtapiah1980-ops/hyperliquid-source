@@ -45,6 +45,12 @@ The Python model below implements the append twice independently
 cross-checks them on 2400 deterministic cases. The node binary is
 never executed.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
 import argparse
 import hashlib
 import json
@@ -294,14 +300,14 @@ def generate_cases(count=CASE_COUNT, seed=CASE_SEED):
     rng = random.Random(seed)
     cases = []
     for length in BOUNDARY_LENGTHS:
-        prior = bytes(rng.randrange(256) for _ in range(length))
+        prior = bytes(rng.randrange(256) for _ in strict_range(length))
         for crc in STRUCTURED_CRCS:
             cases.append((crc, prior))
     while len(cases) < count:
         crc = rng.randrange(0, 1 << 32)
         length = rng.choice((0, 1, 2, 3, 4, 5, 15, 16, 17, 31, 32,
                              rng.randrange(0, 65), rng.randrange(0, 1025)))
-        prior = bytes(rng.randrange(256) for _ in range(length))
+        prior = bytes(rng.randrange(256) for _ in strict_range(length))
         cases.append((crc, prior))
     return cases[:count]
 

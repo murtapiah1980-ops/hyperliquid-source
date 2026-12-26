@@ -32,6 +32,12 @@ Usage:
       Print a short encode/decode round-trip demo.
 """
 
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
 import argparse
 import hashlib
 import random
@@ -284,7 +290,7 @@ def _gen_parse_cases(rng):
     # Random valid: 3-5 dot-separated digit runs (at least two dots).
     while len(cases) < 400:
         runs = [str(rng.randrange(0, 10 ** rng.randrange(1, 4)))
-                for _ in range(rng.randrange(3, 6))]
+                for _ in strict_range(rng.randrange(3, 6))]
         s = ".".join(runs).encode()
         v = 0
         for ch in s:
@@ -322,7 +328,7 @@ def _gen_encode_cases(rng):
                          0xFFFFFFFFFFFFFFFF])
         ty = rng.choice([0, 1, rng.randrange(256)])
         n = rng.choice([0, 1, 2, 13, 16, 17, 100, rng.randrange(0, 300)])
-        pl = bytes(rng.randrange(256) for _ in range(n))
+        pl = bytes(rng.randrange(256) for _ in strict_range(n))
         cases.append(Trace(ts, ty, pl))
     return cases
 
@@ -348,7 +354,7 @@ def _gen_decode_cases(rng, encode_cases):
     # Random payload bytes with random type, correct length field.
     while len(cases) < 600:
         n = rng.randrange(0, 120)
-        pl = bytes(rng.randrange(256) for _ in range(n))
+        pl = bytes(rng.randrange(256) for _ in strict_range(n))
         tr = Trace(rng.randrange(2**64), rng.randrange(256), pl)
         cases.append((encode_trace(tr), tr))
     return cases
@@ -382,7 +388,7 @@ def _gen_header_cases(rng):
     # Random: type 1 with random payload (magic match is ~impossible).
     while len(cases) < 600:
         n = rng.randrange(0, 80)
-        pl = bytes(rng.randrange(256) for _ in range(n))
+        pl = bytes(rng.randrange(256) for _ in strict_range(n))
         ty = rng.choice([1, 1, rng.randrange(256)])
         cases.append((encode_trace(Trace(rng.randrange(2**64), ty, pl)),
                       pl[:16] == MAGIC and ty == 1))

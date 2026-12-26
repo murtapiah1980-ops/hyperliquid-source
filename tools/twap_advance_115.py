@@ -11,6 +11,30 @@ ring afterwards. Conditions are then flipped on the bytes to show that the compa
 text is parsed and the binary is never executed. Standard library only.
 """
 
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
+
+
+def strict_bin(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_bin() refuses bool packet integers")
+    return bin(value)
+
+
+def strict_abs(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_abs() refuses bool packet integers")
+    return abs(value)
+
 import argparse
 import bisect
 import fractions
@@ -171,7 +195,7 @@ class Image:
     def relocations(self):
         """Yield (slot, type, addend, symbol index) for .rela.dyn."""
         rela = self.named[".rela.dyn"]
-        for at in range(rela["offset"], rela["offset"] + rela["size"], 24):
+        for at in strict_range(rela["offset"], rela["offset"] + rela["size"], 24):
             slot, info, addend = struct.unpack_from("<QQq", self.blob, at)
             yield slot, info & 0xFFFFFFFF, addend, info >> 32
 
@@ -765,7 +789,7 @@ class Machine:
     def read_code(self, va, count):
         offset = self.image.offset(va)
         data = bytearray(self.image.blob[offset:offset + count])
-        for index in range(count):
+        for index in strict_range(count):
             if va + index in self.patches:
                 data[index] = self.patches[va + index]
         return data
@@ -811,7 +835,7 @@ class Machine:
         self.cf = self.of = False
         self.zf = result & MASK[width] == 0
         self.sf = bool(result & SIGN[width])
-        self.pf = bin(result & 0xFF).count("1") % 2 == 0
+        self.pf = strict_bin(result & 0xFF).count("1") % 2 == 0
 
     def add_sub(self, left, right, carry, width, subtract):
         mask = MASK[width]
@@ -826,7 +850,7 @@ class Machine:
             self.of = bool(~(left ^ right) & (left ^ result) & SIGN[width])
         self.zf = result == 0
         self.sf = bool(result & SIGN[width])
-        self.pf = bin(result & 0xFF).count("1") % 2 == 0
+        self.pf = strict_bin(result & 0xFF).count("1") % 2 == 0
         return result
 
     def push(self, value):
@@ -1030,10 +1054,10 @@ class Machine:
             left, right = self.xmm[row.a[1]], self.vector(row.b)
             if op == "paddw":
                 self.xmm[row.a[1]] = sum(((((left >> shift) & MASK[size]) + ((right >> shift) & MASK[size])) & MASK[size]) << shift
-                                         for shift in range(0, 128, 8 * size))
+                                         for shift in strict_range(0, 128, 8 * size))
             else:
                 self.xmm[row.a[1]] = sum(((((left >> shift) & MASK[size]) - ((right >> shift) & MASK[size])) & MASK[size]) << shift
-                                         for shift in range(0, 128, 8 * size))
+                                         for shift in strict_range(0, 128, 8 * size))
         elif op == "movzx":
             self.put(row.a, width, self.get(row.b, row.cc))
         elif op == "movsx":
@@ -1183,7 +1207,7 @@ class Machine:
                 self.put(row.a, width, value)
                 self.zf = value == 0
                 self.sf = bool(value & SIGN[width])
-                self.pf = bin(value & 0xFF).count("1") % 2 == 0
+                self.pf = strict_bin(value & 0xFF).count("1") % 2 == 0
                 if count == 1:
                     self.of = bool(high & SIGN[width]) != bool(value & SIGN[width])
             else:  # a zero count still clears the upper half of a 32-bit register
@@ -1282,7 +1306,7 @@ class Machine:
                 dividend = ((self.regs[RDX] & MASK[width]) << bits) | (self.regs[RAX] & MASK[width])
                 if dividend & (1 << (2 * bits - 1)):
                     dividend -= 1 << (2 * bits)
-            quotient = abs(dividend) // abs(divisor)
+            quotient = strict_abs(dividend) // strict_abs(divisor)
             if (dividend < 0) != (divisor < 0):
                 quotient = -quotient
             remainder = dividend - quotient * divisor
@@ -1494,7 +1518,7 @@ class Machine:
                          "pcmpgtd": 4}[op]
                 bits = 8 * size
                 lanes = 0
-                for at in range(0, 128, bits):
+                for at in strict_range(0, 128, bits):
                     lv = (left_vec >> at) & MASK[size]
                     rv = (right_vec >> at) & MASK[size]
                     if op == "pcmpeqw":
@@ -1522,7 +1546,7 @@ class Machine:
                 size = {"punpckhbw": 1, "punpckhwd": 2, "punpckhdq": 4}[op]
                 count = 8 // size
                 lanes = []
-                for index in range(count):
+                for index in strict_range(count):
                     shift = 64 + 8 * size * index
                     lanes.append((left_vec >> shift) & MASK[size])
                     lanes.append((right_vec >> shift) & MASK[size])
@@ -1537,7 +1561,7 @@ class Machine:
                 high = (1 << (8 * dst_size - 1)) - 1 if op != "packuswb" else 255
                 lanes = []
                 for value in (left_vec, right_vec):
-                    for index in range(16 // src_size):
+                    for index in strict_range(16 // src_size):
                         lane = (value >> (8 * src_size * index)) & MASK[src_size]
                         if lane & SIGN[src_size]:
                             lane -= 1 << (8 * src_size)
@@ -1675,8 +1699,8 @@ def duration_steps(duration):
 def round_half_away(value):
     if type(value) is not float:
         raise ValueError('round_half_away requires exact float value')
-    whole = float(math.floor(abs(value))) if abs(value) < 4503599627370496.0 else abs(value)
-    if abs(value) - whole >= 0.5:
+    whole = float(math.floor(strict_abs(value))) if strict_abs(value) < 4503599627370496.0 else strict_abs(value)
+    if strict_abs(value) - whole >= 0.5:
         whole += 1.0
     return math.copysign(whole, value)
 
@@ -1832,7 +1856,7 @@ def mc_time_sub(now, moment):
 
 def sdiv_trunc(value, divisor):
     sign = -1 if value < 0 else 1
-    return sign * (abs(value) // divisor)
+    return sign * (strict_abs(value) // divisor)
 
 
 class AdvOrder(Order):
@@ -2032,7 +2056,7 @@ def spec_advance(case, constants, default, variant=""):
         if variant == "floor_catchup":
             rounded = float(math.floor(quotient))
         else:
-            rounded = float(math.ceil(quotient)) if quotient == quotient and abs(quotient) != math.inf else quotient
+            rounded = float(math.ceil(quotient)) if quotient == quotient and strict_abs(quotient) != math.inf else quotient
         exponent_ok = (f64(quotient) >> 52) < 0x7FF
         seconds_f = rounded * constants["step"] if exponent_ok else 0.0
         events.append(("secs to duration", f64(seconds_f)))
@@ -2109,7 +2133,7 @@ class AdvanceHarness:
     def read_ring(self, at, stride, count_cap):
         memory = self.machine.memory
         capacity, buffer, head, length = (memory.read(at + index * 8, 8) for index in range(4))
-        return [memory.bytes_at(buffer + ((head + logical) % capacity) * stride, stride) for logical in range(length)]
+        return [memory.bytes_at(buffer + ((head + logical) % capacity) * stride, stride) for logical in strict_range(length)]
 
     def run_advance(self, index, case):
         machine = self.machine
@@ -2120,14 +2144,14 @@ class AdvanceHarness:
         row = ADVANCE[index]
         capacity, head, length, position = case.users
         self.ring(TRACKER + 0x18, capacity, USERS, head, length)
-        for slot in range(capacity):
-            memory.put_bytes(USERS + slot * USER_STRIDE, bytes((slot * 29 + at + 3) & 0xFF for at in range(USER_STRIDE)))
+        for slot in strict_range(capacity):
+            memory.put_bytes(USERS + slot * USER_STRIDE, bytes((slot * 29 + at + 3) & 0xFF for at in strict_range(USER_STRIDE)))
         ocap, ohead, olen, oindex = case.orders
         entry = USERS + phys(case.users) * USER_STRIDE
         if case.lookup != "user_missing":
             self.ring(entry + 0x18, ocap, ORDERS, ohead, olen)
-        for slot in range(ocap):
-            memory.put_bytes(ORDERS + slot * ORDER_STRIDE, bytes((slot * 17 + at * 5 + 1) & 0xFF for at in range(ORDER_STRIDE)))
+        for slot in strict_range(ocap):
+            memory.put_bytes(ORDERS + slot * ORDER_STRIDE, bytes((slot * 17 + at * 5 + 1) & 0xFF for at in strict_range(ORDER_STRIDE)))
         self.target = ORDERS + phys(case.orders) * ORDER_STRIDE
         if case.lookup in ("found", "beyond") and oindex < olen:
             memory.put_bytes(self.target + 8, case.order.body(case.user))
@@ -2175,7 +2199,7 @@ class AdvanceHarness:
         ring, position, record = regs[RDI], regs[RSI], regs[RDX]
         capacity, buffer, head, length = (memory.read(ring + index * 8, 8) for index in range(4))
         self.events.append(("insert user", ring, position, memory.bytes_at(record, 20), memory.bytes_at(record + 0x18, 32)))
-        rows = [memory.bytes_at(buffer + ((head + logical) % capacity) * USER_STRIDE, USER_STRIDE) for logical in range(length)]
+        rows = [memory.bytes_at(buffer + ((head + logical) % capacity) * USER_STRIDE, USER_STRIDE) for logical in strict_range(length)]
         rows.insert(position, memory.bytes_at(record, USER_STRIDE))
         for logical, raw in enumerate(rows):
             memory.put_bytes(buffer + ((head + logical) % capacity) * USER_STRIDE, raw)
@@ -2236,7 +2260,7 @@ class AdvanceHarness:
         bits = machine.xmm[0] & MASK[8]
         self.events.append(("ceil", bits))
         value = to_float(bits)
-        machine.xmm[0] = to_bits(float(math.ceil(value)) if value == value and abs(value) != math.inf else value)
+        machine.xmm[0] = to_bits(float(math.ceil(value)) if value == value and strict_abs(value) != math.inf else value)
         machine.keep_float = True
 
 
@@ -2331,7 +2355,7 @@ def cases_for(index, count):
         case.family = family
         yield case
     source = lcg(31 + index)
-    for number in range(count):
+    for number in strict_range(count):
         case = random_case(source, number)
         case.family = family
         yield case
@@ -2348,9 +2372,9 @@ def expected_users(case, expected):
     """Normalised user ring after the run, built only from the case; None once the ring was handed to the promotion."""
     if case.lookup == "user_missing" and case.users[2] > 0x3F:
         return None
-    rows = [(bytes((slot * 29 + at + 3) & 0xFF for at in range(USER_STRIDE))) for slot in range(case.users[0])]
+    rows = [(bytes((slot * 29 + at + 3) & 0xFF for at in strict_range(USER_STRIDE))) for slot in strict_range(case.users[0])]
     capacity, head, length, _ = case.users
-    logical = [rows[(head + index) % capacity] for index in range(length)]
+    logical = [rows[(head + index) % capacity] for index in strict_range(length)]
     if case.lookup != "user_missing":
         raw = bytearray(logical[case.users[3]])
         raw[0x18:0x38] = struct.pack("<QQQQ", case.orders[0], ORDERS, case.orders[1], case.orders[2])
@@ -2405,7 +2429,7 @@ def outcome_of(expected):
 def analyse(image, per_copy, rows_every):
     harness = AdvanceHarness(image)
     counts, outcomes, mismatches, rows = {}, {}, [], []
-    for index in range(len(ADVANCE)):
+    for index in strict_range(len(ADVANCE)):
         for number, case in enumerate(cases_for(index, per_copy)):
             ok, expected, actual = check(harness, index, case)
             counts[index] = counts.get(index, 0) + 1
@@ -2500,7 +2524,7 @@ def pin_controls(image):
         broken = bytearray(expected)
         broken[-1] ^= 1
         refused = bytes(image.blob[at:at + len(expected)]) != bytes(broken)
-        rows.append((hex(va), what, genuine, refused))
+        rows.append((strict_hex(va), what, genuine, refused))
     return rows
 
 
@@ -2534,9 +2558,9 @@ def copy_differences(image):
             out.append((first, second, -1, 0, 0, "instruction count", len(ra), len(rb)))
         for index, (x, y) in enumerate(zip(ra, rb)):
             if shape(x, sa) != shape(y, sb):
-                out.append((first, second, index, hex(x.va), hex(y.va), x.op, "-", "-"))
+                out.append((first, second, index, strict_hex(x.va), strict_hex(y.va), x.op, "-", "-"))
             elif x.op == "call" and x.target != y.target:
-                out.append((first, second, index, hex(x.va), hex(y.va), "call target", hex(x.target), hex(y.target)))
+                out.append((first, second, index, strict_hex(x.va), strict_hex(y.va), "call target", strict_hex(x.target), strict_hex(y.target)))
     return out
 
 
@@ -2566,7 +2590,7 @@ def build(image, per_copy, rows_every, mutant_limit):
     for index, row in enumerate(ADVANCE):
         for name in ("advance", "entry", "resolve"):
             start, end, decoded = function_rows(image, row[name])
-            coverage.append((index, name, hex(start), hex(end), end - start, len(decoded), sum(1 for item in decoded if item.va in seen)))
+            coverage.append((index, name, strict_hex(start), strict_hex(end), end - start, len(decoded), sum(1 for item in decoded if item.va in seen)))
     probe = {index: list(cases_for(index, 200)) for index in range(4)}
     probe2 = {index: list(cases_for(index, 1200)) for index in range(4)}
     mutants = run_mutants(image, seen, probe, probe2, mutant_limit)
@@ -2600,21 +2624,21 @@ def render(image, per_copy, rows_every, mutant_limit):
     total = sum(counts.values())
     files = {}
     files["cases.tsv"] = "copy\tcase\toutcome\tlabel\tcounter after\tdue after\tstub events\n" + table(
-        (hex(ADVANCE[c]["advance"]), n, k, label, counter, due, e) for c, n, k, label, counter, due, e in rows)
-    files["outcomes.tsv"] = "copy\toutcome\tcases\n" + table((hex(ADVANCE[c]["advance"]), k, outcomes[(c, k)]) for c, k in sorted(outcomes))
+        (strict_hex(ADVANCE[c]["advance"]), n, k, label, counter, due, e) for c, n, k, label, counter, due, e in rows)
+    files["outcomes.tsv"] = "copy\toutcome\tcases\n" + table((strict_hex(ADVANCE[c]["advance"]), k, outcomes[(c, k)]) for c, k in sorted(outcomes))
     files["copies.tsv"] = "copy\tfunction\tstart\tend\tbytes\tinstructions\tstepped\n" + table(
-        (hex(ADVANCE[c[0]]["advance"]), c[1]) + c[2:] for c in coverage)
+        (strict_hex(ADVANCE[c[0]]["advance"]), c[1]) + c[2:] for c in coverage)
     files["callees.tsv"] = "copy\tfamily\tentry helper\tentry resolver\tfinish callee\n" + table(
-        (hex(r["advance"]), r["family"], hex(r["entry"]), hex(r["resolve"]), hex(r["finish"])) for r in ADVANCE)
-    files["stubs.tsv"] = "address\tkind\trole\n" + table((hex(va), kind, what) for va, kind, what in STUB_ROLES)
+        (strict_hex(r["advance"]), r["family"], strict_hex(r["entry"]), strict_hex(r["resolve"]), strict_hex(r["finish"])) for r in ADVANCE)
+    files["stubs.tsv"] = "address\tkind\trole\n" + table((strict_hex(va), kind, what) for va, kind, what in STUB_ROLES)
     constants = floats(image)
     files["constants.tsv"] = "constant\taddress\tvalue\n" + table(
-        (name, hex(FLOAT_AT[name]), repr(constants[name])) for name in sorted(FLOAT_AT)) + table(
-        (what, hex(va), expected.hex()) for va, expected, what in BYTE_PINS) + table(
+        (name, strict_hex(FLOAT_AT[name]), repr(constants[name])) for name in sorted(FLOAT_AT)) + table(
+        (what, strict_hex(va), expected.hex()) for va, expected, what in BYTE_PINS) + table(
         (name, "default moment", str(harness.default)) for name in ("date add failure",))
     files["copy_differences.tsv"] = "first\tsecond\tindex\tva first\tva second\twhat\tfirst\tsecond\n" + table(copy_differences(image))
     files["mutants.tsv"] = "copy\tfunction\tjcc va\tpatched byte va\tnew byte\tresult\tstage\n" + table(
-        (hex(ADVANCE[c]["advance"]), n, hex(v), hex(a), hex(b), r, s) for c, n, v, a, b, r, s in mutants)
+        (strict_hex(ADVANCE[c]["advance"]), n, strict_hex(v), strict_hex(a), strict_hex(b), r, s) for c, n, v, a, b, r, s in mutants)
     files["variants.tsv"] = "variant\tmeaning\tfirst case where the bytes disagree\tdisagreeing cases\tcases tried\n" + table(variants)
     files["controls.tsv"] = "control\tdetected\n" + table(controls) + table(
         ("pin %s %s" % (va, what), genuine and refused) for va, what, genuine, refused in pins)

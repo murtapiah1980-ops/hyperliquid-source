@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
 """Regenerate selected node 115 CALL input and frame handoff evidence from ELF bytes."""
+
+
+def _strict_zip(*iterables):
+    return zip(*iterables, strict=True)
 import argparse
 import csv
 import hashlib
@@ -415,7 +419,7 @@ def source_locations(data, sec):
     requests = [(name, descriptor, 8, None) for name, _, _, descriptor in SOURCE_REFERENCES]
     relocations = relocation_rows(data, sec, requests)
     rows = []
-    for (name, ref_va, prefix, desc_va), relocation in zip(SOURCE_REFERENCES, relocations):
+    for (name, ref_va, prefix, desc_va), relocation in _strict_zip(SOURCE_REFERENCES, relocations):
         ref, target = rip_target(data, sec, ref_va, bytes.fromhex(prefix))
         if target != desc_va:
             raise ValueError('source descriptor reference mismatch')

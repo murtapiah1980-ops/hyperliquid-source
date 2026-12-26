@@ -11,6 +11,10 @@ call, the pushed event bytes and the tracker afterwards. Conditions are then fli
 can fail. No disassembler or ELF dump text is parsed and the binary is never executed. Standard library only.
 """
 
+
+def _strict_zip(*iterables):
+    return zip(*iterables, strict=True)
+
 import argparse
 import bisect
 import fractions
@@ -2411,7 +2415,7 @@ def copy_differences(image):
         if len(ra) != len(rb):
             out.append((key, first, second, -1, "-", "-", "instruction count", len(ra), len(rb)))
             continue
-        for index, (x, y) in enumerate(zip(ra, rb)):
+        for index, (x, y) in enumerate(_strict_zip(ra, rb)):
             if shape(x, sa) != shape(y, sb):
                 out.append((key, first, second, index, hex(x.va), hex(y.va), x.op, x.b if x.op in ("cmp", "add") else "-", y.b if y.op in ("cmp", "add") else "-"))
             elif x.op == "call" and x.target != y.target:

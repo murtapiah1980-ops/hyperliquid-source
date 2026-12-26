@@ -21,6 +21,22 @@ so counterfactual byte flips surface as the specific failed check.
 generate() authenticates the artifact first, then regenerates records.json,
 frames.txt and the runner-up's full-body disassembly export byte-for-byte.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
+
+
+def strict_isinstance_int(value):
+    return isinstance(value, int) and not isinstance(value, bool)
 import hashlib
 import json
 import re
@@ -1209,7 +1225,7 @@ def analyze(data):
         if sec['name'] != '.rela.dyn':
             continue
         raw = data[sec['offset']:sec['offset'] + sec['size']]
-        for off in range(0, len(raw) - 23, 24):
+        for off in strict_range(0, len(raw) - 23, 24):
             _r_off, r_type, r_add = struct.unpack_from('<QQq', raw, off)
             if r_type == 8 and r_add == RUNNERUP_START:  # R_X86_64_RELATIVE
                 rela_hits += 1
@@ -1371,41 +1387,41 @@ def analyze(data):
             'fde_records': FDE_COUNT,
         },
         'runnerup': {
-            'range': [hex(RUNNERUP_START), hex(RUNNERUP_END)],
+            'range': [strict_hex(RUNNERUP_START), strict_hex(RUNNERUP_END)],
             'length_bytes': RUNNERUP_END - RUNNERUP_START,
             'sha256': RUNNERUP_BODY_SHA256,
             'call_free': True,
-            'key_dereference': hex(KEY_DEREF),
-            'count_load': hex(COUNT_LOAD),
-            'key_compare': hex(KEY_COMPARE),
-            'descent_load': hex(DESCENT_LOAD),
+            'key_dereference': strict_hex(KEY_DEREF),
+            'count_load': strict_hex(COUNT_LOAD),
+            'key_compare': strict_hex(KEY_COMPARE),
+            'descent_load': strict_hex(DESCENT_LOAD),
             'hit_flag_value': 0,
             'miss_flag_value': 1,
         },
-        'node_layout': {k: (hex(v) if isinstance(v, int) and v > 11 else v) for k, v in NODE_LAYOUT.items()},
+        'node_layout': {k: (strict_hex(v) if strict_isinstance_int(v) and v > 11 else v) for k, v in NODE_LAYOUT.items()},
         'record_layout': {'size': 32, 'flag': '0x0', 'node': '0x8', 'height': '0x10', 'position': '0x18'},
-        'element_stride': hex(ELEMENT_STRIDE),
+        'element_stride': strict_hex(ELEMENT_STRIDE),
         'boundaries': {
-            f'caller_{start:#x}': {'range': [hex(bs), hex(be)], 'sha256': digest}
+            f'caller_{start:#x}': {'range': [strict_hex(bs), strict_hex(be)], 'sha256': digest}
             for start, ((bs, be), digest) in sorted(BOUNDARIES.items())
         },
         'call_sites': {
-            hex(site): {
-                'caller': hex(info['caller']),
-                'record_base': hex(info['base']),
+            strict_hex(site): {
+                'caller': strict_hex(info['caller']),
+                'record_base': strict_hex(info['base']),
                 'class': info['class'],
-                'flag_test': hex(info['flag']),
+                'flag_test': strict_hex(info['flag']),
                 'presentation': info['presentation'],
                 'record_form': info['record_form'],
             }
             for site, info in sorted(SITES.items())
         },
         'slot_census': {
-            key: {field: [hex(a) for a in addrs] for field, addrs in fields.items()}
+            key: {field: [strict_hex(a) for a in addrs] for field, addrs in fields.items()}
             for key, fields in sorted(census.items())
         },
         'height_reads': {
-            key: {hex(a): cls for a, cls in sorted(per.items())}
+            key: {strict_hex(a): cls for a, cls in sorted(per.items())}
             for key, per in sorted(HEIGHT_READS.items())
         },
         'height_verdict': {
@@ -1416,9 +1432,9 @@ def analyze(data):
         },
         'windows': {
             name: {
-                'range': [hex(win['range'][0]), hex(win['range'][1])],
-                'calls': {hex(a): hex(t) for a, t in sorted(win['calls'].items())},
-                'pins': {hex(a): [raw, text] for a, (raw, text) in sorted(win['pins'].items())},
+                'range': [strict_hex(win['range'][0]), strict_hex(win['range'][1])],
+                'calls': {strict_hex(a): strict_hex(t) for a, t in sorted(win['calls'].items())},
+                'pins': {strict_hex(a): [raw, text] for a, (raw, text) in sorted(win['pins'].items())},
             }
             for name, win in sorted(WINDOWS.items())
         },

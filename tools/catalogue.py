@@ -1,5 +1,11 @@
 #!/usr/bin/env python3
 """Generate node #115 scope and evidence tables from authenticated inputs."""
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
 import argparse
 import bisect
 import csv
@@ -160,7 +166,7 @@ DATA_COVERAGE_DIR = 'research/catalogue/data-coverage'
 def published_data_shards(data_rows, shard_rows=DATA_COVERAGE_SHARD_ROWS):
     shards = []
     files = {}
-    for idx in range(0, len(data_rows), shard_rows):
+    for idx in strict_range(0, len(data_rows), shard_rows):
         rel = f'{DATA_COVERAGE_DIR}/{len(shards) + 1:02d}.json'
         shards.append(rel)
         files[rel] = json.dumps({'data_windows': data_rows[idx:idx + shard_rows]}, separators=(',', ':')) + '\n'

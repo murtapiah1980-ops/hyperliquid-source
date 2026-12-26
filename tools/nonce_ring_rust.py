@@ -1,4 +1,57 @@
 """Compare only independently compiled Rust with the native nonce-ring relation."""
+
+
+def _exact_json_loads(value):
+    if isinstance(value, (bytes, bytearray)):
+        text = bytes(value).decode("utf-8")
+    elif isinstance(value, str):
+        text = value
+    else:
+        raise TypeError(
+            f"exact JSON requires str or UTF-8 bytes, "
+            f"not {type(value).__name__}")
+    if text.startswith("\ufeff"):
+        raise ValueError("exact JSON refuses a byte-order mark")
+
+    def unique_object(pairs):
+        obj = {}
+        for key, item in pairs:
+            if key in obj:
+                raise ValueError(f"duplicate JSON object key: {key!r}")
+            obj[key] = item
+        return obj
+
+    def refuse_constant(name):
+        raise ValueError(f"non-finite JSON constant refused: {name}")
+
+    def finite_float(text_value):
+        number = float(text_value)
+        if number != number or abs(number) == float("inf"):
+            raise ValueError(
+                f"non-finite JSON number refused: {text_value}")
+        return number
+
+    parsed = json.loads(
+        text, object_pairs_hook=unique_object,
+        parse_constant=refuse_constant, parse_float=finite_float)
+
+    def refuse_surrogates(node):
+        if isinstance(node, str):
+            try:
+                node.encode("utf-8")
+            except UnicodeEncodeError:
+                raise ValueError(
+                    "exact JSON refuses lone-surrogate text") from None
+        elif isinstance(node, dict):
+            for key, item in node.items():
+                refuse_surrogates(key)
+                refuse_surrogates(item)
+        elif isinstance(node, list):
+            for item in node:
+                refuse_surrogates(item)
+
+    refuse_surrogates(parsed)
+    return parsed
 from pathlib import Path
 import hashlib,itertools,json,random,subprocess,time
 import evm_amount_scale as engine
@@ -108,7 +161,7 @@ def measured_inputs():
     if not source.endswith(ARRAY_EXPORT):
         raise ValueError('Unexpected nonce-ring module boundary')
     scalar = source[:-len(ARRAY_EXPORT)]
-    measured = json.loads((PACKET/'migration-validation.json').read_bytes())['source_sha256']
+    measured = _exact_json_loads((PACKET/'migration-validation.json').read_bytes())['source_sha256']
     for name, data in (('src/lib.rs',scalar),('Cargo.toml',files['Cargo.toml']),('Cargo.lock',files['Cargo.lock'])):
         if hashlib.sha256(data).hexdigest()!=measured[name]:
             raise ValueError('Changed measured input: '+name)
@@ -157,7 +210,7 @@ def verify(rustc,output,*,live_195=False):
     if live!=build('live-independent',source,full=True).read_bytes():
         raise ValueError('Repeated live objects differ')
     check_live_section(live,body)
-    if hashlib.sha256(body).hexdigest()!=json.loads((PACKET/'migration-validation.json').read_bytes())['own_code_sha256']:
+    if hashlib.sha256(body).hexdigest()!=_exact_json_loads((PACKET/'migration-validation.json').read_bytes())['own_code_sha256']:
         raise ValueError('Changed compiled predicate')
     original,params=bind_native(native.TARGET.read_bytes())
     started=time.monotonic();counts={'exhaustive':0,'layouts':0};max_steps=0

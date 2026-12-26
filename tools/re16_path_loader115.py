@@ -20,6 +20,12 @@ The tool runs the real machine code with the concrete x86-64 evaluator of tools/
 comparison 0x159fca0 is real code; imports and the other callees are stubs that scramble caller-saved registers) and compares
 every case with the pure-Python `model()` including the call trace.  The binary is never executed.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
 import argparse
 import hashlib
 import json
@@ -110,7 +116,7 @@ def pick_norm(s):
     if k == 2:
         return s.pick(STEMS) + s.pick(EXTS)
     if k == 3:
-        return bytes(s.pick(b"abc./rmpRMP") for _ in range(s.below(9)))
+        return bytes(s.pick(b"abc./rmpRMP") for _ in strict_range(s.below(9)))
     return s.pick(STEMS) + b"." + s.pick(EXTS)
 
 
@@ -143,7 +149,7 @@ def make_case(s, idx):
 
 def all_cases(count=CASES):
     s = mat.Stream("re16-path-loader-115")
-    for k in range(count):
+    for k in strict_range(count):
         yield make_case(s, k)
 
 

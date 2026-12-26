@@ -13,6 +13,34 @@ output is parsed and the binary is never executed. Standard library only.
     python3 tools/bridge_eth_event_wire_115.py --out <dir>
 """
 
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_bin(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_bin() refuses bool packet integers")
+    return bin(value)
+
+
+def strict_abs(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_abs() refuses bool packet integers")
+    return abs(value)
+
+
+def strict_chr(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_chr() refuses bool packet integers")
+    return chr(value)
+
+
+def strict_isinstance_int(value):
+    return isinstance(value, int) and not isinstance(value, bool)
+
 import argparse
 import bisect
 import collections
@@ -111,7 +139,7 @@ class Image:
         rela = self.named[".rela.dyn"]
         if rela["size"] % 24:
             raise EvidenceError("truncated RELA section")
-        for at in range(rela["offset"], rela["offset"] + rela["size"], 24):
+        for at in strict_range(rela["offset"], rela["offset"] + rela["size"], 24):
             slot, info, addend = struct.unpack_from("<QQq", self.blob, at)
             yield slot, info & 0xFFFFFFFF, addend, info >> 32
 
@@ -733,7 +761,7 @@ class Machine:
     def read_code(self, va, count):
         offset = self.image.offset(va)
         data = bytearray(self.image.blob[offset:offset + count])
-        for index in range(count):
+        for index in strict_range(count):
             if va + index in self.patches:
                 data[index] = self.patches[va + index]
         return data
@@ -777,7 +805,7 @@ class Machine:
         self.cf = self.of = False
         self.zf = result & MASK[width] == 0
         self.sf = bool(result & SIGN[width])
-        self.pf = bin(result & 0xFF).count("1") % 2 == 0
+        self.pf = strict_bin(result & 0xFF).count("1") % 2 == 0
 
     def add_sub(self, left, right, carry, width, subtract):
         mask = MASK[width]
@@ -792,7 +820,7 @@ class Machine:
             self.of = bool(~(left ^ right) & (left ^ result) & SIGN[width])
         self.zf = result == 0
         self.sf = bool(result & SIGN[width])
-        self.pf = bin(result & 0xFF).count("1") % 2 == 0
+        self.pf = strict_bin(result & 0xFF).count("1") % 2 == 0
         return result
 
     def push(self, value, width=8):
@@ -978,7 +1006,7 @@ class Machine:
             # extends into an r64 destination.
             crc = self.get(row.a, 4)
             source = self.get(row.b, row.cc)
-            for index in range(row.cc):
+            for index in strict_range(row.cc):
                 crc ^= source >> (8 * index) & 0xFF
                 for _ in range(8):
                     crc = (crc >> 1) ^ (0x82F63B78 if crc & 1 else 0)
@@ -988,10 +1016,10 @@ class Machine:
             left, right = self.xmm[row.a[1]], self.vector(row.b)
             if op == "paddw":
                 self.xmm[row.a[1]] = sum(((((left >> shift) & MASK[size]) + ((right >> shift) & MASK[size])) & MASK[size]) << shift
-                                         for shift in range(0, 128, 8 * size))
+                                         for shift in strict_range(0, 128, 8 * size))
             else:
                 self.xmm[row.a[1]] = sum(((((left >> shift) & MASK[size]) - ((right >> shift) & MASK[size])) & MASK[size]) << shift
-                                         for shift in range(0, 128, 8 * size))
+                                         for shift in strict_range(0, 128, 8 * size))
         elif op == "movzx":
             self.put(row.a, width, self.get(row.b, row.cc))
         elif op == "set":
@@ -1150,7 +1178,7 @@ class Machine:
                 self.put(row.a, width, value)
                 self.zf = value == 0
                 self.sf = bool(value & SIGN[width])
-                self.pf = bin(value & 0xFF).count("1") % 2 == 0
+                self.pf = strict_bin(value & 0xFF).count("1") % 2 == 0
                 if count == 1:
                     self.of = bool(high & SIGN[width]) != bool(value & SIGN[width])
             else:  # a zero count still clears the upper half of a 32-bit register
@@ -1184,7 +1212,7 @@ class Machine:
             else:
                 dividend = (self.regs[RDX] & MASK[width]) << (8 * width) | (self.regs[RAX] & MASK[width])
                 dividend -= (dividend >> (16 * width - 1)) << (16 * width)
-            quotient = abs(dividend) // abs(divisor)
+            quotient = strict_abs(dividend) // strict_abs(divisor)
             if (dividend < 0) != (divisor < 0):
                 quotient = -quotient
             remainder = dividend - quotient * divisor
@@ -1406,7 +1434,7 @@ class Machine:
                 size = {"punpckhbw": 1, "punpckhwd": 2, "punpckhdq": 4}[op]
                 count = 8 // size
                 lanes = []
-                for index in range(count):
+                for index in strict_range(count):
                     shift = 64 + 8 * size * index
                     lanes.append((left_vec >> shift) & MASK[size])
                     lanes.append((right_vec >> shift) & MASK[size])
@@ -1421,7 +1449,7 @@ class Machine:
                 high = (1 << (8 * dst_size - 1)) - 1 if op != "packuswb" else 255
                 lanes = []
                 for value in (left_vec, right_vec):
-                    for index in range(16 // src_size):
+                    for index in strict_range(16 // src_size):
                         lane = (value >> (8 * src_size * index)) & MASK[src_size]
                         if lane & SIGN[src_size]:
                             lane -= 1 << (8 * src_size)
@@ -1447,7 +1475,7 @@ class Machine:
                          "pcmpgtd": 4}[op]
                 bits = 8 * size
                 lanes = 0
-                for at in range(0, 128, bits):
+                for at in strict_range(0, 128, bits):
                     lv = (left_vec >> at) & MASK[size]
                     rv = (right_vec >> at) & MASK[size]
                     if op == "pcmpeqw":
@@ -1493,7 +1521,7 @@ class Machine:
         elif op in ("pcmpeqb", "pcmpeqd"):
             size = 1 if op == "pcmpeqb" else 4
             left, right = self.xmm[row.a[1]].to_bytes(16, "little"), self.vector(row.b).to_bytes(16, "little")
-            lanes = (b"\xff" * size if left[at:at + size] == right[at:at + size] else bytes(size) for at in range(0, 16, size))
+            lanes = (b"\xff" * size if left[at:at + size] == right[at:at + size] else bytes(size) for at in strict_range(0, 16, size))
             self.xmm[row.a[1]] = int.from_bytes(b"".join(lanes), "little")
         elif op == "pmovmskb":
             data = self.xmm[row.b[1]].to_bytes(16, "little")
@@ -1964,7 +1992,7 @@ def mp_str(text):
 
 
 def mp_pack(item, named):
-    if isinstance(item, int):
+    if strict_isinstance_int(item):
         return mp_uint(item)
     if isinstance(item, str):
         return mp_str(item)
@@ -1973,7 +2001,7 @@ def mp_pack(item, named):
 
 
 def json_pack(item, depth=0):
-    if isinstance(item, int):
+    if strict_isinstance_int(item):
         return str(item)
     if isinstance(item, str):
         return '"%s"' % item
@@ -2064,7 +2092,7 @@ def spec_hex(value, size, flavor):
         raise Bad("invalid length %d, expected %s" % (len(body), expected))
     for index, byte in enumerate(body):
         if byte not in b"0123456789abcdefABCDEF":
-            raise Bad("invalid hex character: %s, at %d" % (chr(byte), index + skip))
+            raise Bad("invalid hex character: %s, at %d" % (strict_chr(byte), index + skip))
     return body.decode().lower()
 
 
@@ -2320,7 +2348,7 @@ def vector_cases(count):
     random = lcg(0xE7E)
     serializers = sorted(FORMS)
     decoders = DECODERS
-    for index in range(count):
+    for index in strict_range(count):
         width = next(random) % 65
         values = [next(random) >> (48 - min(width, 48)) for _ in range(4)]
         digest = bytes(next(random) & 0xFF for _ in range(32))
@@ -2386,7 +2414,7 @@ def edits_for(image, rows):
             edits.append((row.va, "condition", {row.va + at: data[at] ^ 1}))
             continue
         if row.op in ("cmov", "set"):
-            at = next(i for i in range(row.size) if data[i] == 0x0F) + 1
+            at = next(i for i in strict_range(row.size) if data[i] == 0x0F) + 1
             edits.append((row.va, "condition", {row.va + at: data[at] ^ 1}))
             continue
         if row.imm_at is not None and row.op not in ("call", "jmp"):
@@ -2427,7 +2455,7 @@ def spread(items, count):
     head = items[:count // 2]
     rest = items[count // 2:]
     step = len(rest) / (count - count // 2)
-    return head + [rest[int(index * step)] for index in range(count - count // 2)]
+    return head + [rest[int(index * step)] for index in strict_range(count - count // 2)]
 
 
 def mutant_job(job):

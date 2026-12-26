@@ -32,6 +32,10 @@ reconstructions run through the same comparison and must be caught.
 Only the standard library and the repository's shared ELF/unwind parsers are
 used.  The capture is never executed; no external program is invoked.
 """
+
+
+def _strict_zip(*iterables):
+    return zip(*iterables, strict=True)
 import argparse
 import hashlib
 import json
@@ -1193,7 +1197,7 @@ def recon_record(flag, tag, n_reserve, m_byte, fail_at, keys=REC_KEYS, names=NAM
     err = call(('header_flag_nonzero' if hdr else 'header_flag_zero', len(keys)), 'header')
     if err:
         return err, tuple(log)
-    for key, field in zip(keys, field_order):
+    for key, field in _strict_zip(keys, field_order):
         write_key = (flag != 0) if (field == 'enum' and enum_key_rule == 'nonzero') else (flag == 1)
         if write_key:
             err = call(('str', key), 'str')

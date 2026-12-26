@@ -28,6 +28,10 @@ reconstructions and corrupted code bytes must be caught.
 Only the standard library and the shared ELF/unwind parsers are used.  The capture is
 never executed.
 """
+
+
+def _strict_zip(*iterables):
+    return zip(*iterables, strict=True)
 import argparse
 import bisect
 import hashlib
@@ -969,7 +973,7 @@ def build(data):
         want = [f[0] for f in spec['fields'][1:]]
         spec['call_order_ok'] = (names == called) and (sorted(called) == sorted(want))
         lit_total += len(names)
-        lit_ok += sum(1 for a, b in zip(names, called) if a == b)
+        lit_ok += sum(1 for a, b in _strict_zip(names, called) if a == b)
         specs.append(spec)
     cases = []
     matched = 0

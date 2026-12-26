@@ -28,6 +28,18 @@ reconstructions run through the same comparison and must be caught.
 Only the standard library and the repository's shared ELF/unwind parsers are
 used.  The capture is never executed; no external program is invoked.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_chr(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_chr() refuses bool packet integers")
+    return chr(value)
 import argparse
 import hashlib
 import json
@@ -120,7 +132,7 @@ class Image:
     def relative_addends(self, wanted):
         out = {}
         base, size = self.rela['offset'], self.rela['size']
-        for pos in range(base, base + size - size % 24, 24):
+        for pos in strict_range(base, base + size - size % 24, 24):
             r_off, r_info, r_add = struct.unpack_from('<QQq', self.data, pos)
             if r_off in wanted and (r_info & 0xffffffff) == 8:
                 if r_off in out:
@@ -397,7 +409,7 @@ class Machine:
 
     def load(self, addr, n):
         out = bytearray()
-        for k in range(n):
+        for k in strict_range(n):
             a = addr + k
             if a in self.mem:
                 out.append(self.mem[a])
@@ -457,7 +469,7 @@ class Machine:
         self.regs[4] = STACK_TOP - 8
         self.store(self.regs[4], RETURN_SENTINEL, 8)
         pc = entry
-        for _ in range(limit):
+        for _ in strict_range(limit):
             ins = decode(self.image, pc)
             self.trace.append(pc)
             nxt = pc + ins.length
@@ -619,7 +631,7 @@ def linear(image, entry, end):
 def lossy_stub(machine, args):
     """from_utf8_lossy-shaped callee: writes Cow<str> (cap or borrowed niche, ptr, len) at rdi."""
     out, ptr, length = args[0], args[1], args[2]
-    raw = bytes(machine.load(ptr + k, 1) for k in range(length))
+    raw = bytes(machine.load(ptr + k, 1) for k in strict_range(length))
     try:
         raw.decode('utf-8')
         cow = (BORROWED, ptr, length)
@@ -711,7 +723,7 @@ def wrong_alphabetical(text, names):
     t = recon_classify(text, names)
     if t is None:
         return None
-    return sorted(range(len(names)), key=lambda k: names[k]).index(t)
+    return sorted(strict_range(len(names)), key=lambda k: names[k]).index(t)
 
 
 def wrong_first4(text, names):
@@ -795,7 +807,7 @@ def run_visitor(image, entry, kind, form, codec, stubs, roles, text, pool):
         ptr, ln, got_pool, count = args[1], args[2], args[3], args[4]
     if (got_pool, count) != (pool, len(CODEC_NAMES[codec])):
         raise Reject('unknown-%s call arguments differ at 0x%x' % (codec, site))
-    shown = bytes(m.load(ptr + k, 1) for k in range(ln))
+    shown = bytes(m.load(ptr + k, 1) for k in strict_range(ln))
     if kind == 'bytes':
         cow = m.calls[0][2][0]
         if ptr != m.load(cow + 8, 8) or ln != m.load(cow + 16, 8):
@@ -828,7 +840,7 @@ def visitor_inputs():
     every = NAMES
     for n in every:
         add(n)
-        for k in range(len(n) + 1):
+        for k in strict_range(len(n) + 1):
             add(n[:k])
         add(n + b'x')
         add(n + n[-1:])
@@ -837,7 +849,7 @@ def visitor_inputs():
         add(n.upper())
         add(n[:-1] + b'\xff')
         add(n[:1] + b'\xc3\xa9' + n[3:])
-        for pos in range(len(n)):
+        for pos in strict_range(len(n)):
             for v in MUTATION_BYTES:
                 add(n[:pos] + bytes([v]) + n[pos + 1:])
             add(n[:pos] + bytes([n[pos] ^ 0x20]) + n[pos + 1:])
@@ -940,7 +952,7 @@ def build(data):
             raise Reject('visitor 0x%x length gate is not lea -7 / cmp 25 / ja' % va)
         miss_va = miss[0].target
         base = table_leas[0].rm[4]
-        for row in range(LENGTH_ROWS):
+        for row in strict_range(LENGTH_ROWS):
             rel = sx(struct.unpack('<I', image.read(base + 4 * row, 4))[0], 32)
             tgt = base + rel
             if tgt not in starts:
@@ -957,9 +969,9 @@ def build(data):
         lit_rows.append(('0x%x' % va, '0x%x' % miss[0].va, 'miss_target', '0x%x' % miss_va))
         for r in rows:
             if r.op == 'cmp' and r.ext == 'imm' and r.rm[0] == 'mem' and r.size == 1:
-                lit_rows.append(('0x%x' % va, '0x%x' % r.va, 'byte+%d' % r.rm[4], chr(r.imm)))
+                lit_rows.append(('0x%x' % va, '0x%x' % r.va, 'byte+%d' % r.rm[4], strict_chr(r.imm)))
             elif r.op == 'cmp' and r.ext == 'imm' and r.rm[0] == 'reg' and r.va != bound[0].va and 0x20 <= r.imm < 0x7f:
-                lit_rows.append(('0x%x' % va, '0x%x' % r.va, 'first_byte', chr(r.imm)))
+                lit_rows.append(('0x%x' % va, '0x%x' % r.va, 'first_byte', strict_chr(r.imm)))
             elif r.op == 'movimm' and r.size == 4 and all(0x20 <= c < 0x7f for c in r.imm.to_bytes(4, 'little')):
                 lit_rows.append(('0x%x' % va, '0x%x' % r.va, 'dword_imm', r.imm.to_bytes(4, 'little').decode('ascii')))
             elif r.op == 'pcmpeqb' and r.rm[0] == 'mem':
@@ -974,9 +986,9 @@ def build(data):
 
     table_rows = []
     for pool in VARIANT_POOLS:
-        relocs = image.relative_addends({pool + 16 * k for k in range(len(NAMES))})
+        relocs = image.relative_addends({pool + 16 * k for k in strict_range(len(NAMES))})
         texts = []
-        for k in range(len(NAMES)):
+        for k in strict_range(len(NAMES)):
             slot = pool + 16 * k
             if slot not in relocs:
                 raise Reject('no RELATIVE relocation for slot 0x%x' % slot)

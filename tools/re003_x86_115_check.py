@@ -17,6 +17,10 @@ Four comparisons, all offline on the ELF bytes (the binary is never executed):
     python3 tools/re003_x86_115_check.py --out <dir>
 """
 
+
+def _strict_zip(*iterables):
+    return zip(*iterables, strict=True)
+
 import argparse
 import collections
 import contextlib
@@ -693,7 +697,7 @@ def analyse():
         sweep = decode_sweep(module, X, tool_image, reached)
         with bound(module, X):
             shared_digests, shared_matched, shared_rec, _, _ = run_pass(module, tool_image, ADAPTERS[name], count, chosen=indexes)
-        same = sum(1 for a, b in zip(digests, shared_digests) if a == b)
+        same = sum(1 for a, b in _strict_zip(digests, shared_digests) if a == b)
         for position in range(0, len(indexes), CASE_ROW_EVERY):
             case_rows.append((name, indexes[position], digests[position].hex(), shared_digests[position].hex(),
                               int(digests[position] == shared_digests[position])))

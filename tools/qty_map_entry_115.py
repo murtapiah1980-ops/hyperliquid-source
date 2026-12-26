@@ -13,6 +13,10 @@ objdump or readelf output is parsed and the binary is never executed. Standard l
     python3 tools/qty_map_entry_115.py --out research/work-items/RE-009-quantities-map-entry-115
 """
 
+
+def _strict_zip(*iterables):
+    return zip(*iterables, strict=True)
+
 import collections
 import json
 import bisect
@@ -1787,7 +1791,7 @@ def memcmp_hook(machine):
     left, right = machine.memory.bytes_at(a, count), machine.memory.bytes_at(b, count)
     machine.calls_made = getattr(machine, "calls_made", 0) + 1
     result = 0
-    for x, y in zip(left, right):
+    for x, y in _strict_zip(left, right):
         if x != y:
             result = (x - y) & 0xFFFFFFFF
             break

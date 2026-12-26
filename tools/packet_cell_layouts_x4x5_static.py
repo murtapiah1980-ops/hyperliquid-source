@@ -89,6 +89,18 @@ Answers, all static and re-derived by analyze() below:
     0x48), but the cell pointer sits at closure +0x20 in
     both.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
 import hashlib
 import json
 import re
@@ -441,7 +453,7 @@ def read(va, data, size=None):
             end = (section['offset'] + section['size'] if size is None
                    else offset + size)
             return offset, bytes(data[offset:end])
-    raise ValueError(hex(va))
+    raise ValueError(strict_hex(va))
 
 
 def check(condition, message):
@@ -463,8 +475,8 @@ def owners(data):
         check((start, end) in extents, f'missing FDE {role}')
         offset, body = read(start, data, end - start)
         check(sha(body) == digest, f'body hash mismatch {role}')
-        records[role] = {'start': hex(start), 'end': hex(end),
-                         'file_offset': hex(offset),
+        records[role] = {'start': strict_hex(start), 'end': strict_hex(end),
+                         'file_offset': strict_hex(offset),
                          'bytes': end - start, 'sha256': digest}
     return records
 
@@ -479,7 +491,7 @@ def check_pins(data):
                        len(bytes.fromhex(expected))]
             check(got.hex() == expected,
                   f'byte pin mismatch {role} at {va:#x}')
-        records[role] = {hex(va): expected for va, expected in rows}
+        records[role] = {strict_hex(va): expected for va, expected in rows}
     return records
 
 
@@ -487,7 +499,7 @@ def rela_entries(data):
     secs = sections(data)
     dyn = next(s for s in secs if s['name'] == '.rela.dyn')
     out = {}
-    for i in range(dyn['size'] // 24):
+    for i in strict_range(dyn['size'] // 24):
         off, info, add = struct.unpack_from(
             '<QQq', data, dyn['offset'] + i * 24)
         out.setdefault(off, []).append((info & 0xffffffff, add))
@@ -514,10 +526,10 @@ def tables(data):
         check(align == 8, f'table align mismatch at {base:#x}')
         check(size == want_size,
               f'table size mismatch at {base:#x}')
-        records.append({'base': hex(base), 'family': family,
+        records.append({'base': strict_hex(base), 'family': family,
                         'dispatcher': role,
-                        'drop': hex(drop), 'size': hex(size),
-                        'align': hex(align), 'method': hex(method)})
+                        'drop': strict_hex(drop), 'size': strict_hex(size),
+                        'align': strict_hex(align), 'method': strict_hex(method)})
     return records
 
 
@@ -528,15 +540,15 @@ def slots(data):
         rows = rela.get(slot)
         check(rows, f'slot {name} {slot:#x} has no relocation')
         typ, add = rows[0]
-        records[name] = {'slot': hex(slot), 'type': typ,
-                         'target': hex(add) if typ == 8 else None}
+        records[name] = {'slot': strict_hex(slot), 'type': typ,
+                         'target': strict_hex(add) if typ == 8 else None}
     return records
 
 
 def objdump_range(data, start, end):
     text = subprocess.run(
-        ['objdump', '-d', '--start-address', hex(start),
-         '--stop-address', hex(end), str(TARGET)],
+        ['objdump', '-d', '--start-address', strict_hex(start),
+         '--stop-address', strict_hex(end), str(TARGET)],
         check=True, capture_output=True, text=True).stdout
     return text.replace(str(TARGET), SNAPSHOT, 1)
 
@@ -611,10 +623,10 @@ def finish_store_audit(data):
         check(sorted(got) == sorted(want * 2),
               f'finish stores mismatch {role}: {got}')
         records[role] = {
-            'stores': [{'site': hex(va), 'kind': k, 'disp': d,
+            'stores': [{'site': strict_hex(va), 'kind': k, 'disp': d,
                         'base': b, 'src': s}
                        for va, k, d, b, s in stores],
-            'slots_referenced': [hex(s) for s in body_slots(text)],
+            'slots_referenced': [strict_hex(s) for s in body_slots(text)],
         }
     return records
 

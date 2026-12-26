@@ -18,6 +18,10 @@ The tool runs the real code bytes of each body in the shared concrete evaluator
 (tools/decimal_scaled_u64.py) with every callee replaced by a recording stub, and
 compares the recorded call log and return value with an independent Python model.
 """
+
+
+def _strict_zip(*iterables):
+    return zip(*iterables, strict=True)
 from pathlib import Path
 import hashlib
 import json
@@ -350,7 +354,7 @@ class Rig(cpu.Machine):
                 src = None if low is None or high is None else struct.pack("<QQ", low, high)
             dst = self.xmm[reg]
             self.xmm[reg] = None if dst is None or src is None else bytes(
-                0xFF if a == b else 0x00 for a, b in zip(dst, src))
+                0xFF if a == b else 0x00 for a, b in _strict_zip(dst, src))
             return
         super().two_byte(insn, key, bits, rexr, here)
 

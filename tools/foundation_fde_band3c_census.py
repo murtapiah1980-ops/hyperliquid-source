@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
 """Re-derive the node #115 FDE census for .text starts in band 3c."""
+
+
+def _strict_zip(*iterables):
+    return zip(*iterables, strict=True)
 import argparse
 import hashlib
 import json
@@ -405,7 +409,7 @@ def _strict_equal(actual, expected, path='evidence'):
     elif isinstance(expected, list):
         if len(actual) != len(expected):
             raise AssertionError('%s length mismatch' % path)
-        for index, (saved, derived) in enumerate(zip(actual, expected)):
+        for index, (saved, derived) in enumerate(_strict_zip(actual, expected)):
             _strict_equal(saved, derived, '%s[%d]' % (path, index))
     elif actual != expected:
         raise AssertionError('%s mismatch: %r != %r' % (path, actual, expected))

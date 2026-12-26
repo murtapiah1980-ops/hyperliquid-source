@@ -5,6 +5,22 @@ The closed x86 length/transfer reader below adapts the MIT-licensed repository
 history tools/config_chain_bucket94.py (blob b23d5808399c7b055601ca7525ddda9ae8bbf7f0).
 It recognizes only the encodings exercised here and is not an x86 emulator.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
+
+
+def strict_isinstance_int(value):
+    return isinstance(value, int) and not isinstance(value, bool)
 import argparse
 import collections
 import csv
@@ -86,7 +102,7 @@ def decode(body, base):
             elif op2==0x0b:row['kind']='trap'
             elif 0xc8<=op2<=0xcf:row['kind']='bswap';row['reg']=REG[(op2&7)+((rex&1)<<3)]
             elif op2 in (0x10,0x11,0x13,0x15,0x28,0x29,0x2e,0x57,0x58,0x59,0x5c,0x5e,0x62,0x6c,0x6e,0x6f,0x74,0x7f,0x7e,0xd7,0xdb):
-                row['kind']='sse_'+hex(op2);modrm=True
+                row['kind']='sse_'+strict_hex(op2);modrm=True
                 row['width']=64 if 0xf2 in prefixes or op2 in (0x13,0x6e,0x7e) else 128
             elif op2==0x1f:row['kind']='nop';modrm=True
             elif op2 in (0xb6,0xb7,0xbe,0xbf):row['kind']='extend';modrm=True;row['source_width']=8 if op2 in (0xb6,0xbe) else 16
@@ -94,7 +110,7 @@ def decode(body, base):
             elif op2==0xbc:row['kind']='tzcnt' if 0xf3 in prefixes else 'bsf';modrm=True
             elif 0x40<=op2<=0x4f:row['kind']='cmov'+CC[op2&15];modrm=True
             elif 0x90<=op2<=0x9f:row['kind']='set'+CC[op2&15];modrm=True;row['width']=8
-            else:raise EvidenceError('unsupported two-byte opcode '+hex(op2)+' at '+hex(base+start))
+            else:raise EvidenceError('unsupported two-byte opcode '+strict_hex(op2)+' at '+strict_hex(base+start))
         elif op in (0x00,0x01,0x08,0x09,0x20,0x21,0x22,0x28,0x29,0x30,0x31,0x33,0x38,0x39,0x3b,0x23,0x85,0x84,0x88,0x89,0x8b,0x8d,0x63):
             row['kind']={0x00:'add',0x01:'add',0x08:'or',0x09:'or',0x20:'and',0x21:'and',0x22:'and',0x23:'and',0x28:'sub',0x29:'sub',0x30:'xor',0x31:'xor',0x33:'xor',0x38:'cmp',0x39:'cmp',0x3b:'cmp',0x85:'test',0x84:'test',0x88:'mov_store',0x89:'mov_store',0x8b:'mov_load',0x8d:'lea',0x63:'movsxd'}[op]
             modrm=True
@@ -106,7 +122,7 @@ def decode(body, base):
             if op in (0x80,0x83,0xc6,0xc1,0x6b):imm=1
             elif op in (0x81,0xc7,0x69):imm=2 if width==16 else 4
             signed=op in (0x83,0x6b) or (width==64 and op in (0x81,0xc7,0x69))
-        else:raise EvidenceError('unsupported opcode '+hex(op)+' at '+hex(base+start))
+        else:raise EvidenceError('unsupported opcode '+strict_hex(op)+' at '+strict_hex(base+start))
         if modrm:
             m=take(1)[0];mod=m>>6;group=(m>>3)&7;rm=m&7
             row['reg']=REG[group+(((rex>>2)&1)<<3)]
@@ -240,7 +256,7 @@ class Image:
             require(sec is not None and sec['type'] != 8 and sec['size'] % 24 == 0,
                     'invalid relocation section')
             entries = {}
-            for at in range(sec['offset'], sec['offset'] + sec['size'], 24):
+            for at in strict_range(sec['offset'], sec['offset'] + sec['size'], 24):
                 slot, info, addend = struct.unpack_from('<QQq', self.data, at)
                 require(slot not in entries, 'duplicate relocation slot')
                 entries[slot] = (at, info & 0xffffffff, info >> 32, addend)
@@ -537,15 +553,15 @@ def instruction_map(decoded):
 def verify_pins(rows):
     for va, expected in PINS:
         require(va in rows and rows[va]['bytes'] == expected,
-                'semantic instruction pin differs at ' + hex(va))
+                'semantic instruction pin differs at ' + strict_hex(va))
     for _, va in CONTRACTS:
-        require(va in rows, 'contract is not an admitted instruction start: ' + hex(va))
+        require(va in rows, 'contract is not an admitted instruction start: ' + strict_hex(va))
 
 
 def table(im, base, count, starts):
     require(count > 0, 'invalid table count')
     out = []
-    for i in range(count):
+    for i in strict_range(count):
         va = base + i * 4
         raw = im.read(va, 4)
         delta = struct.unpack('<i', raw)[0]
@@ -657,7 +673,7 @@ def replacement_release(old_word):
     if type(old_word) is not int:
         raise ValueError('replacement_release requires exact int old_word')
     """Zero test after the selected 64-bit LEA doubles the old first word."""
-    if not isinstance(old_word, int) or not 0 <= old_word < (1 << 64):
+    if not strict_isinstance_int(old_word) or not 0 <= old_word < (1 << 64):
         raise ValueError('invalid synthetic 64-bit word')
     return ((old_word * 2) & ((1 << 64) - 1)) != 0
 
@@ -666,7 +682,7 @@ def map_update_model(pairs, key, length):
     if type(pairs) not in (list, tuple) or type(key) is not int or type(length) is not int:
         raise ValueError('map_update_model requires exact list/tuple pairs and exact int key/length')
     """Finite ordered-map model for the selected replace or new-key handoff."""
-    if not 0 <= key <= 3 or not isinstance(length, int) or not 0 <= length < (1 << 63):
+    if not 0 <= key <= 3 or not strict_isinstance_int(length) or not 0 <= length < (1 << 63):
         raise ValueError('invalid synthetic key or value length')
     keys = [k for k, _ in pairs]
     if keys != sorted(set(keys)) or any(not 0 <= k <= 3 for k in keys):
@@ -723,7 +739,7 @@ def handoff_model(current_word, returned_word):
     if type(current_word) is not int or type(returned_word) is not int:
         raise ValueError('handoff_model requires exact int current_word/returned_word')
     """Selected normal paths after the state-handoff input helper returns."""
-    if any(not isinstance(v, int) or not 0 <= v < (1 << 64)
+    if any(not strict_isinstance_int(v) or not 0 <= v < (1 << 64)
            for v in (current_word, returned_word)):
         raise ValueError('invalid synthetic state word')
     missing = 1 << 63
@@ -739,9 +755,9 @@ def consumer_model(tag, flag, fail_a=False, fail_b=False, zero_result=False):
     if type(tag) is not int or type(flag) is not int or type(fail_a) is not bool or type(fail_b) is not bool or type(zero_result) is not bool:
         raise ValueError('consumer_model requires exact int tag/flag and exact bool fail_a/fail_b/zero_result')
     """Selected tag/flag flow with externally supplied comparison outcomes."""
-    if not isinstance(tag, int) or not 0 <= tag < (1 << 64):
+    if not strict_isinstance_int(tag) or not 0 <= tag < (1 << 64):
         raise ValueError('invalid synthetic state tag')
-    if not isinstance(flag, int) or not 0 <= flag <= 255:
+    if not strict_isinstance_int(flag) or not 0 <= flag <= 255:
         raise ValueError('invalid synthetic flag')
     if tag != 2:
         if tag & 0xffffffff == 3:
@@ -864,8 +880,8 @@ def descriptor(im, label, slot, expected):
     size = struct.unpack('<Q', im.read(slot + 8, 8))[0]
     text = im.read(target, size)
     require(text == expected, 'selected descriptor spelling mismatch')
-    return (label, hex(slot), hex(im.offset(slot, 16)), hex(at),
-            hex(target), hex(im.offset(target, size)), size, text.decode('ascii'),
+    return (label, strict_hex(slot), strict_hex(im.offset(slot, 16)), strict_hex(at),
+            strict_hex(target), strict_hex(im.offset(target, size)), size, text.decode('ascii'),
             im.read(slot, 16).hex(), im.data[at:at+24].hex())
 
 
@@ -874,8 +890,8 @@ def template(im, label, va, suffix):
     require(prefix[0] == 0xc0 and prefix[1] == len(suffix), 'invalid format entry header')
     raw = im.read(va, len(suffix) + 3)
     require(raw[2:-1] == suffix and raw[-1] == 0, 'invalid complete format entry')
-    return (label, hex(va), hex(im.offset(va, len(raw))), raw.hex(),
-            hex(va + 2), len(suffix), suffix.decode('ascii'))
+    return (label, strict_hex(va), strict_hex(im.offset(va, len(raw))), raw.hex(),
+            strict_hex(va + 2), len(suffix), suffix.decode('ascii'))
 
 
 RELATIVE_SLOTS = (
@@ -911,7 +927,7 @@ def write_tsv(path, header, rows):
 def hx(value):
     if type(value) not in (int, type(None)):
         raise ValueError('hx requires exact int/None value')
-    return '' if value is None else hex(value)
+    return '' if value is None else strict_hex(value)
 
 
 def compare_historical(path):
@@ -928,8 +944,8 @@ def compare_historical(path):
         require(raw[:3] == b'\x48\x8d\x35', 'historical reference encoding changed')
         target = instruction + 7 + struct.unpack_from('<i', raw, 3)[0]
         require(target == va, 'historical reference target changed')
-        entries.append({'label': name, 'entry_va': hex(va), 'entry_hex': evidence[3],
-                        'instruction_va': hex(instruction), 'instruction_hex': raw.hex()})
+        entries.append({'label': name, 'entry_va': strict_hex(va), 'entry_hex': evidence[3],
+                        'instruction_va': strict_hex(instruction), 'instruction_hex': raw.hex()})
     # The prior 76-name table is not reproduced: only two selected descriptor
     # spellings and the default are checked with the historical digest.
     name_specs = (('NodeTestnet', 5), ('Ee', 17), ('NvTestnet', 32))
@@ -939,8 +955,8 @@ def compare_historical(path):
         target = im.rel(slot)[3]
         length = struct.unpack('<Q', im.read(slot + 8, 8))[0]
         require(im.read(target, length) == label.encode('ascii'), 'historical descriptor mismatch')
-        names.append({'name': label, 'index': index, 'descriptor_va': hex(slot),
-                      'text_va': hex(target), 'length': length})
+        names.append({'name': label, 'index': index, 'descriptor_va': strict_hex(slot),
+                      'text_va': strict_hex(target), 'length': length})
     # Recover the historical spelling from the fixed equality branch, not
     # from a label or from the current target's literal.
     key = b'chain_to_replica_s3_bucket'
@@ -1001,14 +1017,14 @@ def compare_historical(path):
     matches = [r for r in fdes if r['start'] == start]
     require(len(matches) == 1, 'historical FDE missing or ambiguous')
     return {'binary_sha256': HISTORICAL_DIGEST, 'templates': entries, 'names': names,
-            'lookup_start_va': hex(start), 'lookup_end_va': hex(matches[0]['end']),
+            'lookup_start_va': strict_hex(start), 'lookup_end_va': strict_hex(matches[0]['end']),
             'name_keys': [[im.read(0x1404f0d, 3, True)[2], im.read(0x1404f65, 5, True)[1]],
                           [im.read(0x1404f12, 3, True)[2], im.read(0x1404f1b, 5, True)[1]]],
             'default_name_tag': default[2],
-            'field': {'name': key.decode('ascii'), 'length_slot_va': hex(slot),
-                      'entry_va': hex(target), 'success_va': hex(0x13c8497),
+            'field': {'name': key.decode('ascii'), 'length_slot_va': strict_hex(slot),
+                      'entry_va': strict_hex(target), 'success_va': hex(0x13c8497),
                       'tag': field_leaf[3]},
-            'json_field': {'length_slot_va': hex(json_slot), 'bucket_va': hex(json_arm),
+            'json_field': {'length_slot_va': strict_hex(json_slot), 'bucket_va': strict_hex(json_arm),
                            'success_va': hex(0x13c73a0), 'tag': json_leaf[2]}}
 
 
@@ -1023,8 +1039,8 @@ def generate(im, out):
     require(im.dyn_symbol(0x64df508) == 'memcpy', 'unexpected copy symbol')
     out.mkdir(parents=True, exist_ok=True)
 
-    frame_rows = [[f['name'], hex(f['start']), hex(f['end']), f['end']-f['start'],
-                   hex(f['file_offset']), hex(f['fde']), hex(f['cie']), hx(f['lsda']),
+    frame_rows = [[f['name'], strict_hex(f['start']), strict_hex(f['end']), f['end']-f['start'],
+                   strict_hex(f['file_offset']), strict_hex(f['fde']), strict_hex(f['cie']), hx(f['lsda']),
                    f['index'], f['sha256']] for f in frames]
     write_tsv(out / 'functions.tsv',
               ['role', 'start_va', 'end_va_exclusive', 'size', 'file_offset',
@@ -1034,14 +1050,14 @@ def generate(im, out):
     for frame in frames:
         for row in decoded[frame['name']]:
             va = row['va']
-            instructions.append([frame['name'], hex(va), hex(im.offset(va, row['size'], True)),
+            instructions.append([frame['name'], strict_hex(va), strict_hex(im.offset(va, row['size'], True)),
                                  row['size'], row['bytes'], row['kind'], hx(row.get('target')),
                                  hx(row.get('memory_va'))])
             if row['kind'] == 'jump' or (row['kind'].startswith('j') and row['kind'] != 'jump_indirect'):
-                branches.append([frame['name'], hex(va), row['bytes'], row['kind'],
-                                 '' if row['kind'] == 'jump' else hex(va + row['size']), hex(row['target'])])
+                branches.append([frame['name'], strict_hex(va), row['bytes'], row['kind'],
+                                 '' if row['kind'] == 'jump' else strict_hex(va + row['size']), strict_hex(row['target'])])
             if row['kind'] in ('call', 'call_indirect', 'jump_indirect'):
-                calls.append([frame['name'], hex(va), row['bytes'], row['kind'],
+                calls.append([frame['name'], strict_hex(va), row['bytes'], row['kind'],
                               hx(row.get('target')), hx(row.get('memory_va'))])
     write_tsv(out / 'instructions.tsv',
               ['role', 'va', 'file_offset', 'size', 'bytes', 'kind', 'direct_target', 'rip_memory_va'], instructions)
@@ -1051,7 +1067,7 @@ def generate(im, out):
     contract_rows = []
     for label, va in CONTRACTS:
         row = insns[va]
-        contract_rows.append([label, hex(va), hex(im.offset(va, row['size'], True)),
+        contract_rows.append([label, strict_hex(va), strict_hex(im.offset(va, row['size'], True)),
                               row['bytes'], row['kind'], hx(row.get('target')),
                               hx(row.get('memory_va')), row.get('immediate', '')])
     write_tsv(out / 'contracts.tsv',
@@ -1088,24 +1104,24 @@ def generate(im, out):
     ):
         raw = im.read(va, len(expected))
         require(raw == expected, 'selected data anchor differs')
-        anchors.append([label, hex(va), hex(im.offset(va, len(raw))), len(raw), raw.hex()])
+        anchors.append([label, strict_hex(va), strict_hex(im.offset(va, len(raw))), len(raw), raw.hex()])
     write_tsv(out / 'data-anchors.tsv', ['role', 'va', 'file_offset', 'length', 'raw_hex'], anchors)
     require(insns[0x1568b56]['memory_va'] == 0x43058f, 'config format reference changed')
     format_ref = insns[0x1568b56]
     write_tsv(out / 'format-references.tsv', ['role', 'instruction_va', 'file_offset',
-              'bytes', 'entry_va'], [['api-config-format', hex(format_ref['va']),
-              hex(im.offset(format_ref['va'], format_ref['size'], True)), format_ref['bytes'],
-              hex(format_ref['memory_va'])]])
+              'bytes', 'entry_va'], [['api-config-format', strict_hex(format_ref['va']),
+              strict_hex(im.offset(format_ref['va'], format_ref['size'], True)), format_ref['bytes'],
+              strict_hex(format_ref['memory_va'])]])
 
     refs = []
     for role, slot, expected in RELATIVE_SLOTS:
         at, typ, symbol, addend = im.rel(slot, expected)
-        refs.append([role, hex(slot), hex(im.offset(slot, 8)), hex(at), typ, symbol,
-                     hex(addend), im.read(slot, 8).hex(), im.data[at:at+24].hex(), ''])
+        refs.append([role, strict_hex(slot), strict_hex(im.offset(slot, 8)), strict_hex(at), typ, symbol,
+                     strict_hex(addend), im.read(slot, 8).hex(), im.data[at:at+24].hex(), ''])
     at, typ, symbol, addend = im.rela()[0x64df508]
     require(typ == 6 and addend == 0, 'unexpected memcpy relocation')
-    refs.append(['copy-import', hex(0x64df508), hex(im.offset(0x64df508, 8)), hex(at),
-                 typ, symbol, hex(addend), im.read(0x64df508, 8).hex(),
+    refs.append(['copy-import', hex(0x64df508), strict_hex(im.offset(0x64df508, 8)), strict_hex(at),
+                 typ, symbol, strict_hex(addend), im.read(0x64df508, 8).hex(),
                  im.data[at:at+24].hex(), im.dyn_symbol(0x64df508)])
     write_tsv(out / 'relocations.tsv', ['role', 'slot_va', 'slot_file_offset',
               'rela_file_offset', 'type', 'symbol_index', 'addend', 'slot_hex', 'rela_hex', 'symbol'], refs)
@@ -1117,8 +1133,8 @@ def generate(im, out):
     for label, base, count, role, domain_base in specs:
         starts = {r['va'] for r in decoded[role]}
         for idx, slot, raw, target in table(im, base, count, starts):
-            dispatches.append([label, idx, domain_base + idx, hex(base), hex(slot),
-                               hex(im.offset(slot, 4)), raw, hex(target)])
+            dispatches.append([label, idx, domain_base + idx, strict_hex(base), strict_hex(slot),
+                               strict_hex(im.offset(slot, 4)), raw, strict_hex(target)])
     require(next(row for row in dispatches if row[0] == 'field-length' and row[1] == 20)[7] == hex(0x155e58b),
             '26-byte field bucket changed')
     require(next(row for row in dispatches if row[0] == 'field-tag' and row[1] == 12)[7] == hex(0x157f3c4),
@@ -1133,7 +1149,7 @@ def generate(im, out):
     for label, name, expect in [('other', patterns[0][0], patterns[0][1]),
                                 ('selected', patterns[1][0], patterns[1][1])]:
         field_rows.append([label, 'exact', -1, name.hex(), field_match(name, patterns), expect])
-        for bit in range(len(name) * 8):
+        for bit in strict_range(len(name) * 8):
             changed = bytearray(name)
             changed[bit // 8] ^= 1 << (bit % 8)
             field_rows.append([label, 'one-bit', bit, bytes(changed).hex(),
@@ -1145,7 +1161,7 @@ def generate(im, out):
     key_probes = []
     for name, tag in chain_patterns:
         key_probes.append([name.decode('ascii'), 'exact', -1, name.hex(), tag, tag])
-        for bit in range(len(name) * 8):
+        for bit in strict_range(len(name) * 8):
             value = bytearray(name)
             value[bit // 8] ^= 1 << (bit % 8)
             actual = chain_key_match(value, chain_patterns)
@@ -1170,7 +1186,7 @@ def generate(im, out):
     write_tsv(out / 'tree-cases.tsv', ['shape', 'chain_key', 'depth', 'value_length', 'outcome'], tree_cases)
     releases = []
     for old in (0, 1, 2, (1 << 63) - 1, 1 << 63, (1 << 63) + 1, (1 << 64) - 1):
-        releases.append([hex(old), hex((old * 2) & ((1 << 64) - 1)), int(replacement_release(old))])
+        releases.append([strict_hex(old), strict_hex((old * 2) & ((1 << 64) - 1)), int(replacement_release(old))])
     write_tsv(out / 'replacement-cases.tsv', ['old_first_word', 'doubled_mod_2_64',
                                                'reaches_free_on_normal_return'], releases)
     updates = []
@@ -1226,7 +1242,7 @@ def generate(im, out):
     for current in values:
         for returned in values:
             model = handoff_model(current, returned)
-            handoffs.append([hex(current), hex(returned), model['route'],
+            handoffs.append([strict_hex(current), strict_hex(returned), model['route'],
                              int(model['release_returned']), int(model['replace_current']),
                              int(model['write_forwarded'])])
     write_tsv(out / 'handoff-cases.tsv', ['current_word', 'returned_word', 'route',
@@ -1237,7 +1253,7 @@ def generate(im, out):
         for flag in (0, 1, 255):
             for fail_a, fail_b, zero in ((False, False, False), (True, False, False),
                                          (False, True, False), (False, False, True)):
-                consumers.append([hex(tag), flag, int(fail_a), int(fail_b), int(zero),
+                consumers.append([strict_hex(tag), flag, int(fail_a), int(fail_b), int(zero),
                                   consumer_model(tag, flag, fail_a, fail_b, zero)])
     write_tsv(out / 'consumer-cases.tsv', ['tag_word', 'flag_byte', 'first_range_reject',
               'second_range_reject', 'helper_returns_zero', 'outcome_model'], consumers)
@@ -1246,7 +1262,7 @@ def generate(im, out):
     for frame in frames:
         starts = {r['va'] for r in decoded[frame['name']]}
         for at, first, last, pad, action, raw in exceptions(im, frame, starts):
-            ex_rows.append([frame['name'], hex(frame['lsda']), hex(at), hex(first), hex(last),
+            ex_rows.append([frame['name'], strict_hex(frame['lsda']), strict_hex(at), strict_hex(first), strict_hex(last),
                             hx(pad), action, raw])
     write_tsv(out / 'exception-sites.tsv', ['role', 'lsda_va', 'record_file_offset',
               'first_va', 'end_va_exclusive', 'landing_va', 'action_uleb', 'raw_hex'], ex_rows)
@@ -1271,8 +1287,8 @@ def generate(im, out):
     graph_rows = []
     for label, role, begin, end in checks:
         path = witness(decoded[role], begin, end)
-        graph_rows.append([label, role, hex(begin), hex(end), len(path),
-                           ','.join(hex(v) for v in path)])
+        graph_rows.append([label, role, strict_hex(begin), strict_hex(end), len(path),
+                           ','.join(strict_hex(v) for v in path)])
     state_count, outcomes, writers = sentinel_flow(decoded['caller_constructor'])
     write_tsv(out / 'normal-flow-witnesses.tsv', ['claim', 'role', 'begin_va', 'end_va',
               'instruction_count', 'witness_vas'], graph_rows)
@@ -1290,8 +1306,8 @@ def generate(im, out):
             'lookup_cases': len(scenario_rows), 'loader_cases': len(loaders),
             'consumer_cases': len(consumers), 'handoff_cases': len(handoffs),
             'normal_flow_witnesses': len(graph_rows), 'constructor_cfg_states': state_count,
-            'constructor_rbp_writers': [hex(v) for v in writers],
-            'constructor_rbp_at_targets': {hex(k): v for k, v in outcomes.items()},
+            'constructor_rbp_writers': [strict_hex(v) for v in writers],
+            'constructor_rbp_at_targets': {strict_hex(k): v for k, v in outcomes.items()},
             'limitations': 'Static selected paths, not target execution, a complete CFG, helper closure, or equivalence.'}
     (out / 'summary.json').write_text(json.dumps(data, indent=2, sort_keys=True) + '\n', encoding='utf-8')
     return data

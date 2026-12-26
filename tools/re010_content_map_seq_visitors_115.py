@@ -32,6 +32,18 @@ This tool:
    so the LSDA picks each cleanup pad, and proves instruction and branch
    coverage and that wrong reconstructions and corrupted images are rejected.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_bin(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_bin() refuses bool packet integers")
+    return bin(value)
 import argparse
 import hashlib
 import json
@@ -110,7 +122,7 @@ class Image:
         self.by_name = {s['name']: s for s in self.secs}
         self.relative = {}
         rd = self.by_name['.rela.dyn']
-        for i in range(rd['size'] // 24):
+        for i in strict_range(rd['size'] // 24):
             off, info, add = struct.unpack_from('<QQq', data, rd['offset'] + i * 24)
             if info & 0xffffffff == 8:
                 self.relative[off] = add
@@ -134,7 +146,7 @@ class Image:
             raise Fault(f'{va:#x} is not a PLT jmp stub')
         slot = va + 6 + struct.unpack('<i', stub[2:])[0]
         rp = self.by_name['.rela.plt']
-        for i in range(rp['size'] // 24):
+        for i in strict_range(rp['size'] // 24):
             off, info, _ = struct.unpack_from('<QQq', self.data, rp['offset'] + i * 24)
             if off == slot and info & 0xffffffff == 7:
                 all_secs = sections(self.data)
@@ -184,7 +196,7 @@ class Image:
 
     def table(self, va, n):
         _require_fields(self, "data", "secs")
-        return [va + struct.unpack('<i', self.read(va + 4 * i, 4))[0] for i in range(n)]
+        return [va + struct.unpack('<i', self.read(va + 4 * i, 4))[0] for i in strict_range(n)]
 
 
 def fde_of(data, start):
@@ -436,7 +448,7 @@ def sweep(img, start, end):
 def reloc_name(img, slot):
     """('glob_dat', symbol) or ('relative', target) for a GOT slot, from .rela.dyn bytes."""
     rd = img.by_name['.rela.dyn']
-    for i in range(rd['size'] // 24):
+    for i in strict_range(rd['size'] // 24):
         off, info, add = struct.unpack_from('<QQq', img.data, rd['offset'] + i * 24)
         if off != slot:
             continue
@@ -585,7 +597,7 @@ class Machine:
         self.frame_lo = None
         pc = self.f.start
         try:
-            for _ in range(4000 + 120 * len(case['reads'])):
+            for _ in strict_range(4000 + 120 * len(case['reads'])):
                 if not self.f.start <= pc < self.f.end:
                     raise Fault(f'left function at {pc:#x}')
                 ins = self.f.cache.get(pc)
@@ -665,7 +677,7 @@ class Machine:
         r = res & m
         self.flags['z'] = int(r == 0)
         self.flags['s'] = r >> (w - 1) & 1
-        self.flags['p'] = int(bin(r & 0xFF).count('1') % 2 == 0)
+        self.flags['p'] = int(strict_bin(r & 0xFF).count('1') % 2 == 0)
         if kind == 'logic':
             self.flags['c'] = self.flags['o'] = 0
         elif kind == 'sub':
@@ -718,7 +730,7 @@ class Machine:
                 self.put(ins.a, w, r, nxt)
                 self.flags['z'] = int(r == 0)
                 self.flags['s'] = r >> (w - 1) & 1
-                self.flags['p'] = int(bin(r & 0xFF).count('1') % 2 == 0)
+                self.flags['p'] = int(strict_bin(r & 0xFF).count('1') % 2 == 0)
                 self.flags['c'] = int((v >> (w - n)) & 1) if n <= w else 0
                 self.flags['o'] = ((r >> (w - 1)) & 1) ^ self.flags['c'] if n == 1 else None
         elif op == 'bswap':
@@ -985,7 +997,7 @@ class Model:
             if half is not None:
                 self.call(('drop_elem', self.hname(self.blk, i * 64 + half), self.items[i][32:].hex()))
                 i += 1
-            for j in range(i, len(self.items)):
+            for j in strict_range(i, len(self.items)):
                 if self.kind == 'map':
                     self.call(('drop_pair', self.hname(self.blk, j * 64), self.items[j].hex()))
                 else:
@@ -1175,12 +1187,12 @@ def base_cases(kind, huge=True):
     out = [case(0, ()), case(1, (), alloc_ok=False), case(0x5000, (), alloc_ok=False)]
     entries = map_entries if kind == 'map' else seq_entries
     full = 2 if kind == 'map' else 3
-    for left in range(1, full + 1):
+    for left in strict_range(1, full + 1):
         for ev, _ in entries(left):
             out.append(case(left, ev))
     go = (0x00, 0x05) if kind == 'map' else (0x0c,)
     for left in (full + 1, full + 2, 7):
-        for k in range(left + 1):
+        for k in strict_range(left + 1):
             ev = go * k
             if k < left:
                 ev += ('E',) if k % 2 else (NONE_TAG,)
@@ -1223,7 +1235,7 @@ def throw_cases(img, fn, base):
             d['throws'] = (k,)
             out.append(d)
             r2 = m.run(d)[2]
-            for j in range(k + 1, len(r2)):
+            for j in strict_range(k + 1, len(r2)):
                 if r2[j][0] not in ('terminate', 'resume'):
                     e = dict(c)
                     e['throws'] = (k, j)

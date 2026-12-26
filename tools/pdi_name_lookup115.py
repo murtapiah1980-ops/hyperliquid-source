@@ -12,6 +12,10 @@ three noreturn shims), and compares every result with an independently
 written rule list. It never executes the captured binary and uses only the
 standard library plus tools/elf_index.py and tools/fde_extents.py.
 """
+
+
+def _strict_zip(*iterables):
+    return zip(*iterables, strict=True)
 import argparse
 import hashlib
 import json
@@ -455,7 +459,7 @@ def build_memory(fx):
         mem.write(cursor, name)
         name_vas.append(cursor)
         cursor += max(len(name), 1) + 8
-    for i, ((_name, len_field), name_va) in enumerate(zip(fx.records, name_vas)):
+    for i, ((_name, len_field), name_va) in enumerate(_strict_zip(fx.records, name_vas)):
         base = RECORDS_VA + i * RECORD_SIZE
         mem.w64(base + 0x00, 0xD15EA5E000000000 + i)
         mem.w64(base + 0x08, name_va)
@@ -887,7 +891,7 @@ def run_controls(body, insns, slot_roles, cases):
             rows.append((name, 'killed (decode fails)', note))
             continue
         changed = 0
-        for (_case_name, fx), o_match in zip(cases, originals):
+        for (_case_name, fx), o_match in _strict_zip(cases, originals):
             m_match, _g2, _w2 = run_case(mutant_insns, fx, slot_roles)
             if o_match and not m_match:
                 changed += 1
@@ -922,7 +926,7 @@ def random_mutation_sample(body, insns, slot_roles, cases, count=60,
             undecodable += 1
             continue
         diverged = False
-        for (_case_name, fx), o_match in zip(cases, originals):
+        for (_case_name, fx), o_match in _strict_zip(cases, originals):
             m_match, _g2, _w2 = run_case(mutant_insns, fx, slot_roles)
             if o_match and not m_match:
                 diverged = True

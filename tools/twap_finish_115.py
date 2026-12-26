@@ -11,6 +11,30 @@ call, the pushed event bytes and the tracker afterwards. Conditions are then fli
 can fail. No disassembler or ELF dump text is parsed and the binary is never executed. Standard library only.
 """
 
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
+
+
+def strict_bin(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_bin() refuses bool packet integers")
+    return bin(value)
+
+
+def strict_abs(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_abs() refuses bool packet integers")
+    return abs(value)
+
 import argparse
 import bisect
 import fractions
@@ -171,7 +195,7 @@ class Image:
     def relocations(self):
         """Yield (slot, type, addend, symbol index) for .rela.dyn."""
         rela = self.named[".rela.dyn"]
-        for at in range(rela["offset"], rela["offset"] + rela["size"], 24):
+        for at in strict_range(rela["offset"], rela["offset"] + rela["size"], 24):
             slot, info, addend = struct.unpack_from("<QQq", self.blob, at)
             yield slot, info & 0xFFFFFFFF, addend, info >> 32
 
@@ -773,7 +797,7 @@ class Machine:
     def read_code(self, va, count):
         offset = self.image.offset(va)
         data = bytearray(self.image.blob[offset:offset + count])
-        for index in range(count):
+        for index in strict_range(count):
             if va + index in self.patches:
                 data[index] = self.patches[va + index]
         return data
@@ -819,7 +843,7 @@ class Machine:
         self.cf = self.of = False
         self.zf = result & MASK[width] == 0
         self.sf = bool(result & SIGN[width])
-        self.pf = bin(result & 0xFF).count("1") % 2 == 0
+        self.pf = strict_bin(result & 0xFF).count("1") % 2 == 0
 
     def add_sub(self, left, right, carry, width, subtract):
         mask = MASK[width]
@@ -834,7 +858,7 @@ class Machine:
             self.of = bool(~(left ^ right) & (left ^ result) & SIGN[width])
         self.zf = result == 0
         self.sf = bool(result & SIGN[width])
-        self.pf = bin(result & 0xFF).count("1") % 2 == 0
+        self.pf = strict_bin(result & 0xFF).count("1") % 2 == 0
         return result
 
     def push(self, value):
@@ -1029,10 +1053,10 @@ class Machine:
             left, right = self.xmm[row.a[1]], self.vector(row.b)
             if op == "paddw":
                 self.xmm[row.a[1]] = sum(((((left >> shift) & MASK[size]) + ((right >> shift) & MASK[size])) & MASK[size]) << shift
-                                         for shift in range(0, 128, 8 * size))
+                                         for shift in strict_range(0, 128, 8 * size))
             else:
                 self.xmm[row.a[1]] = sum(((((left >> shift) & MASK[size]) - ((right >> shift) & MASK[size])) & MASK[size]) << shift
-                                         for shift in range(0, 128, 8 * size))
+                                         for shift in strict_range(0, 128, 8 * size))
         elif op == "movzx":
             self.put(row.a, width, self.get(row.b, row.cc))
         elif op == "movsx":
@@ -1186,7 +1210,7 @@ class Machine:
                 self.put(row.a, width, value)
                 self.zf = value == 0
                 self.sf = bool(value & SIGN[width])
-                self.pf = bin(value & 0xFF).count("1") % 2 == 0
+                self.pf = strict_bin(value & 0xFF).count("1") % 2 == 0
                 if count == 1:
                     self.of = bool(high & SIGN[width]) != bool(value & SIGN[width])
             else:  # a zero count still clears the upper half of a 32-bit register
@@ -1285,7 +1309,7 @@ class Machine:
                 dividend = (self.regs[RDX] & MASK[width]) << bits | (self.regs[RAX] & MASK[width])
                 if dividend & (1 << (2 * bits - 1)):
                     dividend -= 1 << (2 * bits)
-            quotient = abs(dividend) // abs(divisor)
+            quotient = strict_abs(dividend) // strict_abs(divisor)
             if (dividend < 0) != (divisor < 0):
                 quotient = -quotient
             remainder = dividend - quotient * divisor
@@ -1497,7 +1521,7 @@ class Machine:
                          "pcmpgtd": 4}[op]
                 bits = 8 * size
                 lanes = 0
-                for at in range(0, 128, bits):
+                for at in strict_range(0, 128, bits):
                     lv = (left_vec >> at) & MASK[size]
                     rv = (right_vec >> at) & MASK[size]
                     if op == "pcmpeqw":
@@ -1525,7 +1549,7 @@ class Machine:
                 size = {"punpckhbw": 1, "punpckhwd": 2, "punpckhdq": 4}[op]
                 count = 8 // size
                 lanes = []
-                for index in range(count):
+                for index in strict_range(count):
                     shift = 64 + 8 * size * index
                     lanes.append((left_vec >> shift) & MASK[size])
                     lanes.append((right_vec >> shift) & MASK[size])
@@ -1540,7 +1564,7 @@ class Machine:
                 high = (1 << (8 * dst_size - 1)) - 1 if op != "packuswb" else 255
                 lanes = []
                 for value in (left_vec, right_vec):
-                    for index in range(16 // src_size):
+                    for index in strict_range(16 // src_size):
                         lane = (value >> (8 * src_size * index)) & MASK[src_size]
                         if lane & SIGN[src_size]:
                             lane -= 1 << (8 * src_size)
@@ -1693,7 +1717,7 @@ def signed64(value):
 def pattern(salt, count):
     if type(salt) is not int or salt < 0 or type(count) is not int or not 0 <= count <= MASK[4]:
         raise ValueError('pattern requires exact int salt and u32 count')
-    return bytes((salt * 31 + at * 13 + 7) & 0xFF for at in range(count))
+    return bytes((salt * 31 + at * 13 + 7) & 0xFF for at in strict_range(count))
 
 
 def builder_output(name, record, argument):
@@ -1752,15 +1776,15 @@ class FinCase:
         _require_fields(self, "label", "family", "user", "oid", "users", "user_state", "orders", "removal", "side", "after_len", "user_free", "pre", "pre_tag", "asset", "decoy", "count", "reason_cap", "vec", "now", "tree", "user_in_tree", "tree_pos")
         height, per_leaf, separators = self.tree
         total = per_leaf if height == 0 else (separators + 1) * per_leaf + separators
-        keys = [user_id((self.user + 7 * step + 3) % 256) for step in range(1, total + 1)]
+        keys = [user_id((self.user + 7 * step + 3) % 256) for step in strict_range(1, total + 1)]
         if self.user_in_tree and total:
             keys[self.tree_pos % total] = user_id(self.user)
         keys.sort()
         if height == 0:
             return [dict(keys=keys, children=[])]
-        root = [keys[(per_leaf + 1) * index + per_leaf] for index in range(separators)]
-        nodes = [dict(keys=root, children=list(range(1, separators + 2)))]
-        for index in range(separators + 1):
+        root = [keys[(per_leaf + 1) * index + per_leaf] for index in strict_range(separators)]
+        nodes = [dict(keys=root, children=list(strict_range(1, separators + 2)))]
+        for index in strict_range(separators + 1):
             nodes.append(dict(keys=keys[(per_leaf + 1) * index:(per_leaf + 1) * index + per_leaf], children=[]))
         return nodes
 
@@ -2020,7 +2044,7 @@ class FinishHarness:
             self.write_tree(case)
         for slot, value in enumerate(words):
             self.word(TRACKER + 0x18 + slot * 8, value)
-        for slot in range(capacity):
+        for slot in strict_range(capacity):
             memory.put_bytes(USERS + slot * USER_STRIDE, pattern(slot + 40, USER_STRIDE))
         entry = USERS + phys(case.users) * USER_STRIDE if capacity else USERS
         ocap, ohead, olen = case.orders
@@ -2058,7 +2082,7 @@ class FinishHarness:
         for number, node in enumerate(case.tree_nodes()):
             base = TREE_BASE + number * NODE_SIZE
             memory.put_bytes(base, bytes([STACK_MARK]) * NODE_SIZE)
-            for index in range(len(node["keys"])):
+            for index in strict_range(len(node["keys"])):
                 memory.put_bytes(base + 0x168 + 0x14 * index, node["keys"][index])
                 memory.put_bytes(base + 0x20 * index, struct.pack("<QQQQ", ocap, ORDERS, ohead, olen))
             memory.write(base + 0x246, 2, len(node["keys"]))
@@ -2239,7 +2263,7 @@ def cases_for(index, count):
         case.family = family
         yield case
     source = lcg(41 + index)
-    for number in range(count):
+    for number in strict_range(count):
         case = random_case(source, number)
         case.family = family
         yield case
@@ -2278,7 +2302,7 @@ def outcome_of(expected):
 def analyse(image, per_copy, rows_every):
     harness = FinishHarness(image)
     counts, outcomes, mismatches, rows = {}, {}, [], []
-    for index in range(len(FINISH)):
+    for index in strict_range(len(FINISH)):
         for number, case in enumerate(cases_for(index, per_copy)):
             ok, expected, actual = check(harness, index, case)
             counts[index] = counts.get(index, 0) + 1
@@ -2378,7 +2402,7 @@ def pin_controls(image):
         broken = bytearray(expected)
         broken[-1] ^= 1
         refused = bytes(image.blob[at:at + len(expected)]) != bytes(broken)
-        rows.append((hex(va), what, genuine, refused))
+        rows.append((strict_hex(va), what, genuine, refused))
     return rows
 
 
@@ -2413,9 +2437,9 @@ def copy_differences(image):
             continue
         for index, (x, y) in enumerate(zip(ra, rb)):
             if shape(x, sa) != shape(y, sb):
-                out.append((key, first, second, index, hex(x.va), hex(y.va), x.op, x.b if x.op in ("cmp", "add") else "-", y.b if y.op in ("cmp", "add") else "-"))
+                out.append((key, first, second, index, strict_hex(x.va), strict_hex(y.va), x.op, x.b if x.op in ("cmp", "add") else "-", y.b if y.op in ("cmp", "add") else "-"))
             elif x.op == "call" and x.target != y.target:
-                out.append((key, first, second, index, hex(x.va), hex(y.va), "call target", hex(x.target), hex(y.target)))
+                out.append((key, first, second, index, strict_hex(x.va), strict_hex(y.va), "call target", strict_hex(x.target), strict_hex(y.target)))
     return out
 
 
@@ -2451,7 +2475,7 @@ def build(image, per_copy, rows_every, mutant_limit):
     for index, row in enumerate(FINISH):
         for name in ("finish", "take"):
             start, end, decoded = function_rows(image, row[name])
-            coverage.append((index, name, hex(start), hex(end), end - start, len(decoded), sum(1 for item in decoded if item.va in seen)))
+            coverage.append((index, name, strict_hex(start), strict_hex(end), end - start, len(decoded), sum(1 for item in decoded if item.va in seen)))
     probe = {index: list(cases_for(index, 200)) for index in range(4)}
     probe2 = {index: list(cases_for(index, 1200)) for index in range(4)}
     mutants = run_mutants(image, seen, probe, probe2, mutant_limit)
@@ -2485,18 +2509,18 @@ def render(image, per_copy, rows_every, mutant_limit):
     total = sum(counts.values())
     files = {}
     files["cases.tsv"] = "copy\tcase\toutcome\tlabel\tstub events\tevent sha256 prefix\n" + table(
-        (hex(FINISH[c]["finish"]), n, k, label, e, h) for c, n, k, label, e, h in rows)
-    files["outcomes.tsv"] = "copy\toutcome\tcases\n" + table((hex(FINISH[c]["finish"]), k, outcomes[(c, k)]) for c, k in sorted(outcomes))
+        (strict_hex(FINISH[c]["finish"]), n, k, label, e, h) for c, n, k, label, e, h in rows)
+    files["outcomes.tsv"] = "copy\toutcome\tcases\n" + table((strict_hex(FINISH[c]["finish"]), k, outcomes[(c, k)]) for c, k in sorted(outcomes))
     files["copies.tsv"] = "copy\tfunction\tstart\tend\tbytes\tinstructions\tstepped\n" + table(
-        (hex(FINISH[c[0]]["finish"]), c[1]) + c[2:] for c in coverage)
+        (strict_hex(FINISH[c[0]]["finish"]), c[1]) + c[2:] for c in coverage)
     files["callees.tsv"] = "copy\tfamily\ttake\tprecheck\tremove order\tremove user\tbuilder when tag selects\tbuilder otherwise\n" + table(
-        (hex(r["finish"]), r["family"], hex(r["take"]), hex(TAKE[r["family"]]["precheck"]), hex(TAKE[r["family"]]["remove_order"]),
-         hex(TAKE[r["family"]]["remove_user"]), "0x" + r["yes"], "0x" + r["no"]) for r in FINISH)
-    files["stubs.tsv"] = "address\tkind\trole\n" + table((hex(va), kind, what) for va, kind, what in STUB_ROLES)
-    files["constants.tsv"] = "constant\taddress\tbytes\n" + table((what, hex(va), expected.hex()) for va, expected, what in BYTE_PINS)
+        (strict_hex(r["finish"]), r["family"], strict_hex(r["take"]), strict_hex(TAKE[r["family"]]["precheck"]), strict_hex(TAKE[r["family"]]["remove_order"]),
+         strict_hex(TAKE[r["family"]]["remove_user"]), "0x" + r["yes"], "0x" + r["no"]) for r in FINISH)
+    files["stubs.tsv"] = "address\tkind\trole\n" + table((strict_hex(va), kind, what) for va, kind, what in STUB_ROLES)
+    files["constants.tsv"] = "constant\taddress\tbytes\n" + table((what, strict_hex(va), expected.hex()) for va, expected, what in BYTE_PINS)
     files["copy_differences.tsv"] = "function\tfirst\tsecond\tindex\tva first\tva second\twhat\tfirst\tsecond\n" + table(copy_differences(image))
     files["mutants.tsv"] = "copy\tfunction\tjcc va\tpatched byte va\tnew byte\tresult\tstage\n" + table(
-        (hex(FINISH[c]["finish"]), n, hex(v), hex(a), hex(b), r, s) for c, n, v, a, b, r, s in mutants)
+        (strict_hex(FINISH[c]["finish"]), n, strict_hex(v), strict_hex(a), strict_hex(b), r, s) for c, n, v, a, b, r, s in mutants)
     files["variants.tsv"] = "variant\tmeaning\tfirst case where the bytes disagree\tdisagreeing cases\tcases tried\n" + table(variants)
     files["controls.tsv"] = "control\tdetected\n" + table(controls) + table(
         ("pin %s %s" % (va, what), genuine and refused) for va, what, genuine, refused in pins)

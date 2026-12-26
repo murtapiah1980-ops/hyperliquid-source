@@ -1,5 +1,11 @@
 #!/usr/bin/env python3
 """Reproduce the #115 0x243ca40 static search certificate; never executes it."""
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
 import argparse
 import hashlib
 import json
@@ -51,17 +57,17 @@ def decode(body):
     for code, effect in INSTRUCTIONS:
         raw = bytes.fromhex(code)
         if body[pos:pos + len(raw)] != raw:
-            raise ValueError('instruction mismatch at ' + hex(START + pos))
-        item = {'address': hex(START + pos), 'bytes': code, 'instruction': effect}
+            raise ValueError('instruction mismatch at ' + strict_hex(START + pos))
+        item = {'address': strict_hex(START + pos), 'bytes': code, 'instruction': effect}
         if raw[0] in (0x74, 0x72, 0xeb):
             dest = START + pos + 2 + struct.unpack('b', raw[1:2])[0]
             if dest != int(effect.split()[-1], 16):
                 raise ValueError('branch target mismatch')
-            item['target'] = hex(dest)
+            item['target'] = strict_hex(dest)
             branches.append(dest)
         result.append(item)
         pos += len(raw)
-    if pos != len(body) or any(hex(x) not in {i['address'] for i in result} for x in branches):
+    if pos != len(body) or any(strict_hex(x) not in {i['address'] for i in result} for x in branches):
         raise ValueError('instruction coverage or branch boundary')
     if hashlib.sha256(body).hexdigest() != BODY_HASH:
         raise ValueError('body hash')
@@ -106,7 +112,7 @@ def direct_hits(data):
         off = min(choices)
         site = TEXT_START + off - TEXT_FILE
         if rel32_target(site, data[off:off + 5]) == START:
-            hits.append({'site': hex(site), 'opcode': hex(data[off]), 'bytes': data[off:off + 5].hex()})
+            hits.append({'site': strict_hex(site), 'opcode': strict_hex(data[off]), 'bytes': data[off:off + 5].hex()})
         pos = off + 1
     return hits
 
@@ -146,8 +152,8 @@ def build(data):
         length, cie_delta, delta, extent = struct.unpack('<IIiI', header)
         if length < 12 or off + 8 + delta != start or extent != size:
             raise ValueError('caller FDE mismatch')
-        caller_frames.append({'fde_file_offset': hex(off), 'cie_file_offset': hex(off + 4 - cie_delta),
-                              'start': hex(start), 'end': hex(start + extent), 'header_bytes': header.hex()})
+        caller_frames.append({'fde_file_offset': strict_hex(off), 'cie_file_offset': strict_hex(off + 4 - cie_delta),
+                              'start': strict_hex(start), 'end': strict_hex(start + extent), 'header_bytes': header.hex()})
     # Source-location association belongs to the caller FDE, not the leaf.
     lea = data[0x28ce692 - 0x1000:0x28ce692 - 0x1000 + 7]
     if lea[:3] != bytes.fromhex('488d35') or 0x28ce699 + struct.unpack_from('<i', lea, 3)[0] != 0x6432fa0:
@@ -159,15 +165,15 @@ def build(data):
     return {
         'caller_source_association': {'caller_fde_start': '0x28cd7a0', 'caller_fde_end': '0x28d8ac4', 'lea_site': '0x28ce692', 'lea_bytes': lea.hex(), 'location': '0x6432fa0', 'relocation_file_offset': '0x53070', 'relocation_bytes': data[0x53070:0x53088].hex(), 'path': 'l1/src/qtys/impl_ntl.rs', 'line': 6, 'column': 1},
         'target': {'release': 115, 'sha256': DIGEST, 'size': len(data)},
-        'window': {'start': hex(START), 'end': hex(END), 'size': len(body),
-                   'file_offset': hex(START - 0x1000), 'sha256': BODY_HASH,
-                   'padding': {'start': hex(END), 'end': '0x243cac0', 'bytes': padding.hex()}},
-        'unwind': {'fde_file_offset': hex(FDE), 'fde_bytes': data[FDE:FDE+20].hex(),
-                   'cie_file_offset': hex(CIE), 'cie_bytes': data[CIE:CIE+24].hex(),
+        'window': {'start': strict_hex(START), 'end': strict_hex(END), 'size': len(body),
+                   'file_offset': strict_hex(START - 0x1000), 'sha256': BODY_HASH,
+                   'padding': {'start': strict_hex(END), 'end': '0x243cac0', 'bytes': padding.hex()}},
+        'unwind': {'fde_file_offset': strict_hex(FDE), 'fde_bytes': data[FDE:FDE+20].hex(),
+                   'cie_file_offset': strict_hex(CIE), 'cie_bytes': data[CIE:CIE+24].hex(),
                    'cie_augmentation': 'zR', 'fde_encoding': 'pcrel sdata4', 'lsda': None},
         'instructions': walk,
         'callees': [],
-        'direct_rel32_scan': {'text_start': hex(TEXT_START), 'text_end': hex(TEXT_END),
+        'direct_rel32_scan': {'text_start': strict_hex(TEXT_START), 'text_end': strict_hex(TEXT_END),
                               'method': 'all byte offsets, e8/e9 rel32; candidates, not guaranteed boundaries',
                               'hits': callers, 'caller_fdes': caller_frames},
     }

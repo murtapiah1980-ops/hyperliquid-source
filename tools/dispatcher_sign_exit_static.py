@@ -96,6 +96,22 @@ byte-identical snapshot whose path is replaced by
 ``<authenticated-node115>`` in retained text.
 """
 
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_chr(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_chr() refuses bool packet integers")
+    return chr(value)
+
+
+def strict_isinstance_int(value):
+    return isinstance(value, int) and not isinstance(value, bool)
+
 import hashlib
 import json
 import os
@@ -193,7 +209,7 @@ def sections(data):
             or shoff + entsize * count > len(data):
         raise ValueError("Invalid or unsupported ELF section table")
     raw = []
-    for index in range(count):
+    for index in strict_range(count):
         name, typ, flags, addr, off, size = struct.unpack_from(
             "<IIQQQQ", data, shoff + index * entsize)
         if typ != 8 and off + size > len(data):
@@ -459,7 +475,7 @@ def rip_refs(data, secs, insns):
                     "address": hx(target),
                     "bytes": blob.hex(),
                     "ascii": "".join(
-                        chr(b) if 32 <= b < 127 else "." for b in blob),
+                        strict_chr(b) if 32 <= b < 127 else "." for b in blob),
                     "referenced_from": [],
                 }
             refs[target]["referenced_from"].append(hx(insn.va))
@@ -699,7 +715,7 @@ def trace_body(data, secs, insns):
     loop_insns, census = loop_census(insns, LOOP_HEAD, LOOP_BACK)
     if census != SIGN_LOOP_CENSUS:
         raise ValueError(f"round-loop census changed: {census}")
-    doubled = {k: (v * 2 if isinstance(v, int) else
+    doubled = {k: (v * 2 if strict_isinstance_int(v) else
                    {kk: vv * 2 for kk, vv in v.items()})
                for k, v in census.items()}
     if doubled != EXPECTED_LOOP_CENSUS:

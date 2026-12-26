@@ -12,6 +12,18 @@ return value must equal the model's.
 
 Usage: python3 tools/state_export_route115.py --out research/work-items/<dir>
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
 import argparse
 import hashlib
 import json
@@ -338,7 +350,7 @@ class StubMachine(base.Machine):
         return self.load(at, 8)
 
     def raw(self, at, n):
-        return bytes(self.load(at + i, 1) for i in range(n))
+        return bytes(self.load(at + i, 1) for i in strict_range(n))
 
     def put_q(self, at, value):
         self.store(at, 8, value)
@@ -472,7 +484,7 @@ def agree(binary, start, path, rep, mut=frozenset()):
 def case_stream(copy_index):
     paths = make_paths()
     rolls = Rolls(copy_index + 1)
-    for i in range(CASES_PER_COPY):
+    for i in strict_range(CASES_PER_COPY):
         path = paths[(i * 7 + copy_index) % len(paths)] if i % 3 else paths[i % len(paths)]
         yield i, path, make_rep(path, rolls)
 
@@ -569,7 +581,7 @@ def run_stream(binary, emit_rows=None):
             if ci == 3 and i < PROBE_CASES:
                 probes.append((path, rep, trace, rv))
             if emit_rows is not None and i < SAMPLE_ROWS:
-                emit_rows.append(f"{start:#x}\t{i}\t{path.hex()}\t{rv if isinstance(rv, str) else hex(rv)}\t"
+                emit_rows.append(f"{start:#x}\t{i}\t{path.hex()}\t{rv if isinstance(rv, str) else strict_hex(rv)}\t"
                                  f"{','.join(item[0] for item in trace) or '-'}\t{','.join(labels)}")
         stats["cases"] += ok
         stats["per_copy"][start] = (ok, copy_digest.hexdigest())

@@ -8,6 +8,12 @@ x86-64 interpreter. It never launches the captured ELF as a process.
 """
 from __future__ import annotations
 
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
+
 import argparse
 import json
 from pathlib import Path
@@ -229,7 +235,7 @@ def verify() -> dict:
         "targetSha256": emu.SHA256,
         "interpreter": "tools/action_wire_signing_digest_115.py::Rig",
         "spongeMode": "original target update/final/permutation instructions",
-        "fixedHelperClosure": [hex(address) for address in HELPER_CLOSURE],
+        "fixedHelperClosure": [strict_hex(address) for address in HELPER_CLOSURE],
         "scope": vectors["claimLimit"],
         "vectors": rows,
     }

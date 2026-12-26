@@ -5,6 +5,12 @@ The decoders deliberately support only the operand forms used in this packet.
 They reject unknown instructions, truncated operands and unconsumed bytes.
 No captured code, native disassembler or instruction emulator is invoked.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
 import argparse
 import hashlib
 import json
@@ -291,7 +297,7 @@ def source_context(data, secs):
     rela = [s for s in secs if s['name'] == '.rela.dyn']
     require(len(rela) == 1 and rela[0]['size'] % 24 == 0, 'invalid relocation section')
     bindings = []
-    for off in range(rela[0]['offset'], rela[0]['offset'] + rela[0]['size'], 24):
+    for off in strict_range(rela[0]['offset'], rela[0]['offset'] + rela[0]['size'], 24):
         slot, info, addend = struct.unpack_from('<QQq', data, off)
         if slot == LOCATION:
             bindings.append({'file_offset': off, 'slot': slot, 'info': info, 'addend': addend,
@@ -343,7 +349,7 @@ def vectors(rows, rule):
     bits, width = rule['integer_bits'], rule['limb_bits']
     maximum = (1 << bits) - 1
     values = {0, 1, 2, maximum - 1, maximum}
-    for shift in range(width, bits, width):
+    for shift in strict_range(width, bits, width):
         values.update((2**shift - 1, 2**shift, 2**shift + 1))
     values.update((2**(bits - 1) - 1, 2**(bits - 1), 2**(bits - 1) + 1))
     output = []

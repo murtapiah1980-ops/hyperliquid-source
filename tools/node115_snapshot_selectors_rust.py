@@ -1,4 +1,8 @@
 """Compare node115 selected worker/wrapper/mode/exit routes with real Rust."""
+
+
+def _strict_zip(*iterables):
+    return zip(*iterables, strict=True)
 import argparse
 import hashlib
 import json
@@ -238,7 +242,7 @@ def build(binary,rustc,output):
         p=run([exe],input=result['inputs'].decode())
         need(p.returncode==0,'mutant must emit comparison rows')
         actual=p.stdout.splitlines();expected=result['expected'].decode().splitlines()
-        mismatch=sum(a!=b for a,b in zip(actual,expected))
+        mismatch=sum(a!=b for a,b in _strict_zip(actual,expected))
         need(len(actual)==len(expected) and mismatch>0,'compiled mutation escaped')
         smoke=test(changed,folder)
         need(smoke.returncode!=0,'mutant passed compiled target-smoke assertions')

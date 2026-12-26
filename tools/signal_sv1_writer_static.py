@@ -14,6 +14,18 @@ and section headers, the .eh_frame_hdr FDE table, .rela.dyn/.dynsym
 GOT resolutions, whole-.text RIP-relative and E8 censuses (numpy),
 and exact instruction byte pins.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
 import hashlib
 import json
 import struct
@@ -84,7 +96,7 @@ class Elf:
         phoff = struct.unpack_from('<Q', data, 0x20)[0]
         phes, phnum = struct.unpack_from('<HH', data, 0x36)
         self.segs = []
-        for i in range(phnum):
+        for i in strict_range(phnum):
             t, fl, off, va, pa, fsz, msz, al = struct.unpack_from(
                 '<IIQQQQQQ', data, phoff + i * phes)
             if t == 1:
@@ -92,7 +104,7 @@ class Elf:
         shoff = struct.unpack_from('<Q', data, 0x28)[0]
         shes, shnum, shstrndx = struct.unpack_from('<HHH', data, 0x3a)
         raw = []
-        for i in range(shnum):
+        for i in strict_range(shnum):
             raw.append(struct.unpack_from('<IIQQQQIIQQ', data,
                                           shoff + i * shes))
         stroff, strsz = raw[shstrndx][4], raw[shstrndx][5]
@@ -136,7 +148,7 @@ class Elf:
         count = struct.unpack_from('<I', hdr, 8)[0]
         out = []
         i = 12
-        for _ in range(count):
+        for _ in strict_range(count):
             init = hva + struct.unpack_from('<i', hdr, i)[0]
             frel = struct.unpack_from('<i', hdr, i + 4)[0]
             i += 8
@@ -170,7 +182,7 @@ class Elf:
             raise ValueError('dynsym string table escapes ELF image')
         send = soff + ssz
         out = []
-        for i in range(dsz // 24):
+        for i in strict_range(dsz // 24):
             nm, *_rest, _val, _sz = struct.unpack_from(
                 '<IBBHQQ', self.data, doff + i * 24)
             if nm >= ssz:
@@ -188,7 +200,7 @@ class Elf:
             if sec not in self.sections:
                 continue
             rva, roff, rsz = self.sections[sec]
-            for i in range(rsz // 24):
+            for i in strict_range(rsz // 24):
                 off, info, add = struct.unpack_from(
                     '<QQq', self.data, roff + i * 24)
                 out[off] = (info & 0xffffffff, info >> 32, add)
@@ -199,13 +211,13 @@ class Elf:
         rela = self.relas()
         if slot not in rela:
             return {'kind': 'file_value',
-                    'value': hex(struct.unpack(
+                    'value': strict_hex(struct.unpack(
                         '<Q', self.read(slot, 8))[0])}
         typ, sym, add = rela[slot]
         if typ == 8:
             b = self.body_of(add)
-            return {'kind': 'RELATIVE', 'target': hex(add),
-                    'body': [hex(b[0]), hex(b[1])] if b else None}
+            return {'kind': 'RELATIVE', 'target': strict_hex(add),
+                    'body': [strict_hex(b[0]), strict_hex(b[1])] if b else None}
         name = self._syms[sym] if sym < len(self._syms) else str(sym)
         return {'kind': {6: 'GLOB_DAT', 7: 'JUMP_SLOT'}.get(typ, str(typ)),
                 'symbol': name}
@@ -223,7 +235,7 @@ def analyze(data):
     for name, anchor in BODY_ANCHORS.items():
         s, e = elf.body_of(anchor)
         bodies[name] = {
-            'start': hex(s), 'end': hex(e), 'bytes': e - s,
+            'start': strict_hex(s), 'end': strict_hex(e), 'bytes': e - s,
             'sha256': hashlib.sha256(elf.read(s, e - s)).hexdigest(),
         }
     rec['bodies'] = bodies
@@ -231,9 +243,9 @@ def analyze(data):
     # ---- global born state ----
     born = elf.read(GLOBAL, 0x20)
     rec['global_state'] = {
-        'address': hex(GLOBAL),
+        'address': strict_hex(GLOBAL),
         'born_bytes': born.hex(),
-        'once_word': hex(struct.unpack_from('<Q', born, 0x18)[0]),
+        'once_word': strict_hex(struct.unpack_from('<Q', born, 0x18)[0]),
         'value_words_zero': born[:0x18] == b'\0' * 0x18,
     }
 
@@ -268,19 +280,19 @@ def analyze(data):
             if start is not None:
                 site = tva + start
                 body = elf.body_of(site)
-                out.append({'site': hex(site),
-                            'body': hex(body[0]) if body else None})
+                out.append({'site': strict_hex(site),
+                            'body': strict_hex(body[0]) if body else None})
         return out
 
     census = {}
     for off in (0x00, 0x04, 0x08, 0x10, 0x18):
-        census[hex(off)] = verified_sites(GLOBAL + off)
+        census[strict_hex(off)] = verified_sites(GLOBAL + off)
     rec['absolute_census'] = census
     rec['neighbor_xadd_sites'] = verified_sites(NEIGHBOR)
 
     # imm64 occurrences of any global address inside .text
     imm = {}
-    for addr in range(GLOBAL, GLOBAL_END):
+    for addr in strict_range(GLOBAL, GLOBAL_END):
         pat = struct.pack('<Q', addr)
         n = 0
         start = 0
@@ -290,14 +302,14 @@ def analyze(data):
                 break
             n += 1
             start = j + 1
-        imm[hex(addr)] = n
+        imm[strict_hex(addr)] = n
     rec['imm64_census'] = imm
 
     # ---- E8 direct-call census (vectorised) ----
     def e8_callers(target):
         idx = np.nonzero(b[:-4] == 0xe8)[0].astype(np.int64)
         tg = tva + idx + 5 + disp[idx + 1].astype(np.int64)
-        return sorted(hex(tva + int(i)) for i in idx[tg == target])
+        return sorted(strict_hex(tva + int(i)) for i in idx[tg == target])
 
     rec['e8_callers'] = {
         'entry_init': e8_callers(BODY_ANCHORS['entry_init']),
@@ -317,18 +329,18 @@ def analyze(data):
     for i in idx[tg == GOT_SLOTS['send']]:
         site = tva + int(i)
         body = elf.body_of(site)
-        ff15.append({'site': hex(site),
-                     'body': hex(body[0]) if body else None})
+        ff15.append({'site': strict_hex(site),
+                     'body': strict_hex(body[0]) if body else None})
     rec['send_call_sites'] = sorted(ff15, key=lambda d: d['site'])
 
     # ---- wake vtable ----
     vt = {}
     for i in range(6):
         slot = WAKE_VTABLE + 8 * i
-        vt[hex(8 * i)] = elf.resolve(slot)
-    rec['wake_vtable'] = {'base': hex(WAKE_VTABLE), 'slots': vt}
+        vt[strict_hex(8 * i)] = elf.resolve(slot)
+    rec['wake_vtable'] = {'base': strict_hex(WAKE_VTABLE), 'slots': vt}
     rec['wake_vtable_refs'] = verified_sites(WAKE_VTABLE)
-    rec['wake_byte'] = {'address': hex(WAKE_BYTE),
+    rec['wake_byte'] = {'address': strict_hex(WAKE_BYTE),
                         'value': elf.read(WAKE_BYTE, 1).hex()}
 
     # ---- byte pins ----

@@ -9,6 +9,16 @@ conditional jump of each body and checks that the comparison catches the change,
 runs deliberately wrong reconstructions as negative controls. The target is read, never
 executed. Every number in the output comes from ELF bytes or from these runs.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_isinstance_int(value):
+    return isinstance(value, int) and not isinstance(value, bool)
 import argparse
 import copy
 import hashlib
@@ -144,7 +154,7 @@ def body_constants(image, start):
 def jcc_sites(image, start):
     rows = []
     for insn in body_insns(image, start)[2]:
-        if isinstance(insn.key, int) and 0x70 <= insn.key <= 0x7F:
+        if strict_isinstance_int(insn.key) and 0x70 <= insn.key <= 0x7F:
             rows.append((insn.va, insn.off + insn.size - 2))
         elif isinstance(insn.key, tuple) and len(insn.key) == 2 and insn.key[0] == 0x0F and 0x80 <= insn.key[1] <= 0x8F:
             rows.append((insn.va, insn.off + insn.size - 5))
@@ -260,7 +270,7 @@ class Machine(cpu.Machine):
 
     def bytes_at(self, at, n):
         out = []
-        for i in range(n):
+        for i in strict_range(n):
             b = self.mem.get(at + i)
             out.append(None if b is None else b)
         return out

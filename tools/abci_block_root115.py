@@ -4,6 +4,18 @@
 The x86 recognizers deliberately accept only the fixed forms in this packet.
 This is static analysis: it does not execute the input or invoke other tools.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
 import argparse
 import bisect
 import csv
@@ -368,7 +380,7 @@ def parse_relocations(image):
     if s is None or s['type'] == 8 or s['size'] % 24:
         raise ValueError('invalid relocation table')
     out = {}
-    for off in range(s['offset'], s['offset'] + s['size'], 24):
+    for off in strict_range(s['offset'], s['offset'] + s['size'], 24):
         slot, info, addend = struct.unpack_from('<QQq', image.data, off)
         out.setdefault(slot, []).append((info, addend, off))
     return out
@@ -394,9 +406,9 @@ def check_windows(image):
         containing = [f for f in image.fdes.values() if f['start'] <= start < end <= f['end']]
         if len(containing) != 1:
             raise ValueError('window outside unique selected FDE: ' + label)
-        rows.append({'label': label, 'start_va': hex(start), 'end_va': hex(end),
-                     'file_offset': hex(image.offset(start, end - start, executable=True)),
-                     'fde_start': hex(containing[0]['start']), 'bytes_hex': body.hex(),
+        rows.append({'label': label, 'start_va': strict_hex(start), 'end_va': strict_hex(end),
+                     'file_offset': strict_hex(image.offset(start, end - start, executable=True)),
+                     'fde_start': strict_hex(containing[0]['start']), 'bytes_hex': body.hex(),
                      'sha256': expected})
     return rows
 
@@ -432,18 +444,18 @@ def decode_transfer(image, va, expected_kind):
         raise ValueError('unexpected transfer kind')
     if target < 0 or target >= 1 << 64:
         raise ValueError('transfer target outside address space')
-    row = {'site_va': hex(va), 'file_offset': hex(image.offset(va, length, executable=True)),
+    row = {'site_va': strict_hex(va), 'file_offset': strict_hex(image.offset(va, length, executable=True)),
            'bytes_hex': raw[:length].hex(), 'kind': kind, 'target_type': dest_type,
-           'target': hex(target)}
+           'target': strict_hex(target)}
     if dest_type == 'va':
         image.offset(target, 1, executable=True)
         f = image.containing_fde(target)
-        row['target_fde'] = hex(f['start']) if f else None
+        row['target_fde'] = strict_hex(f['start']) if f else None
     elif dest_type == 'slot':
         reloc = relative_relocation(image, target)
         image.offset(reloc['addend'], 1, executable=True)
-        row['resolved_addend'] = hex(reloc['addend'])
-        row['relocation_file_offset'] = hex(reloc['file_offset'])
+        row['resolved_addend'] = strict_hex(reloc['addend'])
+        row['relocation_file_offset'] = strict_hex(reloc['file_offset'])
     return row
 
 
@@ -493,15 +505,15 @@ def captures(image):
         pos += 15
     need(pos == 0x4e34795, 'capture stream did not end at allocation')
     ordered = sorted(result)
-    need(ordered == list(range(first_offset, first_offset + 8 * len(result), 8)),
+    need(ordered == list(strict_range(first_offset, first_offset + 8 * len(result), 8)),
          'capture stack slots are not contiguous')
     rows = []
     for index, dest in enumerate(ordered):
         c = result[dest]
-        rows.append({'index': index, 'stack_offset': hex(dest),
-                     'state_offset': hex(c['state_offset']), 'store_va': hex(c['site']),
-                     'store_file_offset': hex(image.offset(c['site'], 8, executable=True)),
-                     'lea_va': '' if c['lea_site'] is None else hex(c['lea_site'])})
+        rows.append({'index': index, 'stack_offset': strict_hex(dest),
+                     'state_offset': strict_hex(c['state_offset']), 'store_va': strict_hex(c['site']),
+                     'store_file_offset': strict_hex(image.offset(c['site'], 8, executable=True)),
+                     'lea_va': '' if c['lea_site'] is None else strict_hex(c['lea_site'])})
     return rows
 
 
@@ -546,7 +558,7 @@ def parse_descriptor_stream(image, capture_rows):
     need(len(capture_rows) >= count, 'not enough capture slots')
     group_size = len(capture_rows) - count + 1
     rows = []
-    for index in range(count):
+    for index in strict_range(count):
         in_offset, desc_offset = 0x10 + index * 16, 0x18 + index * 16
         need(in_offset in stack and desc_offset in stack, 'missing descriptor pair')
         source, source_site = stack[in_offset]
@@ -568,13 +580,13 @@ def parse_descriptor_stream(image, capture_rows):
         image.offset(visit['addend'], 1, executable=True)
         image.offset(create['addend'], 1, executable=True)
         rows.append({'index': index, 'capture_index': capture_index, 'state_offset': state_offset,
-                     'source_store_va': hex(source_site), 'descriptor_store_va': hex(desc_site),
-                     'descriptor_va': hex(table), 'descriptor_file_offset': hex(image.offset(table, 40)),
+                     'source_store_va': strict_hex(source_site), 'descriptor_store_va': strict_hex(desc_site),
+                     'descriptor_va': strict_hex(table), 'descriptor_file_offset': strict_hex(image.offset(table, 40)),
                      'size': size, 'alignment': align,
-                     'visit_target_va': hex(visit['addend']),
-                     'visit_relocation_file_offset': hex(visit['file_offset']),
-                     'create_target_va': hex(create['addend']),
-                     'create_relocation_file_offset': hex(create['file_offset'])})
+                     'visit_target_va': strict_hex(visit['addend']),
+                     'visit_relocation_file_offset': strict_hex(visit['file_offset']),
+                     'create_target_va': strict_hex(create['addend']),
+                     'create_relocation_file_offset': strict_hex(create['file_offset'])})
     return rows, count, allocation_size, group_size
 
 
@@ -602,10 +614,10 @@ def location_rows(image):
         need(0 < length <= 1024 and line > 0 and column > 0, 'invalid Location fields')
         path = image.read(reloc['addend'], length)
         need(path.endswith(suffix.encode('ascii')), 'Location path suffix mismatch')
-        rows.append({'label': label, 'reference_va': hex(ref), 'location_va': hex(address),
-                     'location_file_offset': hex(image.offset(address, 24)),
-                     'relocation_file_offset': hex(reloc['file_offset']),
-                     'path_va': hex(reloc['addend']), 'path_length': length,
+        rows.append({'label': label, 'reference_va': strict_hex(ref), 'location_va': strict_hex(address),
+                     'location_file_offset': strict_hex(image.offset(address, 24)),
+                     'relocation_file_offset': strict_hex(reloc['file_offset']),
+                     'path_va': strict_hex(reloc['addend']), 'path_length': length,
                      'path_suffix': suffix, 'line': line, 'column': column})
     return rows
 
@@ -679,9 +691,9 @@ def constants(image, count, alloc_size, group_size):
     need(flag_store[:2] == bytes.fromhex('8898'), 'engine flag store changed')
     flag_offset = struct.unpack_from('<I', flag_store, 2)[0]
     return {
-        'test_multiplier_le_u64': hex(magic), 'rotate_bits': shift,
-        'unsigned_limit': hex(threshold), 'derived_divisor': divisor,
-        'inverse_mod_2_64': hex(pow(magic, -1, 1 << 64)),
+        'test_multiplier_le_u64': strict_hex(magic), 'rotate_bits': shift,
+        'unsigned_limit': strict_hex(threshold), 'derived_divisor': divisor,
+        'inverse_mod_2_64': strict_hex(pow(magic, -1, 1 << 64)),
         'capture_records': count, 'capture_group_pointers': group_size,
         'result_slot_allocation_bytes': alloc_size,
         'result_slot_stride_bytes': alloc_size // count,
@@ -692,11 +704,11 @@ def constants(image, count, alloc_size, group_size):
         'leaf_input_bytes': input_size, 'leaf_hex_bytes': output_size,
         'leaf_hex_prefix': prefix.decode('ascii'),
         'leaf_hex_alphabet_va': hex(0x455d40), 'leaf_hex_alphabet': alphabet.decode('ascii'),
-        'leaf_string_tag': hex(string_tag), 'leaf_preimage_bytes': output_size + 2,
-        'item_counter_first_offset': hex(first_offset), 'item_counter_second_offset': hex(second_offset),
-        'item_counter_second_tag_u16': hex(tag_value),
-        'begin_counter_offset': hex(begin_height[3]),
-        'engine_result_flag_offset': hex(flag_offset),
+        'leaf_string_tag': strict_hex(string_tag), 'leaf_preimage_bytes': output_size + 2,
+        'item_counter_first_offset': strict_hex(first_offset), 'item_counter_second_offset': strict_hex(second_offset),
+        'item_counter_second_tag_u16': strict_hex(tag_value),
+        'begin_counter_offset': strict_hex(begin_height[3]),
+        'engine_result_flag_offset': strict_hex(flag_offset),
     }
 
 
@@ -829,9 +841,9 @@ def upper_projection(image):
         need(raw.startswith(prefix), 'projection instruction changed: ' + label)
         value = int.from_bytes(raw[len(prefix):], 'little') if length else 0
         values[label] = value
-        rows.append({'label': label, 'instruction_va': hex(va),
-                     'file_offset': hex(image.offset(va, len(raw), executable=True)),
-                     'bytes_hex': raw.hex(), 'decoded_offset': hex(value)})
+        rows.append({'label': label, 'instruction_va': strict_hex(va),
+                     'file_offset': strict_hex(image.offset(va, len(raw), executable=True)),
+                     'bytes_hex': raw.hex(), 'decoded_offset': strict_hex(value)})
     v = values
     need(v['owner_context'] + v['context_state_slot'] == v['owner_state_slot'],
          'state-pointer offset does not join')
@@ -851,12 +863,12 @@ def upper_projection(image):
         need(v[chain[0]] == v[chain[1]], 'projection stack offsets do not join')
     need(v['output_store_first'] == 0 and v['output_store_second'] == 16,
          'output stores do not join')
-    facts = {'input_to_owner_offset': hex(v['input_owner']),
-             'owner_to_context_offset': hex(v['owner_context']),
-             'context_to_state_pointer_offset': hex(v['context_state_slot']),
-             'owner_to_state_pointer_offset': hex(v['owner_state_slot']),
-             'engine_result_stack_offset': hex(v['engine_result_stack']),
-             'engine_result_fragment_offset': hex(v['load_fragment_first'] - v['engine_result_stack']),
+    facts = {'input_to_owner_offset': strict_hex(v['input_owner']),
+             'owner_to_context_offset': strict_hex(v['owner_context']),
+             'context_to_state_pointer_offset': strict_hex(v['context_state_slot']),
+             'owner_to_state_pointer_offset': strict_hex(v['owner_state_slot']),
+             'engine_result_stack_offset': strict_hex(v['engine_result_stack']),
+             'engine_result_fragment_offset': strict_hex(v['load_fragment_first'] - v['engine_result_stack']),
              'fragment_bytes': 16 + 8, 'outer_result_fragment_offset': v['output_store_first'],
              'condition': 'selected normal return and intervening calls preserve recorded stack slots'}
     return rows, facts
@@ -867,10 +879,10 @@ def function_rows(image):
     for label, start in FUNCTIONS:
         f = image.fdes[start]
         body = image.read(start, f['end'] - start, executable=True)
-        out.append({'label': label, 'start_va': hex(start), 'end_va': hex(f['end']),
-                    'file_offset': hex(image.offset(start, len(body), executable=True)),
-                    'fde_va': hex(f['fde']), 'cie_va': hex(f['cie']),
-                    'lsda_va': None if f['lsda'] is None else hex(f['lsda']),
+        out.append({'label': label, 'start_va': strict_hex(start), 'end_va': strict_hex(f['end']),
+                    'file_offset': strict_hex(image.offset(start, len(body), executable=True)),
+                    'fde_va': strict_hex(f['fde']), 'cie_va': strict_hex(f['cie']),
+                    'lsda_va': None if f['lsda'] is None else strict_hex(f['lsda']),
                     'length': len(body), 'body_hex': body.hex(),
                     'sha256': hashlib.sha256(body).hexdigest()})
     return out

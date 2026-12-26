@@ -1,5 +1,11 @@
 #!/usr/bin/env python3
 """Static, digest-bound RE-001 ring-span leaf evidence. Python 3.10+, stdlib only."""
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
 import argparse
 import hashlib
 import json
@@ -183,7 +189,7 @@ def collect(m):
     slot=0x646e990; location=m[slot-0x2000:slot-0x2000+24]
     need(location==bytes.fromhex('00000000000000001700000000000000aa02000001000000'), 'location changed')
     hits=[]
-    for p in range(0x6be8,0x6be8+0x163cc8,24):
+    for p in strict_range(0x6be8, 0x6be8+0x163cc8, 24):
         addr, info, addend=struct.unpack_from('<QQq',m,p)
         if addr==slot: hits.append((info,addend,p))
     need(len(hits)==1 and hits[0][0]==8, 'location relocation changed')

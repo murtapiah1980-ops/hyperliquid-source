@@ -63,6 +63,12 @@ raw scans and every E8 site is re-validated as an instruction
 start inside its containing FDE.
 """
 
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
 import hashlib
 import json
 import os
@@ -411,7 +417,7 @@ def relative_relocations(data):
         if section['name'] == '.rela.dyn':
             blob = data[section['offset']:
                         section['offset'] + section['size']]
-            for cursor in range(0, len(blob), 24):
+            for cursor in strict_range(0, len(blob), 24):
                 offset, info, addend = struct.unpack_from(
                     '<QQq', blob, cursor)
                 if info & 0xFFFFFFFF == 8:  # R_X86_64_RELATIVE

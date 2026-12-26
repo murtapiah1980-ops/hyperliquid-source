@@ -10,6 +10,10 @@ the shared offline x86-64 core copied below; the second part (after the marker) 
     python3 tools/action_wire_signing_digest_115.py --out research/work-items/action-wire-signing-digest-115
 """
 
+
+def _strict_zip(*iterables):
+    return zip(*iterables, strict=True)
+
 import bisect
 import hashlib
 import math
@@ -2051,7 +2055,7 @@ def probe(rig, row):
         return dict(name=name, encode=encode, fields=fields, status="too-few-values", steps=steps)
     value_groups = value_groups[start:]
     layout = []
-    for (fname, ftype), reads in zip(fields, value_groups):
+    for (fname, ftype), reads in _strict_zip(fields, value_groups):
         seen, low = cover(reads)
         if not seen:
             return dict(name=name, encode=encode, fields=fields, status="field-without-reads:" + fname, steps=steps)
@@ -2157,7 +2161,7 @@ MUTANTS = {}
 def reference_digest(encode, fields, values, chain_id, mutant=None):
     """EIP-712 digest: keccak(0x1901 | domainSeparator | hashStruct) with the wrapper's fixed domain."""
     ftypes = [t for _, t in fields]
-    words = [field_word(t, v) for t, v in zip(ftypes, values)]
+    words = [field_word(t, v) for t, v in _strict_zip(ftypes, values)]
     domain, prefix, enc = domain_separator(chain_id), b"\x19\x01", encode
     if mutant == "domain-name":
         domain = domain_separator(chain_id, name=DOMAIN_NAME[:-1])
@@ -2178,7 +2182,7 @@ def reference_digest(encode, fields, values, chain_id, mutant=None):
     elif mutant == "string-not-hashed" and values and isinstance(values[0], bytes):
         words[0] = values[0].ljust(32, b"\0")[:32]
     elif mutant == "uint-little-endian":
-        words = [w[::-1] if t in ("uint64", "uint32") else w for w, t in zip(words, ftypes)]
+        words = [w[::-1] if t in ("uint64", "uint32") else w for w, t in _strict_zip(words, ftypes)]
     elif mutant == "type-string-no-prefix":
         enc = encode[len(PREFIX):]
     elif mutant == "struct-hash-only":

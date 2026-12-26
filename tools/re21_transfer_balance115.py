@@ -17,6 +17,10 @@ programs, the binary is never executed) and compares every case with one pure-Py
 the map hash and the probe.  Negative controls show that wrong reconstructions and corrupted code bytes are
 detected.
 """
+
+
+def _strict_zip(*iterables):
+    return zip(*iterables, strict=True)
 import argparse
 import hashlib
 import json
@@ -1220,7 +1224,7 @@ def setup(m, c):
 def run_case(m, c):
     m.reset()
     events, slots = setup(m, c)
-    for k, v in zip((3, 12, 13, 14, 15, 5), SAVED):
+    for k, v in _strict_zip((3, 12, 13, 14, 15, 5), SAVED):
         m.regs[k] = v
     m.regs[7], m.regs[6], m.regs[2], m.regs[1] = STATE_AT, FROM_AT, TO_AT, VAL_AT
     if c["same_ptr"]:
@@ -1542,7 +1546,7 @@ def trace_run(m, c):
             mc.regs[r] = 0xc1c1_c1c1_c1c1_c1c1
     m.stubs = {m.image.word(ALLOC_SLOT): alloc, m.image.word(ALLOC_FAIL60): "alloc-fail-60",
                m.image.word(ALLOC_FAIL20): "alloc-fail-20", m.image.word(VGROW_SLOT): vgrow}
-    for k, v in zip((3, 12, 13, 14, 15, 5), SAVED):
+    for k, v in _strict_zip((3, 12, 13, 14, 15, 5), SAVED):
         m.regs[k] = v
     m.regs[7], m.regs[6], m.regs[2], m.regs[1] = SINK_AT, FROM_AT, TO_AT, VAL_AT
     got = {}

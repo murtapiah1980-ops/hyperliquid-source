@@ -53,6 +53,12 @@ XXH3_64bits(b"", 0) = 0x2d06800538d394c2 and XXH3_64bits(b"a", 0) =
 secret / seed 0.
 """
 
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
 import argparse
 import hashlib
 import json
@@ -318,11 +324,11 @@ def generate_cases():
             elif i % 4 == 1:
                 data = b"\xff" * length
             elif i % 4 == 2:
-                data = bytes((j * 7 + 3) & 0xFF for j in range(length))
+                data = bytes((j * 7 + 3) & 0xFF for j in strict_range(length))
             else:
-                data = bytes(rng.randrange(256) for _ in range(length))
+                data = bytes(rng.randrange(256) for _ in strict_range(length))
         else:
-            data = bytes(rng.randrange(256) for _ in range(length))
+            data = bytes(rng.randrange(256) for _ in strict_range(length))
         if i % 2 == 0:
             secret = secrets[(i // 2) % len(secrets)]
             cases.append({"function": "withSecret", "length": length,

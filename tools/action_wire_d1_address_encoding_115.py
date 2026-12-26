@@ -1,5 +1,11 @@
 #!/usr/bin/env python3
 """Bind the node #115 d1 signing callback slot to the address-encoding field."""
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
 import argparse
 import hashlib
 import json
@@ -128,12 +134,12 @@ def extract(data, *, expected_digest=TARGET_SHA256):
     for va, witness in TEXT_WITNESSES.items():
         raw = read_at(data, text, va, len(bytes.fromhex(witness)))
         require(raw.hex() == witness, f'instruction witness mismatch at {va:#x}: {raw.hex()}')
-        instruction_evidence[hex(va)] = raw.hex()
+        instruction_evidence[strict_hex(va)] = raw.hex()
     literal_evidence = {}
     for va, expected in RODATA_WITNESSES.items():
         raw = read_at(data, rodata, va, len(expected))
         require(raw == expected, f'rodata witness mismatch at {va:#x}: {raw!r}')
-        literal_evidence[hex(va)] = raw.decode('ascii')
+        literal_evidence[strict_hex(va)] = raw.decode('ascii')
 
     schema_path = ROOT / 'research/work-items/action-wire-typed-data-structs-115/eip712.tsv'
     schema_rows = [line.split('\t') for line in schema_path.read_text(encoding='utf-8').splitlines()]
@@ -149,7 +155,7 @@ def extract(data, *, expected_digest=TARGET_SHA256):
         'target': {'release': 115, 'size': len(data), 'sha256': digest,
                    'coordinate': 'ELF virtual address'},
         'scope': 'field identity and typed-data handoff for the unresolved d1 action-method callback at variant-input+0x60',
-        'fdes': [{'start': hex(a), 'end': hex(b), 'bytes': b - a}
+        'fdes': [{'start': strict_hex(a), 'end': strict_hex(b), 'bytes': b - a}
                  for a, b in sorted(EXPECTED_FDES.items())],
         'observations': [
             {'address': '0x240f185', 'fact': 'the serializer context supplies the next field call with 20-byte name at 0x5ed61a and value words from context+0x50/+0x58; the bytes spell destinationRecipient'},

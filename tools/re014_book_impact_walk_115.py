@@ -14,6 +14,12 @@ three bodies is flipped to show the comparison can tell, and deliberately wrong 
 caught. No objdump or readelf output is parsed, and the binary is never executed. Standard library only.
 """
 
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
 import argparse
 import hashlib
 import json
@@ -147,7 +153,7 @@ def case_levels(rng, profile, kind):
     count = rng.between(0, 7) if rng.below(12) else rng.between(8, 11)
     keys = set()
     rows = []
-    for _ in range(count):
+    for _ in strict_range(count):
         key = magnitude(rng, profile, 60, 10 ** 6, 1 << 40)
         if profile == 3 and rng.below(4) == 0:
             key = rng.pick(SPECIAL)
@@ -158,7 +164,7 @@ def case_levels(rng, profile, kind):
         ordered = sorted(keys, key=signed)
     else:
         ordered = list(keys)
-        for at in range(len(ordered) - 1, 0, -1):
+        for at in strict_range(len(ordered) - 1, 0, -1):
             swap = rng.below(at + 1)
             ordered[at], ordered[swap] = ordered[swap], ordered[at]
         if rng.below(2):
@@ -173,7 +179,7 @@ def case_levels(rng, profile, kind):
         if head + chain >= MAX_ARENA:
             rows.append((key, 1, MAX_ARENA + 5 if rng.below(2) else 0))
             continue
-        for link in range(chain):
+        for link in strict_range(chain):
             last = link == chain - 1
             size = magnitude(rng, profile, 30, 10 ** 6, 1 << 24)
             if profile == 3 and rng.below(6) == 0:
@@ -329,7 +335,7 @@ def tree_bounds(height):
 def split_total(total, parts, low, high, rng):
     sizes = [low] * parts
     extra = total - low * parts
-    for _ in range(extra):
+    for _ in strict_range(extra):
         while True:
             at = rng.below(parts)
             if sizes[at] < high:
@@ -358,7 +364,7 @@ def tree_height(total, rng):
 
 def tree_inorder(node, out, path):
     """Append (node object, slot) pairs in key order."""
-    for slot in range(node["len"]):
+    for slot in strict_range(node["len"]):
         if node["kids"]:
             tree_inorder(node["kids"][slot], out, path)
         out.append((node, slot))
@@ -510,7 +516,7 @@ class Harness:
         machine = self.machine
         machine.real = frozenset()
         seen = []
-        for _ in range(count + 2):
+        for _ in strict_range(count + 2):
             value = machine.run(NEXT, {RDI: HEAP + STATE})
             if value == 0:
                 seen.append(None)
@@ -657,7 +663,7 @@ def pick_target(case, rng, profile):
 def next_case(index):
     rng = Rng(index + 50000)
     count = rng.between(0, 60) if rng.below(3) else rng.between(0, 11)
-    rows = [(rng.u64(), 1, index) for _ in range(count)]
+    rows = [(rng.u64(), 1, index) for _ in strict_range(count)]
     rows.sort(key=lambda row: signed(row[0]))
     tree = build_tree(count, rng) if count else (None, 0, [], [])
     return {"label": "next-%05d" % index, "rows": rows, "tree": tree}
@@ -804,7 +810,7 @@ def byte_mutants(image):
 
 
 def probe_sets(count):
-    walk = [walk_case(index, "btree" if index % 2 else "deque") for index in range(count)]
+    walk = [walk_case(index, "btree" if index % 2 else "deque") for index in strict_range(count)]
     return walk
 
 
@@ -941,7 +947,7 @@ def generate(walks, nexts, scales, probe, sample):
     mismatches = []
     classes = {}
     sample_rows = {"walk": [], "next": [], "scale": []}
-    for index in range(walks):
+    for index in strict_range(walks):
         kind = "btree" if index % 2 else "deque"
         case = walk_case(index, kind)
         message = compare_walk(harness, case)
@@ -953,7 +959,7 @@ def generate(walks, nexts, scales, probe, sample):
         digest.update(line.encode() + b"\n")
         if index % sample == 0:
             sample_rows["walk"].append(line)
-    for index in range(nexts):
+    for index in strict_range(nexts):
         case = next_case(index)
         message = compare_next(harness, case)
         if message:
@@ -963,7 +969,7 @@ def generate(walks, nexts, scales, probe, sample):
         digest.update(line.encode() + b"\n")
         if index % sample == 0:
             sample_rows["next"].append(line)
-    for index in range(scales):
+    for index in strict_range(scales):
         case = scale_case(index)
         message = compare_scale(harness, case)
         if message:
@@ -984,7 +990,7 @@ def generate(walks, nexts, scales, probe, sample):
     pool_scale = [scale_case(index) for index in range(300)]
     controls = run_variant_controls(harness, pool_walk, pool_next, pool_scale)
     controls += run_input_controls(image, harness, pool_walk, pool_next)
-    walk_probe = [pool_walk[index] for index in range(0, 3000, max(1, 3000 // probe))][:probe]
+    walk_probe = [pool_walk[index] for index in strict_range(0, 3000, max(1, 3000 // probe))][:probe]
     mutants = run_byte_mutants(image, seen, walk_probe, pool_next[:150], pool_scale[:150])
     coverage = []
     for name, start in FUNCTIONS:

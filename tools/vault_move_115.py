@@ -20,6 +20,34 @@ per-address record (u64 total, i64 net, 12 aux bytes) and left the balance word 
 `model` is the reconstruction. A concrete x86-64 evaluator runs the real bytes of the body and of 0x421a3c0, 0x421a520,
 0x14ca350 and 0x45578e0; the other callees are recording contract stubs. The binary is never executed.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
+
+
+def strict_bin(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_bin() refuses bool packet integers")
+    return bin(value)
+
+
+def strict_abs(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_abs() refuses bool packet integers")
+    return abs(value)
+
+
+def strict_isinstance_int(value):
+    return isinstance(value, int) and not isinstance(value, bool)
 import argparse
 import hashlib
 import json
@@ -100,7 +128,7 @@ class Image:
                        if s["type"] != 8 and s["address"] and s["size"]]
         rela = next(s for s in self.secs if s["name"] == ".rela.dyn")
         self.relative, self.imports = {}, {}
-        for pos in range(rela["offset"], rela["offset"] + rela["size"], 24):
+        for pos in strict_range(rela["offset"], rela["offset"] + rela["size"], 24):
             where, info, addend = struct.unpack_from("<QQq", data, pos)
             if info & 0xffffffff == 8:
                 self.relative[where] = addend & M64
@@ -479,7 +507,7 @@ class Machine:
     def flags_logic(self, res, size):
         res &= (1 << size) - 1
         self.zf, self.sf, self.cf, self.of = res == 0, bool(res >> (size - 1)), False, False
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0
         return res
 
     def flags_shift(self, a, res, size, count, kind):
@@ -509,7 +537,7 @@ class Machine:
         hb = size - 1
         self.of = (a >> hb) == (b >> hb) and (res >> hb) != (a >> hb)
         self.zf, self.sf = res == 0, bool(res >> (size - 1))
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0
         return res
 
     def flags_adc(self, a, b, size):
@@ -519,7 +547,7 @@ class Machine:
         hb = size - 1
         self.of = ((a >> hb) & 1) == ((b >> hb) & 1) and (res >> hb) != ((a >> hb) & 1)
         self.zf, self.sf = res == 0, bool(res >> hb)
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0
         return res
 
     def flags_sbb(self, a, b, size):
@@ -529,7 +557,7 @@ class Machine:
         hb = size - 1
         self.of = ((a >> hb) & 1) != ((b >> hb) & 1) and (res >> hb) != ((a >> hb) & 1)
         self.zf, self.sf = res == 0, bool(res >> hb)
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0
         return res
 
     def flags_sub(self, a, b, size):
@@ -538,7 +566,7 @@ class Machine:
         hb = size - 1
         self.of = (a >> hb) != (b >> hb) and (res >> hb) != (a >> hb)
         self.zf, self.sf = res == 0, bool(res >> (size - 1))
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0
         return res
 
     def cond(self, code, va):
@@ -705,7 +733,7 @@ class Machine:
                     num, den = self.regs[0] & 0xFFFF, a
                     if kind == 7:
                         num, den = sx(num, 16), sx(a, 8)
-                    q = abs(num) // abs(den)
+                    q = strict_abs(num) // strict_abs(den)
                     if (num < 0) != (den < 0):
                         q = -q
                     r = num - q * den
@@ -717,7 +745,7 @@ class Machine:
                     den = a
                     if kind == 7:
                         num, den = sx(num, 2 * w), sx(a, w)
-                    q = abs(num) // abs(den)
+                    q = strict_abs(num) // strict_abs(den)
                     if (num < 0) != (den < 0):
                         q = -q
                     r = num - q * den
@@ -1423,7 +1451,7 @@ class Machine:
             # destination width yields the indefinite integer.
             d = bdouble(self.sse_src(f, va, 8))
             lim = 1 << (size - 1)
-            rounded = round(d) if d == d and abs(d) != float("inf") else None
+            rounded = round(d) if d == d and strict_abs(d) != float("inf") else None
             v = rounded if rounded is not None and -lim <= rounded < lim else lim
             self.set_reg(dst, size, v, f)
         elif op == 0x0f2e and f["p66"]:  # ucomisd
@@ -1670,9 +1698,9 @@ def build_set(arena, st, keys, h):
         nd = arena.buf(ptr)
         put(nd, 0, 8, parent)
         put(nd, 0xe4, 2, pidx)
-        if isinstance(p, int):
+        if strict_isinstance_int(p):
             put(nd, 0xe6, 2, p)
-            for i in range(p):
+            for i in strict_range(p):
                 nd[8 + 20 * i:28 + 20 * i] = keys[pos[0]]
                 pos[0] += 1
             return ptr
@@ -1706,9 +1734,9 @@ def build_map(arena, st, items, h):
         nd = arena.buf(ptr)
         put(nd, 0x210, 8, parent)
         put(nd, 0x2f4, 2, pidx)
-        if isinstance(p, int):
+        if strict_isinstance_int(p):
             put(nd, 0x2f6, 2, p)
-            for i in range(p):
+            for i in strict_range(p):
                 put_kv(nd, ptr, i)
             return ptr
         put(nd, 0x2f6, 2, len(p) - 1)
@@ -1757,7 +1785,7 @@ def value_of(c, addr):
     """The `value` callee: a deterministic signed value per address (the case draws scale and seed)."""
     h = hashlib.sha256(c["vseed"] + addr).digest()
     base = int.from_bytes(h[:8], "little") % 2000001 - 1000000
-    v = (abs(base) if c["vpos"] else base) * c["vscale"]
+    v = (strict_abs(base) if c["vpos"] else base) * c["vscale"]
     return max(-(1 << 63), min((1 << 63) - 1, v))
 
 
@@ -1904,7 +1932,7 @@ def leader_share(lay, r12, weight, mut):
     else:
         x1 = x
     if "no-clamp" in mut:
-        x1 = x if x == x and abs(x) != float("inf") else 0.0
+        x1 = x if x == x and strict_abs(x) != float("inf") else 0.0
     if x1 > k["cap"]:
         q = (1 << 63) - 1
     elif x1 != x1:
@@ -1914,7 +1942,7 @@ def leader_share(lay, r12, weight, mut):
     else:
         q = int(x1)
     if "cast-round" in mut:
-        q = int(round(x1)) if abs(x1) < 2.0 ** 62 else q
+        q = int(round(x1)) if strict_abs(x1) < 2.0 ** 62 else q
     return float(q) / k["scale"]
 
 
@@ -2016,7 +2044,7 @@ def model(c, lay, mut=frozenset()):
             return reject(2)
     calls.append(("avail", "ctx", key))
     if amount < 0 and "neg-no-panic" not in mut:
-        return done("panic:" + ":".join(hex(x) for x in (lay.panic["negative-amount"], lay.fmt[0], lay.fmt[1],
+        return done("panic:" + ":".join(strict_hex(x) for x in (lay.panic["negative-amount"], lay.fmt[0], lay.fmt[1],
                                                          lay.fmt[2])))
     if (c["avail"] < amount) if "avail-le" not in mut else (c["avail"] <= amount):
         if "log-skip" not in mut:
@@ -2042,7 +2070,7 @@ def model(c, lay, mut=frozenset()):
                   ("ctx", c["w1"], c["w2"])))
     rec = find(key if "entry-by-leader" not in mut else leader)
     if rec is None:
-        return done("panic:" + hex(lay.panic["entry-missing-unwrap"]))
+        return done("panic:" + strict_hex(lay.panic["entry-missing-unwrap"]))
     new = bytearray(rec)
     uu = u(rec, 8, 8) + amount
     if uu >> 64:
@@ -2190,7 +2218,7 @@ def gen_case(k, lay):
         entries[c["leader"]] = rand_record(st)
     if st.chance(17, 20):
         entries[c["key"]] = rand_record(st)
-    for _ in range(st.pick((0, 0, 1, 3, 8, 15, 30))):
+    for _ in strict_range(st.pick((0, 0, 1, 3, 8, 15, 30))):
         entries[st.bytes(20)] = rand_record(st)
     if entries and st.chance(1, 12) and len(entries) > 1:
         entries.pop(c["key"], None)
@@ -2210,7 +2238,7 @@ LAYOUT = None
 
 
 def all_cases(lay, scale=1.0):
-    for k in range(int(CASES * scale)):
+    for k in strict_range(int(CASES * scale)):
         yield gen_case(k, lay)
 
 
@@ -2585,8 +2613,8 @@ def call_text(rec):
         if isinstance(a, bytes):
             parts.append(a.hex())
         elif isinstance(a, tuple):
-            parts.append("(" + ",".join(f"{x:#x}" if isinstance(x, int) else str(x) for x in a) + ")")
-        elif isinstance(a, int):
+            parts.append("(" + ",".join(f"{x:#x}" if strict_isinstance_int(x) else str(x) for x in a) + ")")
+        elif strict_isinstance_int(a):
             parts.append(f"{a:#x}" if a >= 0 else str(a))
         else:
             parts.append(str(a))
@@ -2721,7 +2749,7 @@ def generate(out, scale=1.0):
             inp = f"{c['num']!r} / {c['den']!r}"
         else:
             inp = f"{len(c['keys'])} keys cap {c['cap']} head {c['head']} probe {c['probe'].hex()[:8]}"
-        res = " ".join(f"{k_}={v:#x}" if isinstance(v, int) and not isinstance(v, bool) else f"{k_}={v}"
+        res = " ".join(f"{k_}={v:#x}" if strict_isinstance_int(v) and not isinstance(v, bool) else f"{k_}={v}"
                        for k_, v in want.items())
         hrows.append(f"{i}\t{c['helper']}\t{inp}\t{res}")
     w("helper-cases-sample.tsv", hrows)

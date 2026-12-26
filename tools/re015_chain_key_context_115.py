@@ -1,5 +1,11 @@
 #!/usr/bin/env python3
 """Bind chain-name serializer caller FDEs to two 16-byte key literals."""
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
 import argparse
 import hashlib
 import json
@@ -86,7 +92,7 @@ def extract(data):
             fde = row['fde']
             for name, target in KEYS.items():
                 hits = []
-                for site in range(caller['fde_start'], caller['fde_end'] - 8):
+                for site in strict_range(caller['fde_start'], caller['fde_end'] - 8):
                     offset = text['offset'] + site - text['address']
                     if data[offset:offset + 3] != b'\x0f\x10\x05':
                         continue

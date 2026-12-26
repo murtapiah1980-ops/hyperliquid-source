@@ -19,6 +19,16 @@ must all be caught.
 Only the standard library and the repository's shared ELF/unwind parsers are
 used.  The capture is never executed; no external program is invoked.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_isinstance_int(value):
+    return isinstance(value, int) and not isinstance(value, bool)
 import argparse
 import hashlib
 import json
@@ -90,7 +100,7 @@ class Image:
         _require_fields('Reject', 'struct')
         out = {}
         base, size = self.rela['offset'], self.rela['size']
-        for pos in range(base, base + size - size % 24, 24):
+        for pos in strict_range(base, base + size - size % 24, 24):
             r_off, r_info, r_add = struct.unpack_from('<QQq', self.data, pos)
             if r_off in wanted and (r_info & 0xffffffff) == 8:
                 if r_off in out:
@@ -358,7 +368,7 @@ class Machine:
     def load(self, addr, n):
         _require_fields('Reject')
         out = bytearray()
-        for k in range(n):
+        for k in strict_range(n):
             a = addr + k
             if a in self.mem:
                 out.append(self.mem[a])
@@ -417,7 +427,7 @@ class Machine:
         self.regs[4] -= 8
         self.store(self.regs[4], RETURN_SENTINEL, 8)
         pc = entry
-        for _ in range(limit):
+        for _ in strict_range(limit):
             ins = decode(self.image, pc)
             self.steps += 1
             nxt = pc + ins.length
@@ -626,7 +636,7 @@ class PImage(Image):
 
     def read(self, va, n):
         raw = bytearray(super().read(va, n))
-        for k in range(n):
+        for k in strict_range(n):
             if va + k in self.overlay:
                 raw[k] = self.overlay[va + k]
         return bytes(raw)
@@ -1152,10 +1162,10 @@ JSONC_FAILS = ((None, 'rax'), (0, 'state')) + tuple((k, 'rax') for k in range(1,
 
 def rmp_inputs(seeds=SEEDS):
     _require_fields('RMP', 'RMP_FLAGS', 'recon_rmp')
-    for seed in range(seeds):
+    for seed in strict_range(seeds):
         for flag in RMP_FLAGS:
             n = len(recon_rmp(RMP[0], flag, None, seed)[0])
-            for fail_at in [None] + list(range(n)):
+            for fail_at in [None] + list(strict_range(n)):
                 yield flag, fail_at, seed
 
 
@@ -1197,7 +1207,7 @@ def run_json(image, body, depth, cap, length, fail_at, mode):
     m.store(SER_BASE + 0x18, depth, 8)
     m.store(SER_BASE + 0x20, FLAG_INIT, 1)
     m.regs[7], m.regs[6] = IN_BASE, SER_BASE
-    for off in range(0x200, 8, -8):  # padding bytes of the 16-byte state copy are never defined by the body
+    for off in strict_range(0x200, 8, -8):  # padding bytes of the 16-byte state copy are never defined by the body
         m.store(STACK_TOP - off, STACK_FILL, 8)
     tag = None
     try:
@@ -1214,7 +1224,7 @@ def run_json(image, body, depth, cap, length, fail_at, mode):
     except Halt as h:
         tag = ('panic', h.slot)
     end = m.load(VEC_BASE + 16, 8)
-    data = bytes(m.load(DATA_BASE + k, 1) for k in range(length, end))
+    data = bytes(m.load(DATA_BASE + k, 1) for k in strict_range(length, end))
     return tag, m.log, data, end, m.load(SER_BASE + 0x18, 8), m.load(SER_BASE + 0x20, 1)
 
 
@@ -1233,7 +1243,7 @@ def fmt_log(log):
 def fmt_tag(tag):
     if type(tag) not in (list, tuple):
         raise ValueError('fmt_tag requires exact list/tuple tag')
-    return ':'.join(str(x) if not isinstance(x, int) else '0x%x' % x for x in tag)
+    return ':'.join(str(x) if not strict_isinstance_int(x) else '0x%x' % x for x in tag)
 
 
 # ---------------------------------------------------------------- static facts from the bytes
@@ -1303,7 +1313,7 @@ def first_key(image, by_start, entry):
         disp = struct.unpack_from('<i', code, pos + 3)[0]
         va = entry + pos + 7 + disp
         rest = code[pos + 7:pos + 7 + 14]
-        for k in range(len(rest) - 4):
+        for k in strict_range(len(rest) - 4):
             if rest[k] == 0xba:
                 n = struct.unpack_from('<I', rest, k + 1)[0]
                 if 0 < n < 64:

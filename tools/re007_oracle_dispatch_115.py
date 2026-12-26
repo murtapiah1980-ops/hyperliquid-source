@@ -10,6 +10,24 @@ binary is never executed natively). Standard library plus the shared elf_index a
     python3 tools/re007_oracle_dispatch_115.py --out <dir>
 """
 
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
+
+
+def strict_bin(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_bin() refuses bool packet integers")
+    return bin(value)
+
 import bisect
 import hashlib
 import math
@@ -139,7 +157,7 @@ class Image:
     def relocations(self):
         """Yield (slot, type, addend, symbol index) for .rela.dyn."""
         rela = self.named[".rela.dyn"]
-        for at in range(rela["offset"], rela["offset"] + rela["size"], 24):
+        for at in strict_range(rela["offset"], rela["offset"] + rela["size"], 24):
             slot, info, addend = struct.unpack_from("<QQq", self.blob, at)
             yield slot, info & 0xFFFFFFFF, addend, info >> 32
 
@@ -870,7 +888,7 @@ class Machine:
     def read_code(self, va, count):
         offset = self.image.offset(va)
         data = bytearray(self.image.blob[offset:offset + count])
-        for index in range(count):
+        for index in strict_range(count):
             if va + index in self.patches:
                 data[index] = self.patches[va + index]
         return data
@@ -919,7 +937,7 @@ class Machine:
         self.cf = self.of = False
         self.zf = result & MASK[width] == 0
         self.sf = bool(result & SIGN[width])
-        self.pf = bin(result & 0xFF).count("1") % 2 == 0
+        self.pf = strict_bin(result & 0xFF).count("1") % 2 == 0
 
     def add_sub(self, left, right, carry, width, subtract):
         mask = MASK[width]
@@ -934,7 +952,7 @@ class Machine:
             self.of = bool(~(left ^ right) & (left ^ result) & SIGN[width])
         self.zf = result == 0
         self.sf = bool(result & SIGN[width])
-        self.pf = bin(result & 0xFF).count("1") % 2 == 0
+        self.pf = strict_bin(result & 0xFF).count("1") % 2 == 0
         return result
 
     def push(self, value, width=8):
@@ -1275,7 +1293,7 @@ class Machine:
                 self.put(row.a, width, value)
                 self.zf = value == 0
                 self.sf = bool(value & SIGN[width])
-                self.pf = bin(value & 0xFF).count("1") % 2 == 0
+                self.pf = strict_bin(value & 0xFF).count("1") % 2 == 0
                 if count == 1:
                     self.of = bool(high & SIGN[width]) != bool(value & SIGN[width])
             else:  # a zero count still clears the upper half of a 32-bit register
@@ -1443,7 +1461,7 @@ class Machine:
                 size = {"punpckhbw": 1, "punpckhwd": 2, "punpckhdq": 4}[op]
                 count = 8 // size
                 lanes = []
-                for index in range(count):
+                for index in strict_range(count):
                     shift = 64 + 8 * size * index
                     lanes.append((left_vec >> shift) & MASK[size])
                     lanes.append((right_vec >> shift) & MASK[size])
@@ -1458,7 +1476,7 @@ class Machine:
                 high = (1 << (8 * dst_size - 1)) - 1 if op != "packuswb" else 255
                 lanes = []
                 for value in (left_vec, right_vec):
-                    for index in range(16 // src_size):
+                    for index in strict_range(16 // src_size):
                         lane = (value >> (8 * src_size * index)) & MASK[src_size]
                         if lane & SIGN[src_size]:
                             lane -= 1 << (8 * src_size)
@@ -1484,7 +1502,7 @@ class Machine:
                          "pcmpgtd": 4}[op]
                 bits = 8 * size
                 lanes = 0
-                for at in range(0, 128, bits):
+                for at in strict_range(0, 128, bits):
                     lv = (left_vec >> at) & MASK[size]
                     rv = (right_vec >> at) & MASK[size]
                     if op == "pcmpeqw":
@@ -1530,7 +1548,7 @@ class Machine:
         elif op in ("pcmpeqb", "pcmpeqd"):
             size = 1 if op == "pcmpeqb" else 4
             left, right = self.xmm[row.a[1]].to_bytes(16, "little"), self.vector(row.b).to_bytes(16, "little")
-            lanes = (b"\xff" * size if left[at:at + size] == right[at:at + size] else bytes(size) for at in range(0, 16, size))
+            lanes = (b"\xff" * size if left[at:at + size] == right[at:at + size] else bytes(size) for at in strict_range(0, 16, size))
             self.xmm[row.a[1]] = int.from_bytes(b"".join(lanes), "little")
         elif op == "pmovmskb":
             data = self.xmm[row.b[1]].to_bytes(16, "little")
@@ -1550,7 +1568,7 @@ class Machine:
             source = self.get(row.b, row.width)
             self.cf = self.of = self.sf = self.pf = self.af = False
             self.zf = source == 0
-            self.put(row.a, row.width, bin(source).count("1"))
+            self.put(row.a, row.width, strict_bin(source).count("1"))
         elif op == "movhps":
             self.xmm[row.a[1]] = (self.xmm[row.a[1]] & MASK[8]) | self.get(row.b, 8) << 64
         elif op == "movlhps":
@@ -2029,7 +2047,7 @@ def model_events_drop(fx, at, mut=()):
     """0x2776870: drop every 0x2b8-byte event of a Vec in order, then free the buffer when it had capacity."""
     _check_mut("model_events_drop", mut, {"event_size", "cap_free"})
     cap, ptr, length = fx.gq(at), fx.gq(at + 8), fx.gq(at + 0x10)
-    trace = [("event_drop", ptr + i * (0x2B0 if "event_size" in mut else 0x2B8)) for i in range(length)]
+    trace = [("event_drop", ptr + i * (0x2B0 if "event_size" in mut else 0x2B8)) for i in strict_range(length)]
     if cap or "cap_free" in mut:
         trace.append(("dealloc", ptr, cap * 0x2B8, 0))
     return "ret", trace
@@ -2217,11 +2235,11 @@ def root_fixture(rnd):
     fx.q(EXS + 0x3AD0, nb)
     fx.q(EXS + 0x3AC8, ORC)
     fx.q(EXS + 0x39D0, rnd.getrandbits(64))
-    for d in range(nd):
+    for d in strict_range(nd):
         n = rnd.randint(0, 6)
         fx.q(DEXV + d * 0x510 + 0x150, ASSETS + d * 0x1000)
         fx.q(DEXV + d * 0x510 + 0x158, n)
-        for a in range(n):
+        for a in strict_range(n):
             fx.q(ASSETS + d * 0x1000 + a * 0x60 + 0x20, rnd.getrandbits(64))
             fx.q(ASSETS + d * 0x1000 + a * 0x60 + 0x28, rnd.getrandbits(64))
     arg = bytearray(rnd.randbytes(0x58))
@@ -2402,7 +2420,7 @@ class BadPointer(Exception):
 class Probe(Fixture):
     def get(self, addr, n):
         if addr < H or addr + n > H + USED:
-            raise BadPointer(hex(addr))
+            raise BadPointer(strict_hex(addr))
         return super().get(addr, n)
 
     def gq(self, addr):
@@ -2413,7 +2431,7 @@ def jump_table(image, base, count):
     _check_va("jump_table base", base)
     _exact_int("jump_table count", count, 0)
     off = image.offset(base)
-    return [base + struct.unpack_from("<i", image.blob, off + 4 * i)[0] for i in range(count)]
+    return [base + struct.unpack_from("<i", image.blob, off + 4 * i)[0] for i in strict_range(count)]
 
 
 def decode_tables(image):
@@ -2792,7 +2810,7 @@ def first_mismatch(kind, limit, mut=(), patches=None, image=None, rig=None):
     check = CHECKS[kind]
     if rig is None:
         rig = Rig(image, patches)
-    for index in range(limit):
+    for index in strict_range(limit):
         try:
             ok = check(rig, case_rng(kind, index), mut)[0]
         except (Halt, EvidenceError):
@@ -2845,7 +2863,7 @@ def run_cases(image, out):
         rows = []
         failures = 0
         check = CHECKS[kind]
-        for index in range(COUNTS[kind]):
+        for index in strict_range(COUNTS[kind]):
             ok, label, trace = check(rig, case_rng(kind, index))
             total += 1
             failures += 0 if ok else 1
@@ -2878,7 +2896,7 @@ def members_rows(image):
 def century_equivalence():
     """The year <= 0 century magic cannot be observed: every such date maps to a negative day count, clamped to 0 ms."""
     checked = 0
-    for year in range(-262144, 1):
+    for year in strict_range(-262144, 1):
         for ordinal in (1, 366):
             date = (year << 13 | ordinal << 4) & M32
             for secs, nanos in ((0, 0), (86399, 1999999999)):

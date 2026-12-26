@@ -9,6 +9,28 @@ never executed. Standard library only.
 
     python3 tools/consensus_signer_front_115.py --out <dir>
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
+
+
+def strict_bin(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_bin() refuses bool packet integers")
+    return bin(value)
+
+
+def strict_isinstance_int(value):
+    return isinstance(value, int) and not isinstance(value, bool)
 import argparse
 import bisect
 import collections
@@ -105,7 +127,7 @@ class Image:
     def relocations(self):
         """Yield (slot, type, addend, symbol index) for .rela.dyn."""
         rela = self.named[".rela.dyn"]
-        for at in range(rela["offset"], rela["offset"] + rela["size"], 24):
+        for at in strict_range(rela["offset"], rela["offset"] + rela["size"], 24):
             slot, info, addend = struct.unpack_from("<QQq", self.blob, at)
             yield slot, info & 0xFFFFFFFF, addend, info >> 32
 
@@ -787,7 +809,7 @@ class Machine:
     def read_code(self, va, count):
         offset = self.image.offset(va)
         data = bytearray(self.image.blob[offset:offset + count])
-        for index in range(count):
+        for index in strict_range(count):
             if va + index in self.patches:
                 data[index] = self.patches[va + index]
         return data
@@ -836,7 +858,7 @@ class Machine:
         self.cf = self.of = False
         self.zf = result & MASK[width] == 0
         self.sf = bool(result & SIGN[width])
-        self.pf = bin(result & 0xFF).count("1") % 2 == 0
+        self.pf = strict_bin(result & 0xFF).count("1") % 2 == 0
 
     def add_sub(self, left, right, carry, width, subtract):
         mask = MASK[width]
@@ -851,7 +873,7 @@ class Machine:
             self.of = bool(~(left ^ right) & (left ^ result) & SIGN[width])
         self.zf = result == 0
         self.sf = bool(result & SIGN[width])
-        self.pf = bin(result & 0xFF).count("1") % 2 == 0
+        self.pf = strict_bin(result & 0xFF).count("1") % 2 == 0
         return result
 
     def push(self, value):
@@ -1189,7 +1211,7 @@ class Machine:
                 self.put(row.a, width, value)
                 self.zf = value == 0
                 self.sf = bool(value & SIGN[width])
-                self.pf = bin(value & 0xFF).count("1") % 2 == 0
+                self.pf = strict_bin(value & 0xFF).count("1") % 2 == 0
                 if count == 1:
                     self.of = bool(high & SIGN[width]) != bool(value & SIGN[width])
             elif width == 4 and row.a[0] == "r":
@@ -1423,7 +1445,7 @@ class Machine:
                 size = {"punpckhbw": 1, "punpckhwd": 2, "punpckhdq": 4}[op]
                 count = 8 // size
                 lanes = []
-                for index in range(count):
+                for index in strict_range(count):
                     shift = 64 + 8 * size * index
                     lanes.append((left_vec >> shift) & MASK[size])
                     lanes.append((right_vec >> shift) & MASK[size])
@@ -1438,7 +1460,7 @@ class Machine:
                 high = (1 << (8 * dst_size - 1)) - 1 if op != "packuswb" else 255
                 lanes = []
                 for value in (left_vec, right_vec):
-                    for index in range(16 // src_size):
+                    for index in strict_range(16 // src_size):
                         lane = (value >> (8 * src_size * index)) & MASK[src_size]
                         if lane & SIGN[src_size]:
                             lane -= 1 << (8 * src_size)
@@ -1464,7 +1486,7 @@ class Machine:
                          "pcmpgtd": 4}[op]
                 bits = 8 * size
                 lanes = 0
-                for at in range(0, 128, bits):
+                for at in strict_range(0, 128, bits):
                     lv = (left_vec >> at) & MASK[size]
                     rv = (right_vec >> at) & MASK[size]
                     if op == "pcmpeqw":
@@ -1510,7 +1532,7 @@ class Machine:
         elif op in ("pcmpeqb", "pcmpeqd"):
             size = 1 if op == "pcmpeqb" else 4
             left, right = self.xmm[row.a[1]].to_bytes(16, "little"), self.vector(row.b).to_bytes(16, "little")
-            lanes = (b"\xff" * size if left[at:at + size] == right[at:at + size] else bytes(size) for at in range(0, 16, size))
+            lanes = (b"\xff" * size if left[at:at + size] == right[at:at + size] else bytes(size) for at in strict_range(0, 16, size))
             self.xmm[row.a[1]] = int.from_bytes(b"".join(lanes), "little")
         elif op == "pmovmskb":
             data = self.xmm[row.b[1]].to_bytes(16, "little")
@@ -1530,7 +1552,7 @@ class Machine:
             source = self.get(row.b, row.width)
             self.cf = self.of = self.sf = self.pf = self.af = False
             self.zf = source == 0
-            self.put(row.a, row.width, bin(source).count("1"))
+            self.put(row.a, row.width, strict_bin(source).count("1"))
         elif op == "movhps":
             self.xmm[row.a[1]] = (self.xmm[row.a[1]] & MASK[8]) | self.get(row.b, 8) << 64
         elif op == "movlps":
@@ -1687,7 +1709,7 @@ class Stream:
         return x % bound
 
     def bytes(self, count):
-        return bytes(self.next(256) for _ in range(count))
+        return bytes(self.next(256) for _ in strict_range(count))
 
 
 def addr_of(value):
@@ -1725,10 +1747,10 @@ def build_tree(keys, height, stream):
     seps = kids - 1
     rest = count - seps
     shares = [rest // kids] * kids
-    for i in range(rest - sum(shares)):
+    for i in strict_range(rest - sum(shares)):
         shares[stream.next(kids)] += 1
     out_keys, edges, at = [], [], 0
-    for i in range(kids):
+    for i in strict_range(kids):
         share = shares[i]
         edges.append(build_tree(keys[at:at + share], height - 1, stream))
         at += share
@@ -2179,7 +2201,7 @@ def spec_wrap_tv(c, flaws=()):
             first, length, root_w, height_w, unset = 0, 0, None, None, None
         else:
             first, root_w, height_w, unset = 1, HEAP_REL(root), height, 0
-        for j in range(length + 1):
+        for j in strict_range(length + 1):
             words = (first, unset, root_w, height_w, first, unset, root_w, height_w, length - j, tail_word)
             ev.append(("iter", "stack", "stack", words, length - j))
     elif cap:
@@ -2202,7 +2224,7 @@ QC_TAGS = (0x2E, 0x2E, 0x02, 0x09, 0x07, 0x08)
 
 
 def universe(count, stream):
-    values = sorted({stream.next(60000) for _ in range(count * 2 + 4)})[:count]
+    values = sorted({stream.next(60000) for _ in strict_range(count * 2 + 4)})[:count]
     while len(values) < count:
         values.append(60000 + len(values))
     return [addr_of(v) for v in sorted(values)]
@@ -2354,7 +2376,7 @@ COUNTS = {"front": 3200, "signer": 2400, "ring": 2400, "wrap_block": 3200, "wrap
 
 def all_cases():
     for entry, count in COUNTS.items():
-        for index in range(count):
+        for index in strict_range(count):
             yield make_case(entry, index)
 
 
@@ -2571,7 +2593,7 @@ def edits_for(image, rows):
             at = row.size - 5 if row.size >= 6 else 0
             edits.append((row.va, "condition", {row.va + at: data[at] ^ 1}))
         elif row.op in ("cmov", "set"):
-            at = next(i for i in range(row.size) if data[i] == 0x0F) + 1
+            at = next(i for i in strict_range(row.size) if data[i] == 0x0F) + 1
             edits.append((row.va, "condition", {row.va + at: data[at] ^ 1}))
         elif row.imm_at is not None and row.op not in ("call", "jmp"):
             edits.append((row.va, "immediate", {row.va + row.imm_at: data[row.imm_at] ^ 1}))
@@ -2607,7 +2629,7 @@ def flaw_task(job):
     flaw, entries = job
     for entry in entries:
         digests = STATE["digests"][entry]
-        for index in range(COUNTS[entry]):
+        for index in strict_range(COUNTS[entry]):
             c = make_case(entry, index)
             want = SPECS[entry](c, (flaw,))
             ret, out, log = want
@@ -2667,7 +2689,7 @@ def range_controls(image):
     for rule in RULES:
         function, site, kind, expected, text = rule
         attempt("rule %#x moved one byte" % site, lambda rule=rule: check_rule(image, (rule[0], rule[1] + 1) + rule[2:]))
-        wrong = expected ^ 2 if isinstance(expected, int) else "mov"
+        wrong = expected ^ 2 if strict_isinstance_int(expected) else "mov"
         attempt("rule %#x with another expectation" % site, lambda rule=rule, wrong=wrong: check_rule(image, rule[:3] + (wrong,) + rule[4:]))
     return rows
 
@@ -2778,14 +2800,14 @@ def scan_callers(image):
             continue
         target = base + at + 5 + struct.unpack_from("<i", text, at + 1)[0]
         if target in direct:
-            rows.append(("direct", base + at, "call" if text[at] == 0xE8 else "jmp", hex(target)))
+            rows.append(("direct", base + at, "call" if text[at] == 0xE8 else "jmp", strict_hex(target)))
     for match in re.finditer(rb"\xff\x15", text):
         at = match.start()
         if at + 6 > len(text):
             continue
         slot = base + at + 6 + struct.unpack_from("<i", text, at + 2)[0]
         if slot in slots:
-            rows.append(("slot", base + at, slots[slot], hex(slot)))
+            rows.append(("slot", base + at, slots[slot], strict_hex(slot)))
     out = []
     for kind, site, what, target in sorted(rows):
         try:
@@ -2793,7 +2815,7 @@ def scan_callers(image):
             home = "%#x..%#x" % (low, high)
         except EvidenceError:
             home = "none"
-        out.append((kind, hex(site), what, target, home))
+        out.append((kind, strict_hex(site), what, target, home))
     return out
 
 
@@ -2807,11 +2829,11 @@ def render(result, image):
     rows = []
     for target in sorted(SCOPE):
         low, high, all_rows, hit = result["functions"][target]
-        rows.append((hex(target), hex(high), high - low, len(all_rows), len(hit), SCOPE[target][0], SCOPE[target][2]))
+        rows.append((strict_hex(target), strict_hex(high), high - low, len(all_rows), len(hit), SCOPE[target][0], SCOPE[target][2]))
     files["functions.tsv"] = tsv(("function", "end", "bytes", "instructions", "reached_instructions", "name", "role"), rows)
-    files["stubs.tsv"] = tsv(("target", "kind", "contract"), [(hex(a), b, c) for a, b, c in CONTRACTS])
+    files["stubs.tsv"] = tsv(("target", "kind", "contract"), [(strict_hex(a), b, c) for a, b, c in CONTRACTS])
     files["gates.tsv"] = tsv(("function", "site", "kind", "expected", "rule"),
-                             [(hex(r[0]), hex(r[1]), r[2], hex(r[3]) if isinstance(r[3], int) else r[3], r[4]) for r, _ in result["pins"]])
+                             [(strict_hex(r[0]), strict_hex(r[1]), r[2], strict_hex(r[3]) if strict_isinstance_int(r[3]) else r[3], r[4]) for r, _ in result["pins"]])
     rows = []
     for target in sorted(SCOPE):
         counts = collections.Counter()
@@ -2820,17 +2842,17 @@ def render(result, image):
                 if operand and operand[0] == "m" and operand[1] not in (None, RSP) and operand[4] < 0x400:
                     counts[operand[4]] += 1
         for disp in sorted(counts):
-            rows.append((hex(target), hex(disp), counts[disp], FIELD_NAMES.get(target, {}).get(disp, "")))
+            rows.append((strict_hex(target), strict_hex(disp), counts[disp], FIELD_NAMES.get(target, {}).get(disp, "")))
     files["layouts.tsv"] = tsv(("function", "displacement", "rows", "name"), rows)
     files["callers.tsv"] = tsv(("kind", "site", "what", "target", "containing_fde"), scan_callers(image))
     relative = image.relative()
     slot_rows = []
     for slot in (SLOT_STAKES, SLOT_SIGNER, SLOT_VERIFY):
         low, high = image.fde(relative[slot])
-        slot_rows.append((hex(slot), "R_X86_64_RELATIVE", hex(relative[slot]), "%#x..%#x" % (low, high), high - low))
+        slot_rows.append((strict_hex(slot), "R_X86_64_RELATIVE", strict_hex(relative[slot]), "%#x..%#x" % (low, high), high - low))
     files["slots.tsv"] = tsv(("slot", "relocation", "target", "fde", "bytes"), slot_rows)
     files["cases.tsv"] = tsv(("entry", "index", "class", "set", "size", "order", "return", "out_sha256_12", "events"), result["sample"])
-    files["mutations.tsv"] = tsv(("function", "row", "kind", "result", "witness"), [(hex(f), hex(v), k, r, w) for f, v, k, r, w in result["mutants"]])
+    files["mutations.tsv"] = tsv(("function", "row", "kind", "result", "witness"), [(strict_hex(f), strict_hex(v), k, r, w) for f, v, k, r, w in result["mutants"]])
     files["flaws.tsv"] = tsv(("flaw", "detected", "first_case"), [(f, "yes" if d else "NO", w) for f, d, w in result["flaws"]])
     controls = [(name, "yes" if ok else "NO") for name, ok in result["ranges"]]
     controls += [("%s: %s, case %d" % (entry, label, index), "yes" if ok else "NO") for entry, label, index, ok in result["corrupt"]]

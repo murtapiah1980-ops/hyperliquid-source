@@ -1,4 +1,8 @@
 """Bounded #115 write-progress reconstruction: static original, own Rust only."""
+
+
+def _strict_zip(*iterables):
+    return zip(*iterables, strict=True)
 from pathlib import Path
 import hashlib, itertools, json, subprocess, time, struct
 import evm_amount_scale as engine
@@ -178,7 +182,7 @@ def evaluate(m, args):
     saved = {r: 1234605615003729920 + r for r in (engine.RBX, engine.RBP, engine.R12, engine.R13, engine.R14, engine.R15)}
     for r, v in saved.items():
         m.setreg(r, v)
-    for r, v in zip((engine.RDI, engine.RSI, engine.RDX, engine.RCX, engine.R8, engine.R9), (engine.BUFFER, *args)):
+    for r, v in _strict_zip((engine.RDI, engine.RSI, engine.RDX, engine.RCX, engine.R8, engine.R9), (engine.BUFFER, *args)):
         m.setreg(r, v)
     require(m.run(1048576, limit=2000) == engine.RET_MAGIC, 'Native or own-code qualification failed')
     for r, v in saved.items():

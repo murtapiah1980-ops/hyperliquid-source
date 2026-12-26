@@ -14,6 +14,10 @@ three bodies is flipped to show the comparison can tell, and deliberately wrong 
 caught. No objdump or readelf output is parsed, and the binary is never executed. Standard library only.
 """
 
+
+def _strict_zip(*iterables):
+    return zip(*iterables, strict=True)
+
 import argparse
 import hashlib
 import json
@@ -473,7 +477,7 @@ class Harness:
             struct.pack_into("<H", blob, at + LEN_AT, node["len"])
             for position, kid in enumerate(node["kids"]):
                 struct.pack_into("<Q", blob, at + EDGES_AT + 8 * position, HEAP + base[id(kid)])
-        for (node, slot), (key, tag, first) in zip(order, rows):
+        for (node, slot), (key, tag, first) in _strict_zip(order, rows):
             at = base[id(node)]
             struct.pack_into("<Q", blob, at + KEYS_AT + 8 * slot, key)
             struct.pack_into("<QQ", blob, at + VALS_STRIDE * slot, tag, first)

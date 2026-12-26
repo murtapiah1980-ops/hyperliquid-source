@@ -21,6 +21,12 @@ writer 0x510d230 and the real ASCII-case compare 0x159fca0 on generated cases ag
 and compares the result, every callee call (arguments and buffer bytes), frees and the panic kind.  The binary is
 never executed.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
 import argparse
 import hashlib
 import json
@@ -175,7 +181,7 @@ class MachineMem:
         if n == 0:
             return b""
         try:
-            return bytes(self.m.load(at + i, 1) for i in range(n))
+            return bytes(self.m.load(at + i, 1) for i in strict_range(n))
         except ToolError:
             return self.m.image.read(at, n)
 
@@ -400,7 +406,7 @@ def model_struct(env, data, path_ptr, plen, extra, mut=frozenset()):
         else:
             env.push(vec, b",\n")
         first = False
-        for _ in range(ser.depth):
+        for _ in strict_range(ser.depth):
             env.push(vec, env.mem.rd(ser.ind_ptr, ser.ind_len))
         env.push(vec, b'"')
         env.escape(vec, kptr, klen)
@@ -429,7 +435,7 @@ def model_struct(env, data, path_ptr, plen, extra, mut=frozenset()):
         raise ModelPanic("depth-underflow", 0x64a1e40, 0)
     ser.depth -= 1
     env.push(vec, b"\n")
-    for _ in range(ser.depth):
+    for _ in strict_range(ser.depth):
         env.push(vec, env.mem.rd(ser.ind_ptr, ser.ind_len))
     env.push(vec, b"}")
     return finish(env, vec.ptr, vec.len, vec.cap, path_ptr, plen, extra, False, mut)
@@ -736,7 +742,7 @@ COUNTS = {"nil": 3600, "struct": 4400, "data": 4000}
 
 def all_cases():
     for body in ("nil", "struct", "data"):
-        for k in range(COUNTS[body]):
+        for k in strict_range(COUNTS[body]):
             yield make_case(body, k)
 
 

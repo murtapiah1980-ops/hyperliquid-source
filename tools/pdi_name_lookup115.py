@@ -12,6 +12,12 @@ three noreturn shims), and compares every result with an independently
 written rule list. It never executes the captured binary and uses only the
 standard library plus tools/elf_index.py and tools/fde_extents.py.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
 import argparse
 import hashlib
 import json
@@ -96,7 +102,7 @@ def relocations(data, secs):
         raise ValueError(f'invalid .dynsym sh_link {sh_link}')
     strtab = secs[sh_link]
     out = {}
-    for pos in range(rela['offset'], rela['offset'] + rela['size'], 24):
+    for pos in strict_range(rela['offset'], rela['offset'] + rela['size'], 24):
         off, info, addend = struct.unpack_from('<QQq', data, pos)
         typ = info & 0xFFFFFFFF
         sym = info >> 32
@@ -803,12 +809,12 @@ def sweep_cases(count=3000, seed=20261109):
     rng = random.Random(seed)
     alphabet = [b'A', b'B', b'C', b'K:', b'0', b'9']
     cases = []
-    for _i in range(count):
+    for _i in strict_range(count):
         nrec = rng.randrange(0, 25)
         records = []
-        for _ in range(nrec):
+        for _ in strict_range(nrec):
             name = b''.join(rng.choice(alphabet)
-                            for _ in range(rng.randrange(0, 6)))
+                            for _ in strict_range(rng.randrange(0, 6)))
             len_field = len(name)
             if rng.random() < 0.1:
                 len_field = max(len_field + rng.choice((-1, 1, 7)), 0) \
@@ -818,7 +824,7 @@ def sweep_cases(count=3000, seed=20261109):
             suffix = rng.choice(records)[0]
         else:
             suffix = b''.join(rng.choice(alphabet)
-                              for _ in range(rng.randrange(0, 6)))
+                              for _ in strict_range(rng.randrange(0, 6)))
         page = rng.choice((0, 0, 1, 2, 5, 1000, PAGE_MAX))
         cases.append(Fixture(records, suffix, page,
                              alloc_fail=rng.random() < 0.15))
@@ -912,7 +918,7 @@ def random_mutation_sample(body, insns, slot_roles, cases, count=60,
     rng = random.Random(seed)
     originals = [run_case(insns, fx, slot_roles)[0] for _n, fx in cases]
     killed = survived = undecodable = 0
-    for _ in range(count):
+    for _ in strict_range(count):
         offset = rng.randrange(len(body))
         mutant = bytearray(body)
         mutant[offset] ^= 1 << rng.randrange(8)

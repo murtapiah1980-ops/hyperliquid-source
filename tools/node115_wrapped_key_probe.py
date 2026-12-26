@@ -5,6 +5,22 @@ The decoder is deliberately a rejecting subset, not a general x86 disassembler.
 The equations below model values, never execute captured code or advance a PC.
 New code is independently authored under the repository MIT license.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
+
+
+def strict_isinstance_int(value):
+    return isinstance(value, int) and not isinstance(value, bool)
 import argparse
 import bisect
 import hashlib
@@ -114,7 +130,7 @@ def decode(code, start):
             if 0x80 <= second <= 0x8f:
                 displacement = integer(4, True)
                 target = start + pos + displacement
-                op, args = 'j' + CONDITIONS[second & 15], [hex(target)]
+                op, args = 'j' + CONDITIONS[second & 15], [strict_hex(target)]
             elif 0x90 <= second <= 0x9f:
                 operand, _, ext = modrm(8)
                 demand(ext == 0 and not rex & 4, 'unsupported SETcc extension')
@@ -139,7 +155,7 @@ def decode(code, start):
             displacement = integer(4 if opcode in (0xe8, 0xe9) else 1, True)
             target = start + pos + displacement
             op = ('call' if opcode == 0xe8 else 'jmp') if opcode >= 0xe8 else 'j' + CONDITIONS[opcode & 15]
-            args = [hex(target)]
+            args = [strict_hex(target)]
         elif opcode in (0x89, 0x8b, 0x8d, 0x39, 0x3b, 0x85, 0x31,
                         0x29, 0x01, 0x03, 0x20, 0x84):
             bits = 8 if opcode in (0x20, 0x84) else width
@@ -294,7 +310,7 @@ def rel32_scan(data, text, target):
             va = text['address'] + pos - text['offset']
             destination = va + 5 + struct.unpack_from('<i', data, pos + 1)[0]
             if destination == target:
-                hits.append({'va': va, 'opcode': hex(opcode), 'target': destination,
+                hits.append({'va': va, 'opcode': strict_hex(opcode), 'target': destination,
                              'file_offset': pos, 'bytes': data[pos:pos + 5].hex()})
             pos += 1
     return sorted(hits, key=lambda r: r['va'])
@@ -310,7 +326,7 @@ def source_record(data, secs, caller_rows):
     rel = selected_section(secs, '.rela.dyn')
     demand(rel['size'] % 24 == 0, 'truncated RELA section')
     matches = []
-    for pos in range(rel['offset'], rel['offset'] + rel['size'], 24):
+    for pos in strict_range(rel['offset'], rel['offset'] + rel['size'], 24):
         destination, info, addend = struct.unpack_from('<QQq', data, pos)
         if destination == slot:
             matches.append({'file_offset': pos, 'slot': destination, 'info': info,
@@ -379,14 +395,14 @@ def authenticate(data):
 
 
 def validate_inputs(physical, raw_head, length, sought):
-    demand(all(isinstance(x, int) and 0 <= x <= U64 for x in
+    demand(all(strict_isinstance_int(x) and 0 <= x <= U64 for x in
                itertools.chain(physical, (raw_head, length, sought))), 'model requires u64 values')
     if not length:
         return 0
     capacity = len(physical)
     demand(0 < length <= capacity and raw_head < 2 * capacity, 'invalid ring geometry')
     head = raw_head - capacity if raw_head >= capacity else raw_head
-    logical = [physical[(head + i) % capacity] for i in range(length)]
+    logical = [physical[(head + i) % capacity] for i in strict_range(length)]
     demand(all(a <= b for a, b in zip(logical, logical[1:])), 'unsorted logical keys')
     return head
 
@@ -423,7 +439,7 @@ def rule_model(physical, raw_head, length, sought):
     head = validate_inputs(physical, raw_head, length, sought)
     if length == 0:
         return 1, 0
-    logical = [physical[(head + i) % len(physical)] for i in range(length)]
+    logical = [physical[(head + i) % len(physical)] for i in strict_range(length)]
     seam = len(physical) - head
     if length > seam and logical[seam] == sought:
         return 0, seam

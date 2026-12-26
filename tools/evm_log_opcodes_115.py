@@ -19,6 +19,22 @@ every case with one pure-Python reconstruction.  Allocator, memcpy, memset, pani
 the log vector grow and the raw vector reserve are stubbed at their call targets and every call is recorded.
 Negative controls show that wrong reconstructions, corrupted code bytes and corrupted inputs are detected.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_bin(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_bin() refuses bool packet integers")
+    return bin(value)
+
+
+def strict_isinstance_int(value):
+    return isinstance(value, int) and not isinstance(value, bool)
 import argparse
 import hashlib
 import json
@@ -86,7 +102,7 @@ class Image:
                        if s["type"] != 8 and s["address"] and s["size"]]
         rela = next(s for s in self.secs if s["name"] == ".rela.dyn")
         self.relative, self.imports = {}, {}
-        for pos in range(rela["offset"], rela["offset"] + rela["size"], 24):
+        for pos in strict_range(rela["offset"], rela["offset"] + rela["size"], 24):
             where, info, addend = struct.unpack_from("<QQq", data, pos)
             if info & 0xffffffff == 8:
                 self.relative[where] = addend & M64
@@ -437,7 +453,7 @@ class Machine:
     def flags_logic(self, res, size):
         res &= (1 << size) - 1
         self.zf, self.sf, self.cf, self.of = res == 0, bool(res >> (size - 1)), False, False
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0
         return res
 
     def flags_add(self, a, b, size):
@@ -447,7 +463,7 @@ class Machine:
         hb = size - 1
         self.of = (a >> hb) == (b >> hb) and (res >> hb) != (a >> hb)
         self.zf, self.sf = res == 0, bool(res >> (size - 1))
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0
         return res
 
     def flags_adc(self, a, b, size):
@@ -457,7 +473,7 @@ class Machine:
         hb = size - 1
         self.of = ((a >> hb) & 1) == ((b >> hb) & 1) and (res >> hb) != ((a >> hb) & 1)
         self.zf, self.sf = res == 0, bool(res >> hb)
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0
         return res
 
     def flags_sbb(self, a, b, size):
@@ -467,7 +483,7 @@ class Machine:
         hb = size - 1
         self.of = ((a >> hb) & 1) != ((b >> hb) & 1) and (res >> hb) != ((a >> hb) & 1)
         self.zf, self.sf = res == 0, bool(res >> hb)
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0
         return res
 
     def flags_sub(self, a, b, size):
@@ -476,7 +492,7 @@ class Machine:
         hb = size - 1
         self.of = (a >> hb) != (b >> hb) and (res >> hb) != (a >> hb)
         self.zf, self.sf = res == 0, bool(res >> (size - 1))
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0
         return res
 
     def cond(self, code, va):
@@ -952,7 +968,7 @@ class Machine:
                 width = 16 if op == 0x0ff9 else 32
                 lane = (1 << width) - 1
                 res = sum((((a >> (width * i)) & lane) - ((b >> (width * i)) & lane) & lane) << (width * i)
-                          for i in range(128 // width))
+                          for i in strict_range(128 // width))
             elif op == 0x0f70 and f["f2"]:  # pshuflw
                 imm = f["imm"]
                 words = [(b >> (16 * i)) & 0xffff for i in range(4)]
@@ -1126,7 +1142,7 @@ def resize_model(s, words, mut=frozenset()):
             s["events"].append(("reserve", s["cell_len"], grow))
             s["cell_cap"] = max(2 * s["cell_cap"], s["cell_len"] + grow)
         if "no_zero_fill" not in mut:
-            for i in range(s["cell_len"], newlen):
+            for i in strict_range(s["cell_len"], newlen):
                 s["membuf"][i] = 0
     s["flag"] = 0 if "flag_keep" not in mut else 1
     s["cell_len"] = newlen if "no_shrink" not in mut or grow > 0 else s["cell_len"]
@@ -1204,7 +1220,7 @@ def log_model(n, fam, s, mut=frozenset()):
         if "drop_missing" not in mut:
             s["events"].append((s["drop_name"][vt], data_ptr, data_len))
         return RET_UNDERFLOW
-    topics = [s["stack"].pop() for _ in range(n)]
+    topics = [s["stack"].pop() for _ in strict_range(n)]
     if "topics_reversed" in mut:
         topics = topics[::-1]
     if n:
@@ -1293,7 +1309,7 @@ def install(sh, c, tamper=frozenset()):
     put(ctx, 0x280, 8, c["log_len"])
     for off, key in ((0x30, "c30"), (0x38, "c38"), (0x50, "c50"), (0x58, "c58")):
         put(par, off, 8, c[key])
-    for i in range(c["log_len"]):  # existing records are opaque markers the handlers must leave alone
+    for i in strict_range(c["log_len"]):  # existing records are opaque markers the handlers must leave alone
         logv[REC * i:REC * i + REC] = bytes([0x5a ^ i]) * REC
     state = {"bump": 0, "count": 0, "events": [], "grows": 0, "log_ptr": LOGV}
 
@@ -1419,7 +1435,7 @@ def observe(m, state, status):
     obs["membuf"] = hashlib.sha256(bytes(mem)).hexdigest()
     obs["records"] = []
     logv, heap = region(m, LOGV), region(m, ALLOC)
-    for i in range(obs["log_len"]):
+    for i in strict_range(obs["log_len"]):
         obs["records"].append(bytes(logv[REC * i:REC * i + REC]))
     obs["heap"] = hashlib.sha256(bytes(heap[:state["bump"]])).hexdigest()
     obs["bump"] = state["bump"]
@@ -1453,7 +1469,7 @@ def model_obs(s, status):
            "log_cap": s["log_cap"], "events": tuple(s["events"])}
     obs["membuf"] = hashlib.sha256(bytes(s["membuf"])).hexdigest()
     old = s["log_len"] - len(s["records"])
-    obs["records"] = [bytes([0x5a ^ i]) * REC for i in range(old)] + [pack_record(r) + b"\0\0\0\0" for r in s["records"]]
+    obs["records"] = [bytes([0x5a ^ i]) * REC for i in strict_range(old)] + [pack_record(r) + b"\0\0\0\0" for r in s["records"]]
     obs["heap"] = hashlib.sha256(bytes(s["alloc_mem"][:s["bump"]])).hexdigest()
     obs["bump"] = s["bump"]
     return obs
@@ -1589,15 +1605,15 @@ def make_case(k, sh):
         c["mem_words"] = st.below(max(need, 1))
     c["offset"], c["length"] = offset, length
     c["mem_cost"] = mem_cost(c["mem_words"], c["c50"], c["c58"]) or 0
-    topics = [rand_word(st) for _ in range(n)]
+    topics = [rand_word(st) for _ in strict_range(n)]
     extra = st.pick((0, 0, 0, 1, 3))
     if mode == 11:
         topics = topics[:st.below(n)] if n else []
-    c["stack"] = [rand_word(st) for _ in range(extra)] + topics[::-1] + [length, offset]
+    c["stack"] = [rand_word(st) for _ in strict_range(extra)] + topics[::-1] + [length, offset]
     if mode == 12:
         c["stack"] = c["stack"][-1:]
     fill = min(c["cell_len"], MEMSZ)
-    c["membuf"] = bytes(st.take(min(fill, 1024))) + bytes((i * 7 + 3) & 0xff for i in range(max(0, fill - 1024)))
+    c["membuf"] = bytes(st.take(min(fill, 1024))) + bytes((i * 7 + 3) & 0xff for i in strict_range(max(0, fill - 1024)))
     c["gas"] = (1 << 64) - 1 if mode == 13 else 1 << 60
     if mode in (14, 15, 26, 27):
         c = edge_gas(c, sh, st)
@@ -1682,7 +1698,7 @@ def rip_leas(image, start, end):
     """Every `lea disp32(%rip), reg` target inside [start, end): REX.W 8d with a rip-relative modrm."""
     code = image.code(start, end - start)
     out = []
-    for i in range(len(code) - 7):
+    for i in strict_range(len(code) - 7):
         if code[i] in (0x48, 0x4c) and code[i + 1] == 0x8d and code[i + 2] & 0xc7 == 0x05:
             disp = struct.unpack_from("<i", code, i + 3)[0]
             out.append((start + i, (start + i + 7 + disp) & M64, ((code[i + 2] >> 3) & 7) | ((code[i] & 4) << 1)))
@@ -1693,7 +1709,7 @@ def call_slots(image, start, end):
     """Every `call/jmp *disp32(%rip)` (ff 15 / ff 25) inside the function: the GOT slot it goes through."""
     code = image.code(start, end - start)
     out = []
-    for i in range(len(code) - 5):
+    for i in strict_range(len(code) - 5):
         if code[i] == 0xff and code[i + 1] in (0x15, 0x25):
             disp = struct.unpack_from("<i", code, i + 2)[0]
             out.append((start + i, (start + i + 6 + disp) & M64, "call" if code[i + 1] == 0x15 else "jmp"))
@@ -1773,14 +1789,14 @@ def digest(obs):
 
 
 def tag(x):
-    return x if isinstance(x, str) else (STATUS_NAMES.get(x, f"{x:#x}") if isinstance(x, int) else f"{x[0]}@{x[1]:#x}")
+    return x if isinstance(x, str) else (STATUS_NAMES.get(x, f"{x:#x}") if strict_isinstance_int(x) else f"{x[0]}@{x[1]:#x}")
 
 
 def evaluate(image, ext, tm, sh, log_rows, resize_rows):
     """Run every case on the machine code and on the model; returns counters and per-case digests."""
     bad, real_log, real_resize = 0, [], []
     classes = {}
-    for k in range(N_LOG):
+    for k in strict_range(N_LOG):
         c = make_case(k, sh)
         addr = HANDLERS[c["fam"]][c["n"]]
         got = run_handler(sh, c, addr)
@@ -1796,7 +1812,7 @@ def evaluate(image, ext, tm, sh, log_rows, resize_rows):
                 k, f"{addr:#x}", c["fam"], c["n"], c["mode"], len(c["stack"]), c["gas"], got["gas"], tag(got["status"]),
                 got["stack_len"], got["words"], got["cost"], got["cell_len"], got["log_len"],
                 ",".join(e[0] for e in got["events"]) or "-", digest(got)[:12], "yes" if ok else "NO")))
-    for k in range(N_RESIZE):
+    for k in strict_range(N_RESIZE):
         c = make_resize_case(k, sh)
         got = run_resize(sh, c, c["words"])
         want = model_resize(c, sh, c["words"])
@@ -1870,8 +1886,8 @@ def code_sites(image, ext):
 
 def controls(image, ext, sh, real_log, real_resize):
     rows, detected, equivalent = [], 0, []
-    log_cases = [make_case(k, sh) for k in range(CTL_LOG)]
-    rz_cases = [make_resize_case(k, sh) for k in range(CTL_RESIZE)]
+    log_cases = [make_case(k, sh) for k in strict_range(CTL_LOG)]
+    rz_cases = [make_resize_case(k, sh) for k in strict_range(CTL_RESIZE)]
     for scope, name, text in MODEL_MUTANTS:
         mut, hit = frozenset((name,)), None
         if scope in ("log", "both"):

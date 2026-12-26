@@ -8,6 +8,10 @@ is parsed and the binary is never executed. Standard library only.
 
     python3 tools/staking_listed_set115.py --out <dir>
 """
+
+
+def _strict_zip(*iterables):
+    return zip(*iterables, strict=True)
 import argparse
 import bisect
 import collections
@@ -1995,7 +1999,7 @@ class SetRun:
         count = machine.regs[RDX]
         left, right = self.memory.bytes_at(machine.regs[RDI], count), self.memory.bytes_at(machine.regs[RSI], count)
         result = 0
-        for a, b in zip(left, right):
+        for a, b in _strict_zip(left, right):
             if a != b:
                 result = (a > b) - (a < b) if self.cmp_mode == "sign" else a - b
                 break
@@ -2514,7 +2518,7 @@ def masked_twin(image):
     rows_a, rows_b = decode_range(image, a0, a1), decode_range(image, b0, b1)
     same = len(rows_a) == len(rows_b)
     diffs = 0
-    for x, y in zip(rows_a, rows_b):
+    for x, y in _strict_zip(rows_a, rows_b):
         ba = bytes(image.blob[image.offset(x.va):image.offset(x.va) + x.size])
         bb = bytes(image.blob[image.offset(y.va):image.offset(y.va) + y.size])
         if ba != bb:

@@ -25,6 +25,12 @@ Nothing here is inferred from symbol names, comments or upstream sources, and
 no behaviour of the captured code is executed or claimed.
 '''
 
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
 import hashlib
 import json
 import struct
@@ -111,7 +117,7 @@ def parse_sections(data):
     if shoff + shnum * shentsize > len(data):
         raise AssertionError('section table overruns the file')
     raw = []
-    for index in range(shnum):
+    for index in strict_range(shnum):
         entry = shoff + index * shentsize
         name_off, sh_type = struct.unpack_from('<II', data, entry)
         flags, addr, offset, size = struct.unpack_from('<QQQQ', data, entry + 8)

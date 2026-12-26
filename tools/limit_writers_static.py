@@ -83,6 +83,10 @@ references; their direct callers are two (bulk a), two
 (twin a), one (bulk b) and two (twin b) sites, recorded in
 records.json.
 """
+
+
+def _strict_zip(*iterables):
+    return zip(*iterables, strict=True)
 import argparse
 import hashlib
 import json
@@ -419,7 +423,7 @@ def tag_conditions(data, role):
     offsets = {'top_twin_a': (2745, 2757),
                'top_twin_b': (4074, 4086)}[role]
     conditions = []
-    for case, offset in zip(('tag_2', 'tag_1'), offsets):
+    for case, offset in _strict_zip(('tag_2', 'tag_1'), offsets):
         p = offset
         rex = body[p] if 0x40 <= body[p] <= 0x4f else 0
         p += bool(rex)

@@ -12,6 +12,24 @@ each body and of the real leaf writers (array header and Compound::end of both s
 cases, with the inner serializers as argument-checking contract stubs, and compares the written bytes, the result
 record, the ordered fallible-call list and every inner argument. The binary is never executed.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
+
+
+def strict_bin(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_bin() refuses bool packet integers")
+    return bin(value)
 import argparse
 import hashlib
 import json
@@ -75,7 +93,7 @@ class Image:
                        if s["type"] != 8 and s["address"] and s["size"]]
         rela = next(s for s in self.secs if s["name"] == ".rela.dyn")
         self.relative, self.imports = {}, {}
-        for pos in range(rela["offset"], rela["offset"] + rela["size"], 24):
+        for pos in strict_range(rela["offset"], rela["offset"] + rela["size"], 24):
             where, info, addend = struct.unpack_from("<QQq", data, pos)
             if info & 0xffffffff == 8:
                 self.relative[where] = addend & M64
@@ -422,7 +440,7 @@ class Machine:
     def flags_logic(self, res, size):
         res &= (1 << size) - 1
         self.zf, self.sf, self.cf, self.of = res == 0, bool(res >> (size - 1)), False, False
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0
         return res
 
     def flags_add(self, a, b, size):
@@ -432,7 +450,7 @@ class Machine:
         hb = size - 1
         self.of = (a >> hb) == (b >> hb) and (res >> hb) != (a >> hb)
         self.zf, self.sf = res == 0, bool(res >> (size - 1))
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0
         return res
 
     def flags_adc(self, a, b, size):
@@ -442,7 +460,7 @@ class Machine:
         hb = size - 1
         self.of = ((a >> hb) & 1) == ((b >> hb) & 1) and (res >> hb) != ((a >> hb) & 1)
         self.zf, self.sf = res == 0, bool(res >> hb)
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0
         return res
 
     def flags_sbb(self, a, b, size):
@@ -452,7 +470,7 @@ class Machine:
         hb = size - 1
         self.of = ((a >> hb) & 1) != ((b >> hb) & 1) and (res >> hb) != ((a >> hb) & 1)
         self.zf, self.sf = res == 0, bool(res >> hb)
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0
         return res
 
     def flags_sub(self, a, b, size):
@@ -461,7 +479,7 @@ class Machine:
         hb = size - 1
         self.of = (a >> hb) != (b >> hb) and (res >> hb) != (a >> hb)
         self.zf, self.sf = res == 0, bool(res >> (size - 1))
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0
         return res
 
     def cond(self, code, va):
@@ -1307,7 +1325,7 @@ def model(c, msg, mut=frozenset()):
         fallible(leaf["hdr"], bytes([0x90 | n]), "hdr")
     else:
         out += bytes([0x90 | n])
-    for _ in range(arg):
+    for _ in strict_range(arg):
         fallible(inner, b"", "inner")
     if "end-skipped" not in mut:
         fallible(leaf["end"], b"", "end")
@@ -1353,7 +1371,7 @@ class CaseMachine(Machine):
                 fail("collect_seq did not receive (out, ser)")
             if not STACK_TOP - 0x10000 <= rdx < STACK_TOP:
                 fail("iterator record is not on the stack")
-            rec = [self.load(rdx + 8 * i, 8) for i in range(SEQ_WORDS)]
+            rec = [self.load(rdx + 8 * i, 8) for i in strict_range(SEQ_WORDS)]
             self.inner_records.append(("seq", rec))
             res = FAULT if c["fault"] == k else c["inner_res"][0]
         else:
@@ -1415,7 +1433,7 @@ def install(m, image):
 
     def memcpy(m):
         dst, src, n = m.regs[7], m.regs[6], m.regs[2]
-        for i in range(n):
+        for i in strict_range(n):
             m.store(dst + i, 1, m.load(src + i, 1))
         m.regs[0] = dst
 
@@ -1631,7 +1649,7 @@ def make_case(stream, va, k):
         c["inner_res"] = [inner_result(stream, k, 0)]
     else:
         c["value"] = None
-        c["inner_res"] = [inner_result(stream, k, i) for i in range(arg)]
+        c["inner_res"] = [inner_result(stream, k, i) for i in strict_range(arg)]
     c["val_bytes"] = bytes(val)
     room = ROOMS[(k // 7) % len(ROOMS)]
     if layout == "b":
@@ -1647,7 +1665,7 @@ def all_cases(per_body=PER_BODY):
     out = []
     for va in sorted(BODIES):
         stream = Stream(f"rmp-newtype-forward/{va:#x}")
-        for k in range(per_body):
+        for k in strict_range(per_body):
             out.append(make_case(stream, va, k))
     return out
 
@@ -1726,7 +1744,7 @@ def static_rows(image, ext):
             if layout == "a":
                 want.append(leaf["reserve"])
             if targets != want:
-                fail(f"tuple body {va:#x} call sequence {[hex(t) for t in targets]}")
+                fail(f"tuple body {va:#x} call sequence {[strict_hex(t) for t in targets]}")
             stride = field_stride_from_bytes(insns)
             if stride != FIELD_ABI[va][1]:
                 fail(f"tuple body {va:#x} field stride {stride} != {FIELD_ABI[va][1]}")

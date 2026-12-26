@@ -1,6 +1,30 @@
 #!/usr/bin/env python3
 """Offline byte interpreter and independent models for a node #115 oracle accumulator."""
 
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
+
+
+def strict_bin(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_bin() refuses bool packet integers")
+    return bin(value)
+
+
+def strict_abs(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_abs() refuses bool packet integers")
+    return abs(value)
+
 import argparse
 import bisect
 import collections
@@ -94,7 +118,7 @@ class Image:
     def relocations(self):
         """Yield (slot, type, addend, symbol index) for .rela.dyn."""
         rela = self.named[".rela.dyn"]
-        for at in range(rela["offset"], rela["offset"] + rela["size"], 24):
+        for at in strict_range(rela["offset"], rela["offset"] + rela["size"], 24):
             slot, info, addend = struct.unpack_from("<QQq", self.blob, at)
             yield slot, info & 0xFFFFFFFF, addend, info >> 32
 
@@ -805,7 +829,7 @@ class Machine:
     def read_code(self, va, count):
         offset = self.image.offset(va)
         data = bytearray(self.image.blob[offset:offset + count])
-        for index in range(count):
+        for index in strict_range(count):
             if va + index in self.patches:
                 data[index] = self.patches[va + index]
         return data
@@ -854,7 +878,7 @@ class Machine:
         self.cf = self.of = False
         self.zf = result & MASK[width] == 0
         self.sf = bool(result & SIGN[width])
-        self.pf = bin(result & 0xFF).count("1") % 2 == 0
+        self.pf = strict_bin(result & 0xFF).count("1") % 2 == 0
 
     def add_sub(self, left, right, carry, width, subtract):
         mask = MASK[width]
@@ -869,7 +893,7 @@ class Machine:
             self.of = bool(~(left ^ right) & (left ^ result) & SIGN[width])
         self.zf = result == 0
         self.sf = bool(result & SIGN[width])
-        self.pf = bin(result & 0xFF).count("1") % 2 == 0
+        self.pf = strict_bin(result & 0xFF).count("1") % 2 == 0
         return result
 
     def push(self, value, width=8):
@@ -1204,7 +1228,7 @@ class Machine:
                 self.put(row.a, width, value)
                 self.zf = value == 0
                 self.sf = bool(value & SIGN[width])
-                self.pf = bin(value & 0xFF).count("1") % 2 == 0
+                self.pf = strict_bin(value & 0xFF).count("1") % 2 == 0
                 if count == 1:
                     self.of = bool(high & SIGN[width]) != bool(value & SIGN[width])
             else:  # a zero count still clears the upper half of a 32-bit register
@@ -1333,7 +1357,7 @@ class Machine:
             self.cf = unordered or left < right
         elif op == "cvttsd2si":
             value = to_float(self.low(row.b))
-            if value != value or not -SIGN[row.width] <= int(value if abs(value) < 2.0 ** 64 else 2 ** 64) < SIGN[row.width]:
+            if value != value or not -SIGN[row.width] <= int(value if strict_abs(value) < 2.0 ** 64 else 2 ** 64) < SIGN[row.width]:
                 self.put(row.a, row.width, SIGN[row.width])
             else:
                 self.put(row.a, row.width, int(value))
@@ -1374,7 +1398,7 @@ class Machine:
                 size = {"punpckhbw": 1, "punpckhwd": 2, "punpckhdq": 4}[op]
                 count = 8 // size
                 lanes = []
-                for index in range(count):
+                for index in strict_range(count):
                     shift = 64 + 8 * size * index
                     lanes.append((left_vec >> shift) & MASK[size])
                     lanes.append((right_vec >> shift) & MASK[size])
@@ -1389,7 +1413,7 @@ class Machine:
                 high = (1 << (8 * dst_size - 1)) - 1 if op != "packuswb" else 255
                 lanes = []
                 for value in (left_vec, right_vec):
-                    for index in range(16 // src_size):
+                    for index in strict_range(16 // src_size):
                         lane = (value >> (8 * src_size * index)) & MASK[src_size]
                         if lane & SIGN[src_size]:
                             lane -= 1 << (8 * src_size)
@@ -1415,7 +1439,7 @@ class Machine:
                          "pcmpgtd": 4}[op]
                 bits = 8 * size
                 lanes = 0
-                for at in range(0, 128, bits):
+                for at in strict_range(0, 128, bits):
                     lv = (left_vec >> at) & MASK[size]
                     rv = (right_vec >> at) & MASK[size]
                     if op == "pcmpeqw":
@@ -1461,7 +1485,7 @@ class Machine:
         elif op in ("pcmpeqb", "pcmpeqd"):
             size = 1 if op == "pcmpeqb" else 4
             left, right = self.xmm[row.a[1]].to_bytes(16, "little"), self.vector(row.b).to_bytes(16, "little")
-            lanes = (b"\xff" * size if left[at:at + size] == right[at:at + size] else bytes(size) for at in range(0, 16, size))
+            lanes = (b"\xff" * size if left[at:at + size] == right[at:at + size] else bytes(size) for at in strict_range(0, 16, size))
             self.xmm[row.a[1]] = int.from_bytes(b"".join(lanes), "little")
         elif op == "pmovmskb":
             data = self.xmm[row.b[1]].to_bytes(16, "little")
@@ -1481,7 +1505,7 @@ class Machine:
             source = self.get(row.b, row.width)
             self.cf = self.of = self.sf = self.pf = self.af = False
             self.zf = source == 0
-            self.put(row.a, row.width, bin(source).count("1"))
+            self.put(row.a, row.width, strict_bin(source).count("1"))
         elif op == "movhps":
             self.xmm[row.a[1]] = (self.xmm[row.a[1]] & MASK[8]) | self.get(row.b, 8) << 64
         elif op == "movlhps":
@@ -1979,7 +2003,7 @@ def make_tree(height, width, sequence):
         raise ValueError("tree sequence must provide entries")
     entries = []
     children = []
-    for _ in range(width):
+    for _ in strict_range(width):
         if height:
             children.append(make_tree(height - 1, width, sequence))
         entries.append(sequence.entry())
@@ -2026,7 +2050,7 @@ def generated_cases(count):
             return
         yield case
     already = index + 1
-    for index in range(already, count):
+    for index in strict_range(already, count):
         initial = interesting(sequence.next())
         if index % 4 == 0:
             height = (sequence.next() >> 8) % 3
@@ -2036,8 +2060,8 @@ def generated_cases(count):
         else:
             first_count = (sequence.next() >> 5) % 9
             second_count = (sequence.next() >> 6) % 9
-            first = tuple(sequence.entry() for _ in range(first_count))
-            second = tuple(sequence.entry() for _ in range(second_count))
+            first = tuple(sequence.entry() for _ in strict_range(first_count))
+            second = tuple(sequence.entry() for _ in strict_range(second_count))
             yield Case("ring-%d" % index, initial, first, second)
 
 
@@ -2592,7 +2616,7 @@ def inner_fixture(kind, seed, nonempty=False):
     count = (seed >> 4) % 6
     if nonempty:
         count = max(1, count)
-    keys = tuple(base + 2 * index for index in range(count))
+    keys = tuple(base + 2 * index for index in strict_range(count))
     capacity = max(1, count + 1 + (seed >> 10) % 3)
     head = (seed >> 14) % capacity
     return InnerCollection("ring", keys, capacity=capacity, head=head, salt=salt)
@@ -2623,7 +2647,7 @@ def outer_fixture(kind, seed, child_kind=None, nonempty=False):
     capacity = max(1, count + 1 + (seed >> 15) % 3)
     head = (seed >> 19) % capacity
     entries = []
-    for index in range(count):
+    for index in strict_range(count):
         key = ((seed & 0xFFFF) * 32 + index).to_bytes(20, "big")
         choice = child_kind or ("tree" if seq.next() & 1 else "ring")
         entries.append((key, inner_fixture(choice, seq.next(), nonempty)))
@@ -2653,7 +2677,7 @@ def nested_fixture(index, force_matrix=False):
 
 def nested_cases(count):
     _check_count(count, "case count must be a nonnegative integer")
-    for index in range(count):
+    for index in strict_range(count):
         yield nested_fixture(index, force_matrix=index < 64)
 
 
@@ -2821,7 +2845,7 @@ class FilteredRig(NestedRig):
 
 def filtered_cases(count):
     _check_count(count, "case count must be a nonnegative integer")
-    for index in range(count):
+    for index in strict_range(count):
         case = nested_fixture(index, force_matrix=index < 64)
         # The low half covers every filter value, including absent values.
         wanted = index % 9
@@ -2994,7 +3018,7 @@ def sibling_comparison(image, bodies, left, right):
             if a.imm_at != b.imm_at:
                 raise EvidenceError("sibling call encodings differ")
             masks.append(a.va - left + a.imm_at)
-            for offset in range(a.imm_at, a.imm_at + 4):
+            for offset in strict_range(a.imm_at, a.imm_at + 4):
                 bytes_a[offset] = bytes_b[offset] = 0
         normal_a.extend(bytes_a)
         normal_b.extend(bytes_b)
@@ -3125,8 +3149,8 @@ def generate(output):
                 raise EvidenceError("fold comparison failed for " + case.name)
             reached.update(fold_rig.machine.seen)
             counts["fold"] += 1
-            record = tsv_row("fold", index, hex(entry), case.name, len(tuple(case.entries())),
-                             hex(case.initial), hex(result))
+            record = tsv_row("fold", index, strict_hex(entry), case.name, len(tuple(case.entries())),
+                             strict_hex(case.initial), strict_hex(result))
             stream_digest.update(record.encode())
             if index < 16:
                 sample.append(record)
@@ -3149,7 +3173,7 @@ def generate(output):
             result = nested_rig.run(case, entry, with_hint=index < 64)
             reached.update(nested_rig.machine.seen)
             counts["nested"] += 1
-            record = tsv_row("nested", index, hex(entry), case.name, result,
+            record = tsv_row("nested", index, strict_hex(entry), case.name, result,
                              case.phases[0].outer.kind, case.phases[1].outer.kind)
             stream_digest.update(record.encode())
             if index < 16:
@@ -3159,7 +3183,7 @@ def generate(output):
             result = nested_rig.run(case, entry)
             reached.update(nested_rig.machine.seen)
             counts["nested"] += 1
-            stream_digest.update(tsv_row("nested-deep", case.name, hex(entry), result).encode())
+            stream_digest.update(tsv_row("nested-deep", case.name, strict_hex(entry), result).encode())
     counts["live_hint"] = nested_rig.hint_checks
 
     filtered_rig = FilteredRig(image)
@@ -3168,7 +3192,7 @@ def generate(output):
             result = filtered_rig.run_filtered(case, entry)
             reached.update(filtered_rig.machine.seen)
             counts["filtered"] += 1
-            record = tsv_row("filtered", index, hex(entry), case.name, case.wanted, result)
+            record = tsv_row("filtered", index, strict_hex(entry), case.name, case.wanted, result)
             stream_digest.update(record.encode())
             if index < 16:
                 sample.append(record)
@@ -3201,26 +3225,26 @@ def generate(output):
         for entry, (start, end, rows) in bodies.items():
             offset = image.offset(start)
             digest = hashlib.sha256(image.blob[offset:offset + end - start]).hexdigest()
-            yield tsv_row(hex(entry), hex(end), hex(offset), end - start, len(rows), digest)
+            yield tsv_row(strict_hex(entry), strict_hex(end), strict_hex(offset), end - start, len(rows), digest)
 
     def instructions():
         yield tsv_row("entry_va", "instruction_va", "length", "raw_bytes", "operation", "direct_target")
         for entry, (_start, _end, rows) in bodies.items():
             for row in rows:
-                target = hex(row.target) if row.op in ("call", "jmp", "jcc") and row.target is not None else ""
-                yield tsv_row(hex(entry), hex(row.va), row.size, row.data.hex(), row.op, target)
+                target = strict_hex(row.target) if row.op in ("call", "jmp", "jcc") and row.target is not None else ""
+                yield tsv_row(strict_hex(entry), strict_hex(row.va), row.size, row.data.hex(), row.op, target)
 
     def branches():
         yield tsv_row("entry_va", "instruction_va", "taken_target", "reached", "raw_bytes")
         for entry, (_start, _end, rows) in bodies.items():
             for row in rows:
                 if row.op == "jcc":
-                    yield tsv_row(hex(entry), hex(row.va), hex(row.target), int(row.va in reached), row.data.hex())
+                    yield tsv_row(strict_hex(entry), strict_hex(row.va), strict_hex(row.target), int(row.va in reached), row.data.hex())
 
     def control_lines():
         yield tsv_row("kind", "entry_va", "instruction_va", "byte_va", "old", "new", "detected", "first_case", "result")
         for entry, instruction, at, old, new, detected, case, result in sorted(controls):
-            yield tsv_row("branch-flip", hex(entry), hex(instruction), hex(at), "%02x" % old,
+            yield tsv_row("branch-flip", strict_hex(entry), strict_hex(instruction), strict_hex(at), "%02x" % old,
                           "%02x" % new, int(detected), case, result)
         for name, detected in damages:
             yield tsv_row("input", "", "", "", "", "", int(detected), name,
@@ -3229,17 +3253,17 @@ def generate(output):
     def siblings():
         yield tsv_row("first_va", "second_va", "normalized_sha256", "masked_call_operand_offsets")
         for left, right, digest, masks in sibling_rows:
-            yield tsv_row(hex(left), hex(right), digest, ",".join(hex(value) for value in masks))
+            yield tsv_row(strict_hex(left), strict_hex(right), digest, ",".join(strict_hex(value) for value in masks))
 
     def call_sites():
         yield tsv_row("call_va", "file_offset", "raw_bytes", "target_va")
         for address, offset, encoded, target in context_calls(image):
-            yield tsv_row(hex(address), hex(offset), encoded, hex(target))
+            yield tsv_row(strict_hex(address), strict_hex(offset), encoded, strict_hex(target))
 
     def source_context():
         yield tsv_row("outer_call_va", "outer_bytes", "inner_call_va", "inner_bytes", "location_path", "line", "column")
         outer, outer_bytes, inner, inner_bytes, path, line, column = source_bridge(image)
-        yield tsv_row(hex(outer), outer_bytes, hex(inner), inner_bytes, path, line, column)
+        yield tsv_row(strict_hex(outer), outer_bytes, strict_hex(inner), inner_bytes, path, line, column)
 
     write_text(output / "functions.tsv", functions())
     write_text(output / "instructions.tsv", instructions())

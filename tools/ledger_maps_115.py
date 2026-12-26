@@ -14,6 +14,30 @@ writes evidence.json, instructions.tsv, vectors.tsv, controls.tsv and measure.js
 used: no objdump, readelf or other external program runs, so the results cannot depend on a binutils version.
 """
 
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
+
+
+def strict_bin(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_bin() refuses bool packet integers")
+    return bin(value)
+
+
+def strict_abs(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_abs() refuses bool packet integers")
+    return abs(value)
+
 import argparse
 import bisect
 import hashlib
@@ -68,7 +92,7 @@ def sections(data):
         raise EvidenceError('not an ELF64 little-endian file')
     shoff = struct.unpack_from('<Q', data, 0x28)[0]
     shentsize, shnum, shstrndx = struct.unpack_from('<HHH', data, 0x3a)
-    raw = [struct.unpack_from('<IIQQQQIIQQ', data, shoff + i * shentsize) for i in range(shnum)]
+    raw = [struct.unpack_from('<IIQQQQIIQQ', data, shoff + i * shentsize) for i in strict_range(shnum)]
     stroff = raw[shstrndx][4]
     out = {}
     for name, typ, _flags, addr, off, size, *_ in raw:
@@ -169,7 +193,7 @@ class Fdes:
         count = struct.unpack('<I', img.read(hdr + 4 + n, 4))[0]
         table = img.read(hdr + 8 + n, count * 8)
         self.starts, self.fde = [], []
-        for i in range(count):
+        for i in strict_range(count):
             loc, fde = struct.unpack_from('<ii', table, i * 8)
             self.starts.append(hdr + loc)
             self.fde.append(hdr + fde)
@@ -532,7 +556,7 @@ def show_op(o):
     if o[0] == 'x':
         return f'xmm{o[1]}'
     if o[0] in ('i', 't'):
-        return hex(o[1]) if o[1] >= 0 else f'-{-o[1]:#x}'
+        return strict_hex(o[1]) if o[1] >= 0 else f'-{-o[1]:#x}'
     _, base, index, scale, disp, _, bits = o
     terms = []
     if base is not None:
@@ -645,7 +669,7 @@ class Machine:
         res &= (1 << bits) - 1
         self.zf = res == 0
         self.sf = bool(res >> (bits - 1))
-        self.pf = bin(res & 0xff).count('1') % 2 == 0
+        self.pf = strict_bin(res & 0xff).count('1') % 2 == 0
 
     def cond(self, name):
         t = {'o': self.of, 'b': self.cf, 'e': self.zf, 'be': self.cf or self.zf, 's': self.sf, 'p': self.pf,
@@ -843,7 +867,7 @@ class Machine:
 
     def run(self, entry, limit=5000):
         rip = entry
-        for _ in range(limit):
+        for _ in strict_range(limit):
             ins = self.code.get(rip)
             if ins is None:
                 raise Unmodelled(f'no instruction at {rip:#x}')
@@ -1081,19 +1105,19 @@ def siphash(k0, k1, data, c=1, d=3, length_byte=True, swap_keys=False, xor_ff=0x
     v0, v1, v2, v3 = k0 ^ SIP_CONST[0], k1 ^ SIP_CONST[1], k0 ^ SIP_CONST[2], k1 ^ SIP_CONST[3]
     n = len(data)
     body = n - n % 8
-    for i in range(0, body, 8):
+    for i in strict_range(0, body, 8):
         m = int.from_bytes(data[i:i + 8], 'little')
         v3 ^= m
-        for _ in range(c):
+        for _ in strict_range(c):
             v0, v1, v2, v3 = sip_round(v0, v1, v2, v3)
         v0 ^= m
     b = ((n & 0xff) << 56 if length_byte else 0) | int.from_bytes(data[body:], 'little')
     v3 ^= b
-    for _ in range(c):
+    for _ in strict_range(c):
         v0, v1, v2, v3 = sip_round(v0, v1, v2, v3)
     v0 ^= b
     v2 ^= xor_ff
-    for _ in range(d):
+    for _ in strict_range(d):
         v0, v1, v2, v3 = sip_round(v0, v1, v2, v3)
     return v0 ^ v1 ^ v2 ^ v3
 
@@ -1131,7 +1155,7 @@ class Hasher:
             self.ntail = 0
         rest = n - needed
         left = rest & 7
-        for i in range(needed, needed + rest - left, 8):
+        for i in strict_range(needed, needed + rest - left, 8):
             self.compress(int.from_bytes(data[i:i + 8], 'little'))
         self.tail = int.from_bytes(data[n - left:], 'little') if left else 0
         self.ntail = left
@@ -1198,7 +1222,7 @@ def probe_find(tbl, h, nentries, same, tag_bits=7, stride_step=16, first_group_o
     """Index of the bucket holding the entry for which `same(entry_index)` holds, or None."""
     tag = h >> (64 - tag_bits)
     pos, stride = h & tbl.mask, 0
-    for _ in range(tbl.n + 2):
+    for _ in strict_range(tbl.n + 2):
         if stats is not None:
             stats.append(pos)
         group = tbl.ctrl[pos:pos + 16]
@@ -1262,12 +1286,12 @@ def build_find(m, fn, tbl, keys, query_key, h):
     n = tbl.n
     arena = m.arena(n * 8 + n + 16 + 16)
     ctrl = arena.base + n * 8
-    for i in range(n):
+    for i in strict_range(n):
         fill(arena, n * 8 - 8 * (i + 1), tbl.vals[i].to_bytes(8, 'little'))
     fill(arena, n * 8, bytes(tbl.ctrl))
     rows = m.arena(max(len(keys), 1) * stride + 16)
     for i, k in enumerate(keys):
-        fill(rows, i * stride, bytes((i * 13 + j) & 0xff for j in range(stride)))
+        fill(rows, i * stride, bytes((i * 13 + j) & 0xff for j in strict_range(stride)))
         fill(rows, i * stride + koff, k)
     kq = m.arena(0x40)
     fill(kq, 0, query_key + PAD[:40 - len(query_key)])
@@ -1365,9 +1389,9 @@ def hex_key(b):
 
 
 def gen_hash_cases(rng, fn, count, klen):
-    edge = [(0, 0, bytes(klen)), (U64, U64, b'\xff' * klen), (1, 2, bytes(range(klen))), (U64, 0, bytes(klen)),
+    edge = [(0, 0, bytes(klen)), (U64, U64, b'\xff' * klen), (1, 2, bytes(strict_range(klen))), (U64, 0, bytes(klen)),
             (0, U64, b'\x80' * klen)]
-    for i in range(count):
+    for i in strict_range(count):
         if i < len(edge):
             yield edge[i]
             continue
@@ -1382,7 +1406,7 @@ def gen_hash_cases(rng, fn, count, klen):
 
 def gen_find_cases(rng, fn, count):
     stride, koff, klen = SHAPES[fn]
-    for i in range(count):
+    for i in strict_range(count):
         buckets = (4, 8, 16, 32, 64)[rng.below(5)]
         cap = buckets - 1 if buckets <= 8 else buckets // 8 * 7
         n = 1 + rng.below(max(cap, 1)) if i % 7 else cap
@@ -1391,7 +1415,7 @@ def gen_find_cases(rng, fn, count):
         keys, hashes = [], []
         mode = i % 6
         base_h = rng.next()
-        for e in range(n):
+        for e in strict_range(n):
             if klen == 20:
                 key = rng.bytes(20)
                 if i % 3 == 0 and keys:
@@ -1411,7 +1435,7 @@ def gen_find_cases(rng, fn, count):
             hashes.append(h)
             tbl.insert(h, e)
         if i % 8 == 3:                                                     # tombstones
-            for j in range(tbl.n):
+            for j in strict_range(tbl.n):
                 if tbl.ctrl[j] < 0x80 and rng.below(3) == 0:
                     tbl.set_ctrl(j, DELETED)
         pick = rng.below(n)
@@ -1432,7 +1456,7 @@ def gen_find_cases(rng, fn, count):
 
 
 def gen_entry_cases(rng, count):
-    for i in range(count):
+    for i in strict_range(count):
         n = 1 + rng.below(12)
         idx = rng.below(n) if i % 13 else n + rng.below(3)
         yield ('occupied' if i % 3 else 'vacant'), idx, n
@@ -1549,7 +1573,7 @@ def mutant_list(code, extents):
             for ins in insns:
                 if ins.op == 'mov' and ins.ops[1][0] == 'i' and len(ins.raw) == 10:
                     muts.append((f'{NAMES[fn]}:{ins.va:#x}:init constant bit', {ins.va + 2: ins.raw[2] ^ 1}, ins.va))
-        mems = [i for i in insns if i.op in ('mov', 'cmp', 'lea') and any(o[0] == 'm' and o[1] is not None and 0 < abs(o[4]) < 0x60
+        mems = [i for i in insns if i.op in ('mov', 'cmp', 'lea') and any(o[0] == 'm' and o[1] is not None and 0 < strict_abs(o[4]) < 0x60
                                                                            and o[1] != 4 for o in i.ops)
                 and not any(o[0] == 'i' for o in i.ops) and len(i.raw) in (3, 4, 5)]
         for k, ins in enumerate(mems):
@@ -1675,7 +1699,7 @@ def decode_subjects_one(img, fdes, va):
 def constants_check(img):
     for fn, k in ((S_H20, 4), (S_H16, 4)):
         raw = img.read(fn, 0x60)
-        found = [int.from_bytes(raw[i + 2:i + 10], 'little') for i in range(len(raw) - 10)
+        found = [int.from_bytes(raw[i + 2:i + 10], 'little') for i in strict_range(len(raw) - 10)
                  if raw[i] & 0xf8 == 0x48 and raw[i + 1] & 0xf8 == 0xb8]
         if tuple(found[:4]) != SIP_CONST:
             raise EvidenceError(f'{fn:#x}: initial constants {found[:4]} differ from SipHash')
@@ -1766,13 +1790,13 @@ def main():
     unexecuted = sorted(v for v in code if v not in reached and any(lo <= v < hi for f, (lo, hi) in extents.items()
                                                                       if f in SUBJECTS))
     evidence = {
-        'binary': BINARY, 'sha256': digest, 'subjects': {NAMES[fn]: [hex(extents[fn][0]), hex(extents[fn][1])]
+        'binary': BINARY, 'sha256': digest, 'subjects': {NAMES[fn]: [strict_hex(extents[fn][0]), strict_hex(extents[fn][1])]
                                                          for fn in SUBJECTS},
-        'instructions': insn_total, 'unexecuted': [hex(v) for v in unexecuted], 'callee_not_claimed': {NAMES[S_WRITE]: [hex(extents[S_WRITE][0]), hex(extents[S_WRITE][1])]},
+        'instructions': insn_total, 'unexecuted': [strict_hex(v) for v in unexecuted], 'callee_not_claimed': {NAMES[S_WRITE]: [strict_hex(extents[S_WRITE][0]), strict_hex(extents[S_WRITE][1])]},
         'groups': dict(groups), 'vectors': total, 'rows_sha256': full.hexdigest(),
         'mutants': {'listed': len(mrows), 'detected': killed, 'survivors': equiv},
         'wrong_models': len(wrows), 'corrupted_inputs': len(crows),
-        'sip_constants': [hex(c) for c in SIP_CONST], 'panic_locations': [hex(LOC_BOUNDS_FIND), hex(LOC_BOUNDS_ENTRY)],
+        'sip_constants': [strict_hex(c) for c in SIP_CONST], 'panic_locations': [strict_hex(LOC_BOUNDS_FIND), strict_hex(LOC_BOUNDS_ENTRY)],
     }
     (out / 'evidence.json').write_text(json.dumps(evidence, indent=1, sort_keys=True) + '\n')
     (out / 'measure.json').write_text(json.dumps({'cases': total, 'negative_controls': n_neg,

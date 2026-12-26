@@ -26,6 +26,18 @@ reconstructions run through the same comparison and must be caught.
 Only the standard library and the repository's shared ELF/unwind parsers are
 used.  The capture is never executed; no external program is invoked.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_chr(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_chr() refuses bool packet integers")
+    return chr(value)
 import argparse
 import hashlib
 import json
@@ -146,7 +158,7 @@ class Image:
             raise Reject('relocation lookup requires a set of u64 offsets')
         out = {}
         base, size = self.rela['offset'], self.rela['size']
-        for pos in range(base, base + size - size % 24, 24):
+        for pos in strict_range(base, base + size - size % 24, 24):
             r_off, r_info, r_add = struct.unpack_from('<QQq', self.data, pos)
             if r_off in wanted and (r_info & 0xffffffff) == 8:
                 if r_off in out:
@@ -417,7 +429,7 @@ class Machine:
         if type(addr) is not int or not 0 <= addr <= MASK or type(n) is not int or n not in (1, 2, 4, 8, 16):
             raise Reject('load requires a u64 address and a 1/2/4/8/16 length')
         out = bytearray()
-        for k in range(n):
+        for k in strict_range(n):
             a = addr + k
             if a in self.mem:
                 out.append(self.mem[a])
@@ -503,7 +515,7 @@ class Machine:
         self.regs[4] = STACK_TOP - 8
         self.store(self.regs[4], RETURN_SENTINEL, 8)
         pc = entry
-        for _ in range(limit):
+        for _ in strict_range(limit):
             ins = decode(self.image, pc)
             self.trace.append(pc)
             nxt = pc + ins.length
@@ -678,7 +690,7 @@ def lossy_stub(machine, args):
     out, ptr, length = args[0], args[1], args[2]
     if not 0 <= out <= MASK or not 0 <= ptr <= MASK or not 0 <= length <= MASK:
         raise Reject('lossy call requires u64 pointers and a non-negative length')
-    raw = bytes(machine.load(ptr + k, 1) for k in range(length))
+    raw = bytes(machine.load(ptr + k, 1) for k in strict_range(length))
     try:
         raw.decode('utf-8')
         cow = (BORROWED, ptr, length)
@@ -873,7 +885,7 @@ def run_serializer(image, entry, stubs, tag, cap, length):
     end = m.load(VEC_BASE + 16, 8)
     if m.load(VEC_BASE + 8, 8) != DATA_BASE:
         raise Reject('serializer 0x%x moved the data pointer' % entry)
-    data = bytes(m.load(DATA_BASE + k, 1) for k in range(length, end))
+    data = bytes(m.load(DATA_BASE + k, 1) for k in strict_range(length, end))
     grows = []
     for site, target, args in m.calls:
         if args[0] != VEC_BASE:
@@ -919,7 +931,7 @@ def run_visitor(image, entry, kind, form, codec, stubs, roles, text, pool):
         ptr, ln, got_pool, count = args[1], args[2], args[3], args[4]
     if (got_pool, count) != (pool, len(CODEC_NAMES[codec])):
         raise Reject('unknown-%s call arguments differ at 0x%x' % (codec, site))
-    shown = bytes(m.load(ptr + k, 1) for k in range(ln))
+    shown = bytes(m.load(ptr + k, 1) for k in strict_range(ln))
     if kind == 'bytes':
         cow = m.calls[0][2][0]
         if ptr != m.load(cow + 8, 8) or ln != m.load(cow + 16, 8):
@@ -952,7 +964,7 @@ def visitor_inputs():
     every = NAMES + FIELD_NAMES
     for n in every:
         add(n)
-        for k in range(len(n) + 1):
+        for k in strict_range(len(n) + 1):
             add(n[:k])
         add(n + b'x')
         add(n + n[-1:])
@@ -961,7 +973,7 @@ def visitor_inputs():
         add(n.upper())
         add(n[:-1] + b'\xff')
         add(n[:1] + b'\xc3\xa9' + n[3:])
-        for pos in range(len(n)):
+        for pos in strict_range(len(n)):
             for v in MUTATION_BYTES:
                 add(n[:pos] + bytes([v]) + n[pos + 1:])
             add(n[:pos] + bytes([n[pos] ^ 0x20]) + n[pos + 1:])
@@ -979,7 +991,7 @@ def visitor_inputs():
 def serializer_inputs():
     """(tag, capacity, length): every tag across both reserve edges."""
     rows = []
-    for tag in range(len(NAMES)):
+    for tag in strict_range(len(NAMES)):
         for length in (0, 1, 7, 64):
             for spare in range(0, 21):
                 rows.append((tag, length + spare, length))
@@ -1087,7 +1099,7 @@ def build(data):
         head = dispatch_head(rows, va)
         unchecked_heads.append(('0x%x' % va, len(head), ' '.join(r.op for r in head)))
         starts = {r.va for r in rows}
-        for tag in range(len(NAMES)):
+        for tag in strict_range(len(NAMES)):
             rel = sx(struct.unpack('<I', image.read(base + 4 * tag, 4))[0], 32)
             tgt = base + rel
             if tgt not in starts:
@@ -1126,9 +1138,9 @@ def build(data):
             if r.op == 'cmp' and r.ext == 'imm' and r.rm[0] == 'reg' and r.rm[1] == 2:
                 lit_rows.append(('0x%x' % va, '0x%x' % r.va, 'length_gate', '%d' % r.imm))
             elif r.op == 'cmp' and r.ext == 'imm' and r.rm[0] == 'mem' and r.size == 1:
-                lit_rows.append(('0x%x' % va, '0x%x' % r.va, 'byte+%d' % r.rm[4], chr(r.imm)))
+                lit_rows.append(('0x%x' % va, '0x%x' % r.va, 'byte+%d' % r.rm[4], strict_chr(r.imm)))
             elif r.op == 'cmp' and r.ext == 'imm' and r.rm[0] == 'reg' and r.imm < 0x80:
-                lit_rows.append(('0x%x' % va, '0x%x' % r.va, 'first_byte', chr(r.imm)))
+                lit_rows.append(('0x%x' % va, '0x%x' % r.va, 'first_byte', strict_chr(r.imm)))
             elif r.op == 'xor' and r.ext == 'imm' and r.rm[0] == 'reg':
                 n = 2 if r.imm > 0xff else 1
                 lit_rows.append(('0x%x' % va, '0x%x' % r.va, 'xor_imm%d' % (8 * n),
@@ -1149,9 +1161,9 @@ def build(data):
     for codec in ('variant', 'field'):
         names = CODEC_NAMES[codec]
         for pool in CODEC_POOLS[codec]:
-            relocs = image.relative_addends({pool + 16 * k for k in range(len(names))})
+            relocs = image.relative_addends({pool + 16 * k for k in strict_range(len(names))})
             texts = []
-            for k in range(len(names)):
+            for k in strict_range(len(names)):
                 slot = pool + 16 * k
                 if slot not in relocs:
                     raise Reject('no RELATIVE relocation for %s slot 0x%x' % (codec, slot))

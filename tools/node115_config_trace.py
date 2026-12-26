@@ -6,6 +6,10 @@ interpreter propagates constants and symbolic input-byte XOR expressions along
 straight-line comparison chains. Branch predicates become exact byte equality
 constraints, independently of the formatter's spelling pool.
 """
+
+
+def _strict_zip(*iterables):
+    return zip(*iterables, strict=True)
 import argparse
 import hashlib
 import json
@@ -137,7 +141,7 @@ def resize(value, width):
 
 
 def xor(a, b, width):
-    return tuple(x ^ y for x, y in zip(resize(a, width), resize(b, width)))
+    return tuple(x ^ y for x, y in _strict_zip(resize(a, width), resize(b, width)))
 
 
 def constraints(value, length):
@@ -1015,7 +1019,7 @@ def collect(im):
     pool_count = index[0x177494e]['immediate']
     require(pool_count == len(render['rows']), 'JSON error list count mismatch')
     names = []
-    for p, q, r, e in zip(plain['rows'], quoted['rows'], render['rows'], envelope):
+    for p, q, r, e in _strict_zip(plain['rows'], quoted['rows'], render['rows'], envelope):
         tag = p['result']
         require(tag == q['result'] == r['tag'] and p['text_hex'] == q['text_hex'] == r['text_hex'],
                 'plain, quoted and rendering paths disagree')

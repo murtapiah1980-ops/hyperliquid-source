@@ -12,6 +12,10 @@ displacement of the three bodies is edited. No objdump or readelf output is pars
     python3 tools/vault_base_conversion115.py --out <dir>
 """
 
+
+def _strict_zip(*iterables):
+    return zip(*iterables, strict=True)
+
 import argparse
 import bisect
 import collections
@@ -1825,7 +1829,7 @@ class Harness:
         else:
             root = self.build_node(arena, tree_shape(case), case.height, 0, 0)
             fields = (NICHE, root, case.height, len(case.items))
-        for offset, value in zip((0, 8, 0x10, 0x18), fields):
+        for offset, value in _strict_zip((0, 8, 0x10, 0x18), fields):
             memory.write(SELF + offset, 8, value)
         memory.write(SELF + 0x48, 8, case.start & U64)
 

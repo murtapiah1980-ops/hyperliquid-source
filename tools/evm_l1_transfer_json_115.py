@@ -23,6 +23,28 @@ RawVec::reserve, memcpy and the three value serializers as recording contract st
 every byte appended to the Vec, the final capacity and length, the serializer and compound bytes, the result and
 the callee-saved registers. The binary is never executed.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
+
+
+def strict_bin(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_bin() refuses bool packet integers")
+    return bin(value)
+
+
+def strict_isinstance_int(value):
+    return isinstance(value, int) and not isinstance(value, bool)
 import argparse
 import hashlib
 import json
@@ -87,7 +109,7 @@ class Image:
                        if s["type"] != 8 and s["address"] and s["size"]]
         rela = next(s for s in self.secs if s["name"] == ".rela.dyn")
         self.relative, self.imports = {}, {}
-        for pos in range(rela["offset"], rela["offset"] + rela["size"], 24):
+        for pos in strict_range(rela["offset"], rela["offset"] + rela["size"], 24):
             where, info, addend = struct.unpack_from("<QQq", data, pos)
             if info & 0xffffffff == 8:
                 self.relative[where] = addend & M64
@@ -434,7 +456,7 @@ class Machine:
     def flags_logic(self, res, size):
         res &= (1 << size) - 1
         self.zf, self.sf, self.cf, self.of = res == 0, bool(res >> (size - 1)), False, False
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0
         return res
 
     def flags_shift(self, kind, a, count, size):
@@ -469,7 +491,7 @@ class Machine:
         hb = size - 1
         self.of = (a >> hb) == (b >> hb) and (res >> hb) != (a >> hb)
         self.zf, self.sf = res == 0, bool(res >> (size - 1))
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0
         return res
 
     def flags_adc(self, a, b, size):
@@ -479,7 +501,7 @@ class Machine:
         hb = size - 1
         self.of = ((a >> hb) & 1) == ((b >> hb) & 1) and (res >> hb) != ((a >> hb) & 1)
         self.zf, self.sf = res == 0, bool(res >> hb)
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0
         return res
 
     def flags_sbb(self, a, b, size):
@@ -489,7 +511,7 @@ class Machine:
         hb = size - 1
         self.of = ((a >> hb) & 1) != ((b >> hb) & 1) and (res >> hb) != ((a >> hb) & 1)
         self.zf, self.sf = res == 0, bool(res >> hb)
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0
         return res
 
     def flags_sub(self, a, b, size):
@@ -498,7 +520,7 @@ class Machine:
         hb = size - 1
         self.of = (a >> hb) != (b >> hb) and (res >> hb) != (a >> hb)
         self.zf, self.sf = res == 0, bool(res >> (size - 1))
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0
         return res
 
     def cond(self, code, va):
@@ -1243,7 +1265,7 @@ def _check_case(c):
     for name, size in (("st", ST_SIZE), ("svec", 0x18), ("jser", JSER_SIZE), ("cmp", 0x10)):
         if type(c[name]) is not bytearray or len(c[name]) != size:
             raise ValueError(f"case {name} must be an exact {size}-byte bytearray")
-    if type(c["base"]) is not int or c["base"] not in {RECORD * j for j in range(NREC)}:
+    if type(c["base"]) is not int or c["base"] not in {RECORD * j for j in strict_range(NREC)}:
         raise ValueError("case base is not a record slot offset")
     if type(c["prefix"]) is not bytes or len(c["prefix"]) > BUF_SIZE:
         raise ValueError("case prefix must be exact bytes inside the buffer region")
@@ -1347,7 +1369,7 @@ class JsonFlow:
         text = self.c["indent"]
         if n == 0 or not text:
             return
-        for _ in range(n + 1 if "indent-one-more" in self.mut else n):
+        for _ in strict_range(n + 1 if "indent-one-more" in self.mut else n):
             if len(text) > self.cap - self.ln:
                 self.reserve(len(text))
             self.push(text)
@@ -1582,7 +1604,7 @@ def install(m, c):
         r = m.regs
         if r[2] > BUF_SIZE:
             fail("memcpy length outside the case buffers")
-        for i in range(r[2]):
+        for i in strict_range(r[2]):
             m.store(r[7] + i, 1, m.load(r[6] + i, 1))
         r[0] = r[7]
         for x in (1, 2, 6, 7, 8, 9, 10, 11):
@@ -1763,9 +1785,9 @@ def key_bytes(stream, k):
     """Keys for the direct entry cases: plain names, and every fourth one built to hit the escape arms
     (control bytes, '"', '\\', DEL, high bytes)."""
     if k % 4:
-        return stream.pick(NAME_POOL) if k % 3 else bytes(0x61 + stream.below(26) for _ in range(stream.below(30)))
+        return stream.pick(NAME_POOL) if k % 3 else bytes(0x61 + stream.below(26) for _ in strict_range(stream.below(30)))
     out = bytearray()
-    for _ in range(stream.below(24)):
+    for _ in strict_range(stream.below(24)):
         r = stream.below(8)
         if r < 3:
             out.append(stream.below(0x20))
@@ -1818,7 +1840,7 @@ def all_cases(scale=1.0):
     out = []
     for g in GROUPS:
         s = Stream(f"evm-l1-transfer-json-115/{g}")
-        for k in range(int(CASES[g] * scale)):
+        for k in strict_range(int(CASES[g] * scale)):
             out.append(make_case(s, g, k))
     return out
 
@@ -1897,7 +1919,7 @@ def check_static(image, rows):
     if [t for _, t in b["keys"]] != ["token", "system_address", "contract", "wei", "user"]:
         fail(f"l1_transfer_json key texts changed: {b['keys']}")
     if b["offsets"] != [0x20, 0x80, 0x94, 0xa8, 0x28]:
-        fail(f"l1_transfer_json record offsets changed: {[hex(x) for x in b['offsets']]}")
+        fail(f"l1_transfer_json record offsets changed: {[strict_hex(x) for x in b['offsets']]}")
     if [t for _, t in rows[ENTRY["guard"]]["keys"]] != ["send_to_evm_data"]:
         fail("option guard key text changed")
     if [x[3] for x in rows[ENTRY["guard"]]["calls"]] != ["entry_option_bytes", "error_ctor"]:
@@ -2041,7 +2063,7 @@ def call_text(rec):
             parts.append(f"S+{a[1]:#x}")
         elif isinstance(a, tuple) and a[0] == "stack":
             parts.append("stack:" + a[1][:8].hex())
-        elif isinstance(a, int):
+        elif strict_isinstance_int(a):
             parts.append(f"{a:#x}")
         else:
             parts.append(str(a))
@@ -2054,7 +2076,7 @@ def case_line(c, got):
                f"{got['buf'][20 - got['rdx']:].decode()}\t-"
     res = f"panic:{got['panic'][0]}" if got["panic"] else f"{got['rax']:#x}"
     return (f"{c['group']}\t{c['k']}\t{c['base'] // RECORD}\t{c['fault']}\t{c['state']:#x}/{c['first']:#x}\t"
-            f"{c['cur'] if c['cur'] < 1 << 32 else hex(c['cur'])}\t{len(c['prefix'])}\t{c['cap']}\t{got['len']}\t"
+            f"{c['cur'] if c['cur'] < 1 << 32 else strict_hex(c['cur'])}\t{len(c['prefix'])}\t{c['cap']}\t{got['len']}\t"
             f"{u(got['vec'], 0, 8)}\t{res}\t{hexs(got['buf'][len(c['prefix']):])}\t"
             + (" | ".join(call_text(r) for r in got["calls"]) or "-"))
 

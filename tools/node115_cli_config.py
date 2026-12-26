@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
 """Node115 root CLI/config construction: static bytes, not instruction execution."""
+
+
+def _strict_zip(*iterables):
+    return zip(*iterables, strict=True)
 import argparse
 import bisect
 import hashlib
@@ -243,7 +247,7 @@ def extract(image, expected=None):
         require(not any(va - 7 <= slot < va + 48 and slot not in allowed
                         for slot in image.relocations), 'overlapping validator relocation')
         methods = []
-        for slot, target in zip(sorted(allowed), row['targets']):
+        for slot, target in _strict_zip(sorted(allowed), row['targets']):
             binding = image.binding(slot)
             require(bool(binding) and binding['kind'] == 8 and binding['symbol_index'] == 0
                     and binding['addend'] == int(target, 16), 'validator slot binding changed')

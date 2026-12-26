@@ -21,6 +21,12 @@ code with the concrete x86-64 evaluator of re11_transient_storage115 (extended f
 jcc), stubs the callees and compares every case with one pure-Python reconstruction.  The binary is
 never executed.  Negative controls show wrong models and corrupted code are detected.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
 import argparse
 import hashlib
 import json
@@ -307,7 +313,7 @@ def build_table(s, c, cap, occupied, decoys, tombs, growth_mode, blocked=False):
         room -= 16
         items = 16
     n_dec = min(decoys, max(room, 0))
-    for _ in range(n_dec):  # same h2 and probe path as the key, different key bytes
+    for _ in strict_range(n_dec):  # same h2 and probe path as the key, different key bytes
         w = bytearray(key)
         w[s.below(32)] ^= 1 << s.below(8)
         put(probe(ctrl, mask, hk, frozenset()), bytes(w), hk >> 57, 4 + s.below(4))
@@ -318,13 +324,13 @@ def build_table(s, c, cap, occupied, decoys, tombs, growth_mode, blocked=False):
         room -= 1
         items += 1
     dense = s.below(2)
-    for _ in range(max(room - s.below(4), 0) if dense else s.below(room + 1)):
+    for _ in strict_range(max(room - s.below(4), 0) if dense else s.below(room + 1)):
         k = s.take(32)
         put(probe(ctrl, mask, key_hash(k, secret, seed), frozenset()), k, key_hash(k, secret, seed) >> 57, 4 + s.below(4))
         items += 1
     dead = 0
-    for _ in range(tombs):
-        full = [i for i in range(cap) if ctrl[i] < 0x80 and ctrl[i] != hk >> 57]
+    for _ in strict_range(tombs):
+        full = [i for i in strict_range(cap) if ctrl[i] < 0x80 and ctrl[i] != hk >> 57]
         if full:
             set_ctrl(ctrl, mask, full[s.below(len(full))], 0x80)
             dead += 1
@@ -386,7 +392,7 @@ def case_stream():
     plan = [(HOT, "preset", 160), (HOT, "default", 1200), (HOT, "halfhash", 400), (HOT, "lookup", 4200),
             (TWIN, "preset", 160), (TWIN, "default", 900), (TWIN, "halfhash", 400), (TWIN, "lookup", 4400)]
     for func, kind, n in plan:
-        for _ in range(n):
+        for _ in strict_range(n):
             c = make_case(s, func, kind)
             if func == TWIN and c["hash"] != EMPTY_HASH and c["acc70"] == 0 and "tag" in c:
                 if c["tag"] == 5 and c["p1"]:

@@ -19,6 +19,18 @@ the two panic slots are stubs that stop the run).  Each case is compared with th
 reconstructions, flipped code bytes, a corrupted input binary, an out-of-range address) must all be caught.
 Names (Components, as_path, next_back) are inferences from the standard-library shape, not proven by any string.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
 import argparse
 import hashlib
 import json
@@ -151,7 +163,7 @@ def as_path(path, front, back, root, mut=frozenset()):
         off = trim_left(path, mut)
         path = path[off:]
     if back == 2:
-        for _ in range(len(path) + 2):
+        for _ in strict_range(len(path) + 2):
             if front > 1:
                 floor = 0
             elif root:
@@ -179,7 +191,7 @@ def next_back(path, front, back, root, mut=frozenset()):
     state_back = back
     if front == 3:
         return None, n, front, state_back
-    for _ in range(2 * n + 8):
+    for _ in strict_range(2 * n + 8):
         if state_back == 3 or front == 3 or front > state_back:
             return None, n, front, state_back
         cur = path[:n]
@@ -267,7 +279,7 @@ PIECES = (b"/", b"/", b".", b"..", b"a", b"bc", b"x.y", b"...", b"./", b"../", b
 
 def make_path(s):
     parts = []
-    for _ in range(s.below(9)):
+    for _ in strict_range(s.below(9)):
         parts.append(s.pick(PIECES))
     path = b"".join(parts)
     if s.below(4) == 0:
@@ -295,7 +307,7 @@ def all_cases():
         out.append(("parse_back", p, 0, 2, int(p.startswith(b"/")), junk_bytes(s), "initial"))
     # arbitrary state bytes (front 0..3, back 0..3, root 0/1) with arbitrary paths
     for entry, count in (("parse_back", 3000), ("as_path", 3000), ("next_back", 3200), ("next_back_drain", 1500)):
-        for i in range(count):
+        for i in strict_range(count):
             p = make_path(s)
             out.append((entry, p, s.below(4), s.below(4), s.below(2), junk_bytes(s), "arbitrary"))
     # exhaustive small paths over a 3-letter alphabet for every reachable-ish state
@@ -328,7 +340,7 @@ def run_case(m, image, case, sites, mut=frozenset()):
     if kind == "next_back_drain":
         p, f, b = path, front, back
         n = len(path)
-        for _ in range(len(path) + 3):
+        for _ in strict_range(len(path) + 3):
             pe = path[:n]
             res, cbuf = run(m, image, NEXT_BACK, pe, f, b, root, junk)
             try:
@@ -432,7 +444,7 @@ def compare_next_back(res, cbuf, path, front, back, root, want, sites):
     ok = ok and struct.unpack_from("<Q", cbuf, 0)[0] == PATH_AT + PRE and base.u(cbuf, 8, 8) == n \
         and cbuf[0x38] == f and cbuf[0x39] == b and cbuf[0x3a] == root
     names = {6: "RootDir", 7: "CurDir", 8: "ParentDir", 9: "Normal", 0x0a: "None"}
-    text = f"{names.get(tag, hex(tag))} len={n} state={f}{b}"
+    text = f"{names.get(tag, strict_hex(tag))} len={n} state={f}{b}"
     if comp is not None and comp[0] in (8, 9):
         text += f" piece={comp[1]}+{comp[2]}"
     return ok, text if ok else f"MISMATCH want={want} tag={tag:#x} len={base.u(cbuf, 8, 8)} state={cbuf[0x38]}{cbuf[0x39]}"

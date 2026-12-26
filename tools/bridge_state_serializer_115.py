@@ -25,6 +25,10 @@ bytes and out-of-range inputs must all be caught.
 Only the standard library and the repository's shared ELF/unwind parsers and
 interpreter are used.  The capture is never executed; no external program runs.
 """
+
+
+def _strict_zip(*iterables):
+    return zip(*iterables, strict=True)
 import argparse
 import hashlib
 import json
@@ -571,7 +575,7 @@ def assign_roles(seq, var=(False, False)):
     names = ['begin1', 'begin0', 'key', 'eth', 'key', 'ring', 'key', 'f60', 'key', 'f64', 'key', 'f180',
              'f1d8', 'f80', 'fb8', 'f1a0', 'ff0', 'f128', 'bal', 'pruned', 'oaw', 'tail']
     roles = {}
-    for target, role in zip(seq, names):
+    for target, role in _strict_zip(seq, names):
         if role == 'key':
             kind = 'key'
         elif role in ('begin0', 'begin1'):

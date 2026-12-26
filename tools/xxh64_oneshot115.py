@@ -41,6 +41,12 @@ implementation of the public XXH64 specification (while loops, plain
 mergeRound helper) and against a streaming state machine fed in
 chunks, on 2400 deterministic cases. The node binary is never executed.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
 import argparse
 import hashlib
 import json
@@ -485,18 +491,18 @@ def generate_cases(count=CASE_COUNT, seed=CASE_SEED):
     cases = []
     for length in BOUNDARY_LENGTHS:
         for s in BOUNDARY_SEEDS:
-            data = bytes(rng.randrange(256) for _ in range(length))
+            data = bytes(rng.randrange(256) for _ in strict_range(length))
             cases.append((s, data))
     for pattern in (b'\x00', b'\xab', b'\xff'):
         for length in (0, 1, 31, 32, 33, 63, 64, 65, 128, 1024):
             cases.append((0, pattern * length))
     for length in (0, 1, 31, 32, 33, 64, 65, 128, 1024):
-        cases.append((0, bytes((i & 0xFF) for i in range(length))))
+        cases.append((0, bytes((i & 0xFF) for i in strict_range(length))))
     while len(cases) < count:
         s = rng.getrandbits(64)
         length = rng.choice((rng.randrange(0, 33), rng.randrange(0, 129),
                              rng.randrange(0, 1025)))
-        data = bytes(rng.randrange(256) for _ in range(length))
+        data = bytes(rng.randrange(256) for _ in strict_range(length))
         cases.append((s, data))
     return cases[:count]
 

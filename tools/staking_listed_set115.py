@@ -8,6 +8,24 @@ is parsed and the binary is never executed. Standard library only.
 
     python3 tools/staking_listed_set115.py --out <dir>
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_bin(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_bin() refuses bool packet integers")
+    return bin(value)
+
+
+def strict_abs(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_abs() refuses bool packet integers")
+    return abs(value)
 import argparse
 import bisect
 import collections
@@ -101,7 +119,7 @@ class Image:
     def relocations(self):
         """Yield (slot, type, addend, symbol index) for .rela.dyn."""
         rela = self.named[".rela.dyn"]
-        for at in range(rela["offset"], rela["offset"] + rela["size"], 24):
+        for at in strict_range(rela["offset"], rela["offset"] + rela["size"], 24):
             slot, info, addend = struct.unpack_from("<QQq", self.blob, at)
             yield slot, info & 0xFFFFFFFF, addend, info >> 32
 
@@ -733,7 +751,7 @@ class Machine:
     def read_code(self, va, count):
         offset = self.image.offset(va)
         data = bytearray(self.image.blob[offset:offset + count])
-        for index in range(count):
+        for index in strict_range(count):
             if va + index in self.patches:
                 data[index] = self.patches[va + index]
         return data
@@ -782,7 +800,7 @@ class Machine:
         self.cf = self.of = False
         self.zf = result & MASK[width] == 0
         self.sf = bool(result & SIGN[width])
-        self.pf = bin(result & 0xFF).count("1") % 2 == 0
+        self.pf = strict_bin(result & 0xFF).count("1") % 2 == 0
 
     def add_sub(self, left, right, carry, width, subtract):
         mask = MASK[width]
@@ -797,7 +815,7 @@ class Machine:
             self.of = bool(~(left ^ right) & (left ^ result) & SIGN[width])
         self.zf = result == 0
         self.sf = bool(result & SIGN[width])
-        self.pf = bin(result & 0xFF).count("1") % 2 == 0
+        self.pf = strict_bin(result & 0xFF).count("1") % 2 == 0
         return result
 
     def push(self, value):
@@ -1132,7 +1150,7 @@ class Machine:
                 self.put(row.a, width, value)
                 self.zf = value == 0
                 self.sf = bool(value & SIGN[width])
-                self.pf = bin(value & 0xFF).count("1") % 2 == 0
+                self.pf = strict_bin(value & 0xFF).count("1") % 2 == 0
                 if count == 1:
                     self.of = bool(high & SIGN[width]) != bool(value & SIGN[width])
             else:  # a zero count still clears the upper half of a 32-bit register
@@ -1167,7 +1185,7 @@ class Machine:
             else:
                 dividend = (self.regs[RDX] & MASK[width]) << bits | (self.regs[RAX] & MASK[width])
                 dividend -= (dividend >> (2 * bits - 1)) << (2 * bits)
-            quotient = abs(dividend) // abs(divisor)
+            quotient = strict_abs(dividend) // strict_abs(divisor)
             if (dividend < 0) != (divisor < 0):
                 quotient = -quotient
             remainder = dividend - quotient * divisor
@@ -1389,7 +1407,7 @@ class Machine:
                 size = {"punpckhbw": 1, "punpckhwd": 2, "punpckhdq": 4}[op]
                 count = 8 // size
                 lanes = []
-                for index in range(count):
+                for index in strict_range(count):
                     shift = 64 + 8 * size * index
                     lanes.append((left_vec >> shift) & MASK[size])
                     lanes.append((right_vec >> shift) & MASK[size])
@@ -1404,7 +1422,7 @@ class Machine:
                 high = (1 << (8 * dst_size - 1)) - 1 if op != "packuswb" else 255
                 lanes = []
                 for value in (left_vec, right_vec):
-                    for index in range(16 // src_size):
+                    for index in strict_range(16 // src_size):
                         lane = (value >> (8 * src_size * index)) & MASK[src_size]
                         if lane & SIGN[src_size]:
                             lane -= 1 << (8 * src_size)
@@ -1430,7 +1448,7 @@ class Machine:
                          "pcmpgtd": 4}[op]
                 bits = 8 * size
                 lanes = 0
-                for at in range(0, 128, bits):
+                for at in strict_range(0, 128, bits):
                     lv = (left_vec >> at) & MASK[size]
                     rv = (right_vec >> at) & MASK[size]
                     if op == "pcmpeqw":
@@ -1476,7 +1494,7 @@ class Machine:
         elif op in ("pcmpeqb", "pcmpeqd"):
             size = 1 if op == "pcmpeqb" else 4
             left, right = self.xmm[row.a[1]].to_bytes(16, "little"), self.vector(row.b).to_bytes(16, "little")
-            lanes = (b"\xff" * size if left[at:at + size] == right[at:at + size] else bytes(size) for at in range(0, 16, size))
+            lanes = (b"\xff" * size if left[at:at + size] == right[at:at + size] else bytes(size) for at in strict_range(0, 16, size))
             self.xmm[row.a[1]] = int.from_bytes(b"".join(lanes), "little")
         elif op == "pmovmskb":
             data = self.xmm[row.b[1]].to_bytes(16, "little")
@@ -1496,7 +1514,7 @@ class Machine:
             source = self.get(row.b, row.width)
             self.cf = self.of = self.sf = self.pf = self.af = False
             self.zf = source == 0
-            self.put(row.a, row.width, bin(source).count("1"))
+            self.put(row.a, row.width, strict_bin(source).count("1"))
         elif op == "movhps":
             self.xmm[row.a[1]] = (self.xmm[row.a[1]] & MASK[8]) | self.get(row.b, 8) << 64
         elif op == "movlhps":
@@ -1623,7 +1641,7 @@ class DataMemory(Memory):
     def bytes_at(self, addr, count):
         raw = bytearray(Memory.bytes_at(self, addr, count))
         if self.data_patch:
-            for index in range(count):
+            for index in strict_range(count):
                 value = self.data_patch.get(addr + index)
                 if value is not None:
                     raw[index] = value
@@ -1764,19 +1782,19 @@ class MTree:
             raise ValueError("a leaf slot takes no edge")
         count = node.len
         if node.internal:
-            for i in range(count, idx, -1):
+            for i in strict_range(count, idx, -1):
                 node.keys[i] = node.keys[i - 1]
             node.keys[idx] = key
-            for i in range(count + 1, idx + 1, -1):
+            for i in strict_range(count + 1, idx + 1, -1):
                 node.edges[i] = node.edges[i - 1]
             node.edges[idx + 1] = edge
             node.len = count + 1
             if "no_link_fix" not in self.flaws:
-                for i in range(idx + 1, count + 2):
+                for i in strict_range(idx + 1, count + 2):
                     child = self.nodes[node.edges[i]]
                     child.parent, child.pidx = node.id, i
         else:
-            for i in range(count, idx, -1):
+            for i in strict_range(count, idx, -1):
                 node.keys[i] = node.keys[i - 1]
             node.keys[idx] = key
             node.len = count + 1
@@ -1800,14 +1818,14 @@ class MTree:
         right = self.new_internal() if node.internal else self.new_leaf()
         median = node.keys[mid]
         count = old - mid - 1
-        for i in range(count):
+        for i in strict_range(count):
             right.keys[i] = node.keys[mid + 1 + i]
         right.len = count
         node.len = mid
         if node.internal:
-            for i in range(count + 1):
+            for i in strict_range(count + 1):
                 right.edges[i] = node.edges[mid + 1 + i]
-            for i in range(count + 1):
+            for i in strict_range(count + 1):
                 child = self.nodes[right.edges[i]]
                 child.parent, child.pidx = right.id, i
         if "median_kept_left" in self.flaws:
@@ -1881,7 +1899,7 @@ class MTree:
         def walk(nid, level):
             node = self.nodes[nid]
             if level:
-                for i in range(node.len + 1):
+                for i in strict_range(node.len + 1):
                     walk(node.edges[i], level - 1)
             out.append(nid)
         if self.root is not None:
@@ -1893,7 +1911,7 @@ class MTree:
 
         def walk(nid, level):
             node = self.nodes[nid]
-            for i in range(node.len + 1 if level else node.len):
+            for i in strict_range(node.len + 1 if level else node.len):
                 if level:
                     walk(node.edges[i], level - 1)
                 if i < node.len:
@@ -1909,16 +1927,16 @@ def model_tree(count, order, seed, flaws=()):
     _check_order(order)
     _check_int(seed, "seed", 0, MASK[8] - 1)
     _check_flaws(flaws)
-    values = [2 * n + 2 for n in range(count)]
+    values = [2 * n + 2 for n in strict_range(count)]
     if order == "desc":
         values.reverse()
     elif order == "shuffled":
         stream = Stream(seed + 1)
-        for i in range(len(values) - 1, 0, -1):
+        for i in strict_range(len(values) - 1, 0, -1):
             j = stream.next(i + 1)
             values[i], values[j] = values[j], values[i]
     elif order == "outside_in":
-        values = [values[(i // 2) if i % 2 == 0 else -1 - i // 2] for i in range(count)]
+        values = [values[(i // 2) if i % 2 == 0 else -1 - i // 2] for i in strict_range(count)]
     tree = MTree(flaws)
     for value in values:
         tree.insert(key_of(value))
@@ -2055,7 +2073,7 @@ class SetRun:
             parent = self.id_of(self.memory.read(at + F_PARENT, 8))
             pidx = self.memory.read(at + F_PIDX, 2)
             length = self.memory.read(at + F_LEN, 2)
-            keys = tuple(self.memory.bytes_at(at + F_KEYS + KEY * i, KEY) for i in range(CAP))
+            keys = tuple(self.memory.bytes_at(at + F_KEYS + KEY * i, KEY) for i in strict_range(CAP))
             edges = tuple(self.id_of(self.memory.read(at + F_EDGES + 8 * i, 8)) for i in range(12)) if internal else ()
             nodes.append((nid, internal, parent, STALE if pidx == 0xA5A5 else pidx, STALE if length == 0xA5A5 else length, keys, edges))
         root = self.id_of(self.memory.read(MAP_AT, 8))
@@ -2111,7 +2129,7 @@ class SetRun:
         code = {}
         for index, group in enumerate(imms):
             for at, width, offset in group:
-                for i in range(width):
+                for i in strict_range(width):
                     code[at + i] = keys[index][offset + i]
             if index:
                 for i, byte in enumerate(keys[index]):
@@ -2156,7 +2174,7 @@ def gap_list(count, seed):
     if seed * 31 + count > MASK[8]:
         raise ValueError("seed * 31 + count must fit a u64 word")
     if count <= SMALL:
-        return list(range(count + 1))
+        return list(strict_range(count + 1))
     stream = Stream(seed * 31 + count)
     picks = {0, 1, count - 1, count, count // 2, count // 2 + 1, count // 3, 2 * count // 3}
     while len(picks) < 22:
@@ -2172,18 +2190,18 @@ def all_cases():
                 out.append(("insert", dict(count=count, order=order, seed=count + oi, gap=gap, va=VACANT)))
                 out.append(("insert_twin", dict(count=count, order=order, seed=count + oi, gap=gap, va=VACANT_TWIN)))
     base = len(out)
-    for index in range(0, base, 3):
+    for index in strict_range(0, base, 3):
         kind, params = out[index]
         tree = model_tree(params["count"], params["order"], params["seed"])
         tree.allocs = []
         state, node, idx = tree.search(key_of(2 * params["gap"] + 1))
         tree.insert_vacant(node, idx, key_of(2 * params["gap"] + 1))
-        for fail in range(1, len(tree.allocs) + 1):
+        for fail in strict_range(1, len(tree.allocs) + 1):
             out.append(("fault", dict(params, fail=fail)))
     for order in ("asc", "desc", "shuffled", "outside_in"):
         for seed in (1, 2):
             total = 150
-            for step in range(total):
+            for step in strict_range(total):
                 out.append(("grow", dict(order=order, seed=seed, total=total, step=step, va=VACANT if (step + seed) % 2 else VACANT_TWIN)))
     for count in SHAPES:
         for order, seed in (("asc", 0), ("desc", 0), ("outside_in", 0)) + tuple(("shuffled", s) for s in range(1, 7)):
@@ -2192,14 +2210,14 @@ def all_cases():
         for order in ORDERS:
             out.append(("drop", dict(count=count, order=order, seed=3, delta=-1)))
     width = len(ALPHA)
-    for a in range(width):
-        for b in range(width):
-            for c in range(width):
-                for d in range(width):
+    for a in strict_range(width):
+        for b in strict_range(width):
+            for c in strict_range(width):
+                for d in strict_range(width):
                     for mode in ("sign", "diff"):
                         out.append(("builder_a", dict(keys=((a + 2 * b + 3 * c + d) % width, a, b, c, d), mode=mode)))
-    for a in range(width):
-        for b in range(width):
+    for a in strict_range(width):
+        for b in strict_range(width):
             for mode in ("sign", "diff"):
                 out.append(("builder_b", dict(keys=(a, b), mode=mode)))
     for keys in ((0, 1, 2, 3, 4), (6, 5, 4, 3, 2), (3, 3, 3, 3, 3), (1, 0, 1, 0, 1)):
@@ -2214,16 +2232,16 @@ def grow_values(order, seed, total):
     _check_order(order)
     _check_int(seed, "seed", 0, MASK[8])
     _check_int(total, "total", 0, 0xFFFF)
-    values = list(range(1, total + 1))
+    values = list(strict_range(1, total + 1))
     if order == "desc":
         values.reverse()
     elif order == "shuffled":
         stream = Stream(seed + 77)
-        for i in range(len(values) - 1, 0, -1):
+        for i in strict_range(len(values) - 1, 0, -1):
             j = stream.next(i + 1)
             values[i], values[j] = values[j], values[i]
     elif order == "outside_in":
-        values = [values[(i // 2) if i % 2 == 0 else -1 - i // 2] for i in range(total)]
+        values = [values[(i // 2) if i % 2 == 0 else -1 - i // 2] for i in strict_range(total)]
     return values
 
 
@@ -2372,7 +2390,7 @@ def edits_for(image, rows):
             at = row.size - 5 if row.size >= 6 else 0
             edits.append((row.va, "condition", {row.va + at: data[at] ^ 1}))
         elif row.op in ("cmov", "set"):
-            at = next(i for i in range(row.size) if data[i] == 0x0F) + 1
+            at = next(i for i in strict_range(row.size) if data[i] == 0x0F) + 1
             edits.append((row.va, "condition", {row.va + at: data[at] ^ 1}))
         elif row.imm_at is not None and row.op not in ("call", "jmp"):
             edits.append((row.va, "immediate", {row.va + row.imm_at: data[row.imm_at] ^ 1}))

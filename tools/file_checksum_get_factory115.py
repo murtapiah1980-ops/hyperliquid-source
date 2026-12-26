@@ -74,6 +74,12 @@ independently (a step-by-step transliteration of the disassembly vs a
 closed-form reference over call sequences) and cross-checks them on
 2400 deterministic cases. The node binary is never executed.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
 import argparse
 import hashlib
 import json
@@ -435,7 +441,7 @@ def generate_cases(count=CASE_COUNT, seed=CASE_SEED):
         live = initial['live_copies']
         length = rng.randrange(1, 17)
         ops = []
-        for _ in range(length):
+        for _ in strict_range(length):
             if live > 0 and rng.random() < 0.3:
                 ops.append('R')
                 live -= 1

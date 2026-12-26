@@ -1,4 +1,8 @@
 """Node115 newline request/state protocol; only newly compiled own code is interpreted."""
+
+
+def _strict_zip(*iterables):
+    return zip(*iterables, strict=True)
 from pathlib import Path
 import copy,gzip,hashlib,importlib.util,itertools,json,struct,subprocess,sys
 import evm_amount_scale as engine
@@ -73,7 +77,7 @@ def evaluate(m,data,initial,actions,offset=0):
  for i,b in enumerate(data):m.store(buf+i,1,b)
  for i,a in enumerate(actions):
   for j,v in enumerate((*a,0)):m.store(script+4*i+j,1,v)
- for r,v in zip((engine.RDI,engine.RSI,engine.RDX,engine.RCX,engine.R8,engine.R9),(engine.BUFFER,buf,len(data),initial,script,len(actions))):m.setreg(r,v)
+ for r,v in _strict_zip((engine.RDI,engine.RSI,engine.RDX,engine.RCX,engine.R8,engine.R9),(engine.BUFFER,buf,len(data),initial,script,len(actions))):m.setreg(r,v)
  require(m.run(0x100000,limit=200000)==engine.RET_MAGIC,'Own return failed')
  for r,v in saved.items():require(m.known[r]==engine.MASK and m.regs[r]==v,'Saved register changed')
  head=[m.load(engine.BUFFER+8*i,8) for i in range(3)];require(head[2]<=2*len(data),'Own callback count exceeds qualified bound')
@@ -127,7 +131,7 @@ def native_record(data):
 def reference(data,initial,actions,alignment):
  fail=next((i for i,a in enumerate(actions) if a[0]),None);mutations={str(i):a[2] for i,a in enumerate(actions) if a[1]}
  calls,final,status,flags=oracle.abstract_trace(data,initial,fail,alignment,mutations);result=[status,final,len(calls)]
- for call,flag in zip(calls,flags):
+ for call,flag in _strict_zip(calls,flags):
   if call=='indent':result.append([1,0x20202020,4,flag])
   else:
    _,start,end=call.split(':');result.append([0,int(start),int(end)-int(start),flag])

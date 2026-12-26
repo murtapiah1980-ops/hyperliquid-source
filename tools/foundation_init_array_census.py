@@ -14,6 +14,12 @@ and the recorded packet -- is read through one validated identity reader, so a
 malformed or mismatched spelling cannot silently attest the census.
 """
 
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
 import hashlib
 import json
 import struct
@@ -101,7 +107,7 @@ def load_sections(data):
         'section table past end of file'
     assert 0 < shstrndx < shnum, 'section name table index out of range'
     entries = []
-    for index in range(shnum):
+    for index in strict_range(shnum):
         fields = raw_entry(index)
         entries.append({
             'index': index,
@@ -207,7 +213,7 @@ def relative_relocations(data, section):
     assert section['size'] % ELF64_RELA == 0, '.rela.dyn is not whole records'
     found = {}
     count = section['size'] // ELF64_RELA
-    for index in range(count):
+    for index in strict_range(count):
         offset = section['offset'] + index * ELF64_RELA
         r_offset, r_info, r_addend = struct.unpack_from('<QQq', data, offset)
         if (r_info & 0xffffffff) != R_X86_64_RELATIVE:
@@ -233,7 +239,7 @@ def slot_records(data, section, expected_type, relocations):
     count = section['size'] // 8
     words = struct.unpack_from('<%dQ' % count, data, section['offset'])
     records = []
-    for index in range(count):
+    for index in strict_range(count):
         va = section['addr'] + index * 8
         targets = relocations.get(va, [])
         assert type(targets) is list and len(targets) == 1, \
@@ -458,7 +464,7 @@ def parse_eh_frame(data, section):
     assert terminated or offset == stop, '.eh_frame does not tile exactly'
     assert cies and frames, '.eh_frame holds no CIE/FDE stream'
     frames.sort(key=lambda frame: (frame['start'], frame['end']))
-    for index in range(1, len(frames)):
+    for index in strict_range(1, len(frames)):
         assert frames[index - 1]['start'] != frames[index]['start'], \
             'duplicate FDE start address'
     return cies, frames

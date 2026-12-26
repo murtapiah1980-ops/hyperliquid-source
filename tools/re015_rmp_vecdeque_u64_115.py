@@ -13,6 +13,30 @@ evaluator runs the real bytes of each body, its header writer, its chain writer,
 its Compound::end on generated cases, compares written bytes, the result record, the cursor/counter state and
 the ordered event list. The binary is never executed.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
+
+
+def strict_bin(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_bin() refuses bool packet integers")
+    return bin(value)
+
+
+def strict_abs(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_abs() refuses bool packet integers")
+    return abs(value)
 import itertools
 import argparse
 import hashlib
@@ -82,7 +106,7 @@ class Image:
                        if s["type"] != 8 and s["address"] and s["size"]]
         rela = next(s for s in self.secs if s["name"] == ".rela.dyn")
         self.relative, self.imports = {}, {}
-        for pos in range(rela["offset"], rela["offset"] + rela["size"], 24):
+        for pos in strict_range(rela["offset"], rela["offset"] + rela["size"], 24):
             where, info, addend = struct.unpack_from("<QQq", data, pos)
             if info & 0xffffffff == 8:
                 self.relative[where] = addend & M64
@@ -429,7 +453,7 @@ class Machine:
     def flags_logic(self, res, size):
         res &= (1 << size) - 1
         self.zf, self.sf, self.cf, self.of = res == 0, bool(res >> (size - 1)), False, False
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
         return res
 
     def flags_add(self, a, b, size):
@@ -439,7 +463,7 @@ class Machine:
         hb = size - 1
         self.of = (a >> hb) == (b >> hb) and (res >> hb) != (a >> hb)
         self.zf, self.sf = res == 0, bool(res >> (size - 1))
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
         return res
 
     def flags_adc(self, a, b, size):
@@ -449,7 +473,7 @@ class Machine:
         hb = size - 1
         self.of = ((a >> hb) & 1) == ((b >> hb) & 1) and (res >> hb) != ((a >> hb) & 1)
         self.zf, self.sf = res == 0, bool(res >> hb)
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
         return res
 
     def flags_sbb(self, a, b, size):
@@ -459,7 +483,7 @@ class Machine:
         hb = size - 1
         self.of = ((a >> hb) & 1) != ((b >> hb) & 1) and (res >> hb) != ((a >> hb) & 1)
         self.zf, self.sf = res == 0, bool(res >> hb)
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
         return res
 
     def flags_sub(self, a, b, size):
@@ -468,7 +492,7 @@ class Machine:
         hb = size - 1
         self.of = (a >> hb) != (b >> hb) and (res >> hb) != (a >> hb)
         self.zf, self.sf = res == 0, bool(res >> (size - 1))
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
         return res
 
     def cond(self, code, va):
@@ -740,7 +764,7 @@ class Machine:
                 num = ((self.regs[2] & mask) << size) | (self.regs[0] & mask)
                 num -= (num >> (2 * size - 1)) << (2 * size)
                 den = a - ((a >> (size - 1)) << size)
-                q = abs(num) // abs(den)
+                q = strict_abs(num) // strict_abs(den)
                 if (num < 0) != (den < 0):
                     q = -q
                 if not (-(1 << (size - 1)) <= q < (1 << (size - 1))):
@@ -1411,7 +1435,7 @@ def install(m, image, c, roles):
 
     def memcpy(m):
         dst, src, n = m.regs[7], m.regs[6], m.regs[2]
-        for i in range(n):
+        for i in strict_range(n):
             m.store(dst + i, 1, m.load(src + i, 1))
         m.regs[0] = dst
 
@@ -1572,7 +1596,7 @@ CFG_BYTES = (b"\x00\x00\x00\x00\x00", b"\x01\x01\x01\x01\x01", b"\xff\xff\xff\xf
 
 def ring_words(stream):
     out = []
-    for _ in range(ELEM_WORDS):
+    for _ in strict_range(ELEM_WORDS):
         r = stream.below(8)
         out.append(stream.pick(VALS) if r < 5 else (int.from_bytes(stream.take(8), "little") >> stream.below(64)))
     return out
@@ -1681,7 +1705,7 @@ def make_chain_case(stream, va, k, loc):
 
 def big_case(va, n, stream):
     """A walk of n elements (n = 0xffff or 0x10000) that straddles the 0x90 / 0xdc / 0xdd header boundary."""
-    words = [(i * 13 + 5) % 0x80 if i % 997 else 0x1234 + i % 7 for i in range(n + 5)]
+    words = [(i * 13 + 5) % 0x80 if i % 997 else 0x1234 + i % 7 for i in strict_range(n + 5)]
     size = sum(1 if w < 0x80 else 3 for w in words[5:5 + n])
     hl = hdr_len(n)
     return {"kind": "body", "body": va, "k": 100000 + n % 7, "prefix": b"", "ser_tail": stream.take(8),
@@ -1698,8 +1722,8 @@ def exhaustive_cases():
         stream = Stream(f"rmp-vecdeque-u64/exhaustive/{va:#x}")
         k = 0
         for cap in range(1, 8):
-            for head in range(2 * cap):
-                for ln in range(cap + 1):
+            for head in strict_range(2 * cap):
+                for ln in strict_range(cap + 1):
                     out.append({"kind": "body", "body": va, "k": 200000 + k, "prefix": stream.take(stream.below(3)),
                                 "ser_tail": stream.take(8), "cfg": stream.take(5), "fault": None, "oom": False,
                                 "name": b"Vec", "words": ring_words(stream), "msg": (0, 0), "cap": cap, "head": head,
@@ -1712,14 +1736,14 @@ def all_cases(per_body=PER_BODY, per_chain=CHAIN_PER, locs=None):
     out = []
     for va in sorted(BODIES):
         stream = Stream(f"rmp-vecdeque-u64/{va:#x}")
-        for k in range(per_body):
+        for k in strict_range(per_body):
             out.append(make_body_case(stream, va, k))
         out.append(big_case(va, 0x10000, stream))
         if BODIES[va][1] == "a":
             out.append(big_case(va, 0xffff, stream))
     for va in sorted(CHAINS):
         stream = Stream(f"rmp-vecdeque-u64/chain/{va:#x}")
-        for k in range(per_chain):
+        for k in strict_range(per_chain):
             out.append(make_chain_case(stream, va, k, (locs or {}).get(va, 0)))
     out.extend(exhaustive_cases())
     return out
@@ -1750,7 +1774,7 @@ def facts(image, ext, va):
     if end != ENDS[(fam, layout)]:
         fail(f"body {va:#x} ends with {end:#x}, expected {ENDS[(fam, layout)]:#x}")
     if gots != [MALLOC_GOT, ALLOC_ERROR_GOT, FREE_GOT]:
-        fail(f"body {va:#x} .got calls {[hex(g) for g in gots]}")
+        fail(f"body {va:#x} .got calls {[strict_hex(g) for g in gots]}")
     imms = [f.get("imm") for _, f in insns if f.get("imm") is not None]
     if CFG_MASK not in imms or BUF_CAP not in imms or (1 << 63) not in [i & M64 for i in imms]:
         fail(f"body {va:#x} lacks the compound constants")
@@ -1779,13 +1803,13 @@ def chain_facts(image, ext, va):
     gots = sorted({(v + f["len"] + f["rm"][4]) & M64 for v, f in insns
                    if f["op"] == 0xff and f["reg"] & 7 == 2 and f["rm"][0] == "m" and f["rm"][1] == "rip"})
     if len(calls) != 6 or gots != [COUNT_PANIC_GOT]:
-        fail(f"chain {va:#x} has {len(calls)} calls, GOTs {[hex(g) for g in gots]}")
+        fail(f"chain {va:#x} has {len(calls)} calls, GOTs {[strict_hex(g) for g in gots]}")
     if layout == "a":
         ok = len(set(calls)) == 1
     else:
         ok = calls[0] == calls[1] == calls[2] == calls[4] != calls[3] == calls[5]
     if not ok:
-        fail(f"chain {va:#x} call pattern {[hex(x) for x in calls]}")
+        fail(f"chain {va:#x} call pattern {[strict_hex(x) for x in calls]}")
     loc = None
     for i, (v, f) in enumerate(insns):
         if f["op"] == 0x8d and f["rm"][0] == "m" and f["rm"][1] == "rip" and f["reg"] == 7:

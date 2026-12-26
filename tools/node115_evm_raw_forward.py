@@ -1,5 +1,17 @@
 #!/usr/bin/env python3
 """Reproduce selected node 115 raw-transaction forwarding observations from ELF bytes."""
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
 import argparse
 import csv
 import hashlib
@@ -412,7 +424,7 @@ def find_relocations(image, specifications=RELOCATIONS):
     if len(want) != len(specifications):
         raise EvidenceError('duplicate requested relocation')
     found = {}
-    for off in range(sec['offset'], sec['offset'] + sec['size'], 24):
+    for off in strict_range(sec['offset'], sec['offset'] + sec['size'], 24):
         address, info, addend = struct.unpack_from('<QQq', image.data, off)
         if address in want:
             if address in found:
@@ -429,7 +441,7 @@ def hex_lookup():
     table = bytearray([255] * 256)
     for base in (ord('0'), ord('A'), ord('a')):
         size, value = (10, 0) if base == ord('0') else (6, 10)
-        for n in range(size):
+        for n in strict_range(size):
             table[base + n] = value + n
     return bytes(table)
 
@@ -456,7 +468,7 @@ def decode_hex(data, table):
         if table[byte] == 255:
             return ('invalid', i, byte)
     return ('ok', bytes((table[data[i]] << 4) | table[data[i + 1]]
-                        for i in range(0, len(data), 2)), None)
+                        for i in strict_range(0, len(data), 2)), None)
 
 
 def encode_hex(data, alphabet):
@@ -534,9 +546,9 @@ def response_markers(image):
     if sentinel != 0x8000000000000000 or result_tag != 3:
         raise EvidenceError('response boundary marker mismatch')
     return [
-        ('forward_error_equal', hex(0x174a99a), hex(sentinel)),
-        ('decode_error_equal', hex(0x174ab69), hex(sentinel + 1)),
-        ('decoded_copy_equal', hex(0x174ade1), hex(sentinel)),
+        ('forward_error_equal', hex(0x174a99a), strict_hex(sentinel)),
+        ('decode_error_equal', hex(0x174ab69), strict_hex(sentinel + 1)),
+        ('decoded_copy_equal', hex(0x174ade1), strict_hex(sentinel)),
         ('decoded_copy_output_tag', hex(0x174ae0a), str(result_tag)),
     ]
 
@@ -563,7 +575,7 @@ def selected_body_writes(image):
     ]
     if tuple(r[3] for r in rows) != (3, 4, 5, 2, 1, 1, 0):
         raise EvidenceError('body-poll state marker mismatch')
-    return [(path, hex(site), field, value) for path, site, field, value in rows]
+    return [(path, strict_hex(site), field, value) for path, site, field, value in rows]
 
 
 def selected_state_writes(image):
@@ -588,7 +600,7 @@ def selected_state_writes(image):
         raise EvidenceError('poll-state immediate mismatch')
     if dword(0x16b43d5) != 0x80 or dword(0x174b086) != 0x3c1:
         raise EvidenceError('poll-state offset mismatch')
-    return [(path, hex(site), field, value) for path, site, field, value in rows]
+    return [(path, strict_hex(site), field, value) for path, site, field, value in rows]
 
 
 def selector_layout(image):
@@ -607,14 +619,14 @@ def selector_layout(image):
     if stack_store - stack_base != selector_read or future_dest - future_base != future_read:
         raise EvidenceError('selector capture offsets do not join')
     return [
-        ('registration_argument_low_byte', hex(0x17512dc), 'stack_displacement', hex(stack_store)),
-        ('registration_context_pointer', hex(0x17512cc), 'stack_displacement', hex(stack_base)),
-        ('registration_context_copy', hex(0x16b4745), 'copy_size', hex(copied_bytes)),
-        ('outer_context_pointer_adjust', hex(0x16b4026), 'heap_displacement', hex(context_add)),
-        ('forward_object_copy_source', hex(0x16b4075), 'stack_displacement', hex(future_base)),
-        ('forward_context_pointer_store', hex(0x16b402e), 'stack_displacement', hex(future_dest)),
-        ('forward_context_pointer_load', hex(0x1748125), 'forward_object_displacement', hex(future_read)),
-        ('selector_load', hex(0x1748148), 'context_displacement', hex(selector_read)),
+        ('registration_argument_low_byte', hex(0x17512dc), 'stack_displacement', strict_hex(stack_store)),
+        ('registration_context_pointer', hex(0x17512cc), 'stack_displacement', strict_hex(stack_base)),
+        ('registration_context_copy', hex(0x16b4745), 'copy_size', strict_hex(copied_bytes)),
+        ('outer_context_pointer_adjust', hex(0x16b4026), 'heap_displacement', strict_hex(context_add)),
+        ('forward_object_copy_source', hex(0x16b4075), 'stack_displacement', strict_hex(future_base)),
+        ('forward_context_pointer_store', hex(0x16b402e), 'stack_displacement', strict_hex(future_dest)),
+        ('forward_context_pointer_load', hex(0x1748125), 'forward_object_displacement', strict_hex(future_read)),
+        ('selector_load', hex(0x1748148), 'context_displacement', strict_hex(selector_read)),
     ]
 
 
@@ -684,7 +696,7 @@ def generate(data, out):
         verify_pin(image, va, expected)
         fde = owner_for(extents, va, len(expected))
         _, offset = image.resolve(va, len(expected), 4)
-        window_rows.append((name, fde['name'], hex(va), hex(offset), len(expected),
+        window_rows.append((name, fde['name'], strict_hex(va), strict_hex(offset), len(expected),
                             image.read(va, len(expected), 4).hex()))
 
     literal_rows, literal_values = [], {}
@@ -694,7 +706,7 @@ def generate(data, out):
             raise EvidenceError('literal mismatch: ' + name)
         sec, offset = image.resolve(va, len(actual))
         literal_values[name] = actual
-        literal_rows.append((name, hex(va), hex(offset), sec['name'], len(actual), actual.hex(), actual.decode('ascii')))
+        literal_rows.append((name, strict_hex(va), strict_hex(offset), sec['name'], len(actual), actual.hex(), actual.decode('ascii')))
 
     for site, destination in ((0x16b3ca8, 0x6409120), (0x16b3d8d, 0x6409150),
                               (0x16b408f, 0x640e940)):
@@ -710,8 +722,8 @@ def generate(data, out):
                              (0x174b2bd, 0x640e960), (0x174b2ca, 0x640e960)):
         if relative_target(image, site, b'\x48\x8d\x3d', 7) != descriptor:
             raise EvidenceError('diagnostic descriptor reference mismatch')
-        source_sites.append((owner_for(extents, site)['name'], hex(site), hex(descriptor),
-                             hex(relocations[descriptor][2]), image.read(site, 7, 4).hex()))
+        source_sites.append((owner_for(extents, site)['name'], strict_hex(site), strict_hex(descriptor),
+                             strict_hex(relocations[descriptor][2]), image.read(site, 7, 4).hex()))
 
     request_calls = []
     for field, site in (('jsonrpc', 0x174854c), ('method', 0x1748665),
@@ -719,7 +731,7 @@ def generate(data, out):
         destination = relative_target(image, site, b'\xe8', 5)
         if destination != 0x172d810 or not within_pinned(site, 5):
             raise EvidenceError('request construction helper mismatch')
-        request_calls.append((field, hex(site), hex(destination), image.read(site, 5, 4).hex()))
+        request_calls.append((field, strict_hex(site), strict_hex(destination), image.read(site, 5, 4).hex()))
     counts = [struct.unpack('<I', image.read(site + 5, 4, 4))[0]
               for site in (0x17488bf, 0x17488cd, 0x17489e1)]
     if counts != [1, 1, 1]:
@@ -736,13 +748,13 @@ def generate(data, out):
         if actual != target or target not in extents:
             raise EvidenceError('direct call destination mismatch')
         source = owner_for(extents, site, 5)
-        flows.append((name, source['name'], hex(site), 'call-rel32', hex(actual), image.read(site, 5, 4).hex()))
+        flows.append((name, source['name'], strict_hex(site), 'call-rel32', strict_hex(actual), image.read(site, 5, 4).hex()))
     for name, site in BRANCHES:
         source = owner_for(extents, site)
         op, target, raw = decode_branch(image, site, source['start'], source['end'])
         if not within_pinned(site, len(raw)):
             raise EvidenceError('branch not covered by a checked window')
-        flows.append((name, source['name'], hex(site), op, hex(target), raw.hex()))
+        flows.append((name, source['name'], strict_hex(site), op, strict_hex(target), raw.hex()))
     flows.sort(key=lambda row: (int(row[2], 16), row[0]))
 
     tables = []
@@ -750,15 +762,15 @@ def generate(data, out):
         owner = extents[start]
         for selector, target in enumerate(read_jump_table(image, site, table, count, owner)):
             raw = image.read(table + 4 * selector, 4)
-            tables.append((name, hex(site), hex(table), selector, raw.hex(), hex(target), owner['name']))
+            tables.append((name, strict_hex(site), strict_hex(table), selector, raw.hex(), strict_hex(target), owner['name']))
 
     # The selector is an input byte minus 0x5b after an unsigned range test.
     value_table_va = 0x47e12c
     targets = read_jump_table(image, 0x1702d54, value_table_va, 33, extents[0x1702c60], b'\x48\x8d\x35')
     for selector, target in enumerate(targets):
         raw = image.read(value_table_va + 4 * selector, 4)
-        tables.append(('shared_value_type', hex(0x1702d54), hex(value_table_va), selector,
-                       raw.hex(), hex(target), 'shared_value_parser'))
+        tables.append(('shared_value_type', hex(0x1702d54), strict_hex(value_table_va), selector,
+                       raw.hex(), strict_hex(target), 'shared_value_parser'))
     if targets[0] != 0x1702d65:
         raise EvidenceError('array value dispatch mismatch')
 
@@ -840,7 +852,7 @@ def generate(data, out):
             pos = raw_rodata.find(token, pos)
             if pos < 0:
                 break
-            fork_rows.append((token.decode('ascii'), hex(sec['address'] + pos), hex(sec['offset'] + pos), len(token)))
+            fork_rows.append((token.decode('ascii'), strict_hex(sec['address'] + pos), strict_hex(sec['offset'] + pos), len(token)))
             pos += len(token)
     fork_rows.sort(key=lambda x: (x[0], int(x[1], 16)))
 
@@ -864,12 +876,12 @@ def generate(data, out):
         f = extents[start]
         sec, offset = image.resolve(start, f['end'] - start, 4)
         body = image.read(start, f['end'] - start, 4)
-        function_rows.append((name, hex(start), hex(f['end']), hex(offset), sec['name'], f['index'],
-                              hex(f['fde']), hex(f['cie']), '' if f['lsda'] is None else hex(f['lsda']),
+        function_rows.append((name, strict_hex(start), strict_hex(f['end']), strict_hex(offset), sec['name'], f['index'],
+                              strict_hex(f['fde']), strict_hex(f['cie']), '' if f['lsda'] is None else strict_hex(f['lsda']),
                               len(body), hashlib.sha256(body).hexdigest()))
 
-    reloc_rows = [(name, hex(addr), hex(relocations[addr][0]), hex(relocations[addr][1]),
-                   hex(relocations[addr][2]), relocations[addr][3]) for name, addr, _ in RELOCATIONS]
+    reloc_rows = [(name, strict_hex(addr), strict_hex(relocations[addr][0]), strict_hex(relocations[addr][1]),
+                   strict_hex(relocations[addr][2]), relocations[addr][3]) for name, addr, _ in RELOCATIONS]
     store_rows = [(name, value.hex(), value.decode('ascii')) for name, value in instruction_stores(image)]
     no_more = bytearray(14)
     no_more[6:14] = image.read(0x173f80e, 8, 4)

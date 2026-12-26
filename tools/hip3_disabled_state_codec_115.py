@@ -32,6 +32,18 @@ reconstructions run through the same comparison and must be caught.
 Only the standard library and the repository's shared ELF/unwind parsers are
 used.  The capture is never executed; no external program is invoked.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_chr(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_chr() refuses bool packet integers")
+    return chr(value)
 import argparse
 import hashlib
 import json
@@ -143,7 +155,7 @@ class Image:
         _require_fields(self, "data", "secs", "rela", "cache")
         out = {}
         base, size = self.rela['offset'], self.rela['size']
-        for pos in range(base, base + size - size % 24, 24):
+        for pos in strict_range(base, base + size - size % 24, 24):
             r_off, r_info, r_add = struct.unpack_from('<QQq', self.data, pos)
             if r_off in wanted and (r_info & 0xffffffff) == 8:
                 if r_off in out:
@@ -450,7 +462,7 @@ class Machine:
 
     def load(self, addr, n):
         out = bytearray()
-        for k in range(n):
+        for k in strict_range(n):
             a = addr + k
             if a in self.mem:
                 out.append(self.mem[a])
@@ -510,7 +522,7 @@ class Machine:
         self.regs[4] = STACK_TOP - 8
         self.store(self.regs[4], RETURN_SENTINEL, 8)
         pc = entry
-        for _ in range(limit):
+        for _ in strict_range(limit):
             ins = decode(self.image, pc)
             self.trace.append(pc)
             nxt = pc + ins.length
@@ -698,7 +710,7 @@ def linear(image, entry, end):
 def lossy_stub(machine, args):
     """from_utf8_lossy-shaped callee: writes Cow<str> (cap or borrowed niche, ptr, len) at rdi."""
     out, ptr, length = args[0], args[1], args[2]
-    raw = bytes(machine.load(ptr + k, 1) for k in range(length))
+    raw = bytes(machine.load(ptr + k, 1) for k in strict_range(length))
     try:
         raw.decode('utf-8')
         cow = (BORROWED, ptr, length)
@@ -834,7 +846,7 @@ class VecModel:
         new_cap = grow_cap(cap, length, need)
         self.moves += 1
         new_ptr = BUF_BASE + BUF_STRIDE * self.moves
-        for k in range(length):
+        for k in strict_range(length):
             self.m.store(new_ptr + k, self.m.load(ptr + k, 1), 1)
         self.m.store(VEC, new_cap, 8)
         self.m.store(VEC + 8, new_ptr, 8)
@@ -843,7 +855,7 @@ class VecModel:
         cap, ptr, length = self.state()
         if length > cap:
             raise Reject('vector length exceeds capacity')
-        return bytes(self.m.load(ptr + k, 1) for k in range(length))
+        return bytes(self.m.load(ptr + k, 1) for k in strict_range(length))
 
 
 def writer_stubs(roles, vec, events):
@@ -851,7 +863,7 @@ def writer_stubs(roles, vec, events):
         # format_escaped_str_contents stand-in: the four names need no escape
         if args[0] != VEC:
             raise Reject('escape callee writer argument differs')
-        text = bytes(machine.load(args[1] + k, 1) for k in range(args[2]))
+        text = bytes(machine.load(args[1] + k, 1) for k in strict_range(args[2]))
         if any(c < 0x20 or c in (0x22, 0x5c) or c >= 0x80 for c in text):
             raise Reject('escape callee would need escaping')
         cap, ptr, length = vec.state()
@@ -917,10 +929,10 @@ def writer_inputs():
     """(tag, cap, prefix) triples: every tag, prefixes of growing length and
     capacities that leave 0, 1, 2, name-length and plenty of free bytes."""
     out = []
-    for tag in range(len(NAMES)):
+    for tag in strict_range(len(NAMES)):
         n = len(NAMES[tag])
         for plen in range(0, 41):
-            prefix = bytes((0x30 + (k * 7) % 0x4a) for k in range(plen))
+            prefix = bytes((0x30 + (k * 7) % 0x4a) for k in strict_range(plen))
             for slack in sorted(set((0, 1, 2, n, n + 1, n + 2, n + 3, 64))):
                 out.append((tag, plen + slack, prefix))
     return out
@@ -974,7 +986,7 @@ def run_visitor(image, entry, kind, form, codec, stubs, roles, text, pool):
         ptr, ln, got_pool, count = args[1], args[2], args[3], args[4]
     if (got_pool, count) != (pool, len(CODEC_NAMES[codec])):
         raise Reject('unknown-%s call arguments differ at 0x%x' % (codec, site))
-    shown = bytes(m.load(ptr + k, 1) for k in range(ln))
+    shown = bytes(m.load(ptr + k, 1) for k in strict_range(ln))
     if kind == 'bytes':
         cow = m.calls[0][2][0]
         if ptr != m.load(cow + 8, 8) or ln != m.load(cow + 16, 8):
@@ -1007,7 +1019,7 @@ def visitor_inputs():
     every = NAMES
     for n in every:
         add(n)
-        for k in range(len(n) + 1):
+        for k in strict_range(len(n) + 1):
             add(n[:k])
         add(n + b'x')
         add(n + n[-1:])
@@ -1018,7 +1030,7 @@ def visitor_inputs():
         add(n[:1] + b'\xc3\xa9' + n[3:])
         for v in range(0x30, 0x3a):
             add(n[:3] + bytes([v]) + n[4:])
-        for pos in range(len(n)):
+        for pos in strict_range(len(n)):
             for v in MUTATION_BYTES:
                 add(n[:pos] + bytes([v]) + n[pos + 1:])
             add(n[:pos] + bytes([n[pos] ^ 0x20]) + n[pos + 1:])
@@ -1111,7 +1123,7 @@ def record_stubs(roles, fail_at, log):
     def text(machine, args):
         if args[0] != DE_BASE:
             raise Reject('str serializer argument differs')
-        log.append(('str', bytes(machine.load(args[1] + k, 1) for k in range(args[2]))))
+        log.append(('str', bytes(machine.load(args[1] + k, 1) for k in strict_range(args[2]))))
         e = record_err(nth())
         return (e[0], e[1]) if nth() == fail_at else (OK_RESULT, CLOBBER)
 
@@ -1227,9 +1239,9 @@ def record_inputs():
     out = []
     for flag in (0, 1, 2, 0xff):
         n_calls = 6 + (5 if flag == 1 else (1 if flag else 0))
-        for tag in range(len(NAMES)):
+        for tag in strict_range(len(NAMES)):
             for n_reserve, m_byte in ((0, 0), (MASK, 1), (7, 0xff)):
-                for fail_at in [None] + list(range(n_calls)):
+                for fail_at in [None] + list(strict_range(n_calls)):
                     out.append((flag, tag, n_reserve, m_byte, fail_at))
     return out
 
@@ -1330,7 +1342,7 @@ def build(data):
         if len(tabs) != 1:
             raise Reject('writer 0x%x has no unique jump table' % va)
         table = tabs[0].rm[4]
-        for tag in range(len(NAMES)):
+        for tag in strict_range(len(NAMES)):
             target = u64(table + sx(struct.unpack('<I', image.read(table + 4 * tag, 4))[0], 32))
             if target not in idx:
                 raise Reject('writer 0x%x jump target 0x%x is not an instruction' % (va, target))
@@ -1361,7 +1373,7 @@ def build(data):
         if len(tabs) != 1 or not gate or gate[0].imm != 0x10:
             raise Reject('visitor 0x%x length dispatch differs' % va)
         table = tabs[0].rm[4]
-        for k in range(gate[0].imm + 1):
+        for k in strict_range(gate[0].imm + 1):
             target = u64(table + sx(struct.unpack('<I', image.read(table + 4 * k, 4))[0], 32))
             if target not in idx:
                 raise Reject('visitor 0x%x jump target 0x%x is not an instruction' % (va, target))
@@ -1393,7 +1405,7 @@ def build(data):
         if len(tabs) != 1:
             raise Reject('record writer 0x%x has no unique enum jump table' % va)
         table = tabs[0].rm[4]
-        for tag in range(len(NAMES)):
+        for tag in strict_range(len(NAMES)):
             target = u64(table + sx(struct.unpack('<I', image.read(table + 4 * tag, 4))[0], 32))
             k = idx.get(target)
             lea = rows[k] if k is not None else None
@@ -1426,7 +1438,7 @@ def build(data):
             if r.op == 'cmp' and r.ext == 'imm' and r.rm[0] == 'reg' and r.rm[1] == 2:
                 lit_rows.append(('0x%x' % va, '0x%x' % r.va, 'length_gate', '%d' % r.imm))
             elif r.op == 'cmp' and r.ext == 'imm' and r.rm[0] == 'mem' and r.size == 1:
-                lit_rows.append(('0x%x' % va, '0x%x' % r.va, 'byte+%d' % r.rm[4], chr(r.imm)))
+                lit_rows.append(('0x%x' % va, '0x%x' % r.va, 'byte+%d' % r.rm[4], strict_chr(r.imm)))
             elif r.op == 'cmp' and r.ext == 'imm' and r.rm[0] == 'mem' and r.size == 2:
                 lit_rows.append(('0x%x' % va, '0x%x' % r.va, 'word+%d' % r.rm[4], r.imm.to_bytes(2, 'little').decode('ascii')))
             elif r.op == 'xor' and r.ext == 'imm' and r.rm[0] == 'reg':
@@ -1447,9 +1459,9 @@ def build(data):
     for codec in ('disabled_state',):
         names = CODEC_NAMES[codec]
         for pool in CODEC_POOLS[codec]:
-            relocs = image.relative_addends({pool + 16 * k for k in range(len(names))})
+            relocs = image.relative_addends({pool + 16 * k for k in strict_range(len(names))})
             texts = []
-            for k in range(len(names)):
+            for k in strict_range(len(names)):
                 slot = pool + 16 * k
                 if slot not in relocs:
                     raise Reject('no RELATIVE relocation for %s slot 0x%x' % (codec, slot))

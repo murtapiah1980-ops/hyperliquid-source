@@ -4,6 +4,18 @@
 Only newly authored Rust is executed. Target expectations use the accepted
 split-limb equations and authenticated instruction operands, not target calls.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
 import argparse
 import hashlib
 import json
@@ -38,7 +50,7 @@ def digest(raw):
 def cases():
     values = set(range(1001)) | {(1 << 63)-1, (1 << 63)-2}
     for edge in [1 << bit for bit in range(64)] + [10**n for n in range(19)]:
-        values.update(n for n in range(edge-2, edge+3) if 0 <= n < 1 << 63)
+        values.update(n for n in strict_range(edge-2, edge+3) if 0 <= n < 1 << 63)
     # Every exit scale, limb carry, maximal admitted multiple and eight-step cap.
     for zeros in range(10):
         unit = 10**zeros
@@ -105,7 +117,7 @@ def target_controls(binary=native.TARGET):
             reason = str(error)
         else:
             raise ValueError('actual operand mutation was accepted')
-        results.append({'name': name, 'address': hex(address), 'input': witness,
+        results.append({'name': name, 'address': strict_hex(address), 'input': witness,
                         'expected': expected, 'mutated_relation': observed,
                         'rejected': reason, 'captured_program_executed': False})
     return results

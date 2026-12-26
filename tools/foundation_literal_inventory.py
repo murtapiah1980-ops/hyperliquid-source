@@ -7,6 +7,10 @@ research/work-items/RE-015-node115-literal-inventory is derived again from
 those bytes and compared field by field. Corruption controls alter a derived
 record in memory and assert that the comparator rejects it.
 '''
+
+
+def _strict_zip(*iterables):
+    return zip(*iterables, strict=True)
 import argparse
 import copy
 import hashlib
@@ -321,7 +325,7 @@ def _exact_equal(recorded, derived):
     if type(derived) is list:
         return (len(recorded) == len(derived)
                 and all(_exact_equal(item, want)
-                        for item, want in zip(recorded, derived)))
+                        for item, want in _strict_zip(recorded, derived)))
     return recorded == derived
 
 

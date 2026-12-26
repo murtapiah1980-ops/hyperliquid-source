@@ -13,6 +13,10 @@ writes evidence.json, instructions.tsv, vectors.tsv, controls.tsv and measure.js
 used: no objdump, readelf or other external program runs, so the results cannot depend on a binutils version.
 """
 
+
+def _strict_zip(*iterables):
+    return zip(*iterables, strict=True)
+
 import argparse
 import bisect
 import hashlib
@@ -1134,7 +1138,7 @@ def evaluate(img, insns, s):
                S_INNER: inner_stub, S_CELL: cell_stub, S_SUB: sub_stub, S_SUBROW: subrow_stub,
                S_SUBINNER: subinner_stub, S_SCELL: cell_stub, HOOK_SLOT: hook_stub}
     m.regs[4] = stack.base + 0x3000 + 8
-    for r, v in zip(('rbx', 'rbp', 'r12', 'r13', 'r14', 'r15'), (0x1111, 0x2222, 0x3333, 0x4444, 0x5555, 0x6666)):
+    for r, v in _strict_zip(('rbx', 'rbp', 'r12', 'r13', 'r14', 'r15'), (0x1111, 0x2222, 0x3333, 0x4444, 0x5555, 0x6666)):
         m.regs[R[r]] = v
     saved = list(m.regs)
     user = m.arena(0x20)

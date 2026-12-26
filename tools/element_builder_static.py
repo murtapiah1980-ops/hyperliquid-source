@@ -31,6 +31,16 @@ original per-field writer therefore sits above the drivers' element
 argument; the drivers' own E8 callers are censused as the boundary
 and are not traced, per the one-level rule of the lane brief.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_isinstance_int(value):
+    return isinstance(value, int) and not isinstance(value, bool)
 import hashlib
 import json
 import re
@@ -1250,7 +1260,7 @@ def _rela_entries(data, secs):
             continue
         blob = _section_bytes(data, secs, sec['address'],
                               sec['address'] + sec['size'])
-        for off in range(0, len(blob) - 23, 24):
+        for off in strict_range(0, len(blob) - 23, 24):
             r_offset, r_info, r_addend = struct.unpack_from('<QQq', blob, off)
             entries.append((r_offset, r_info & 0xFFFFFFFF, r_info >> 32,
                             r_addend))
@@ -1453,7 +1463,7 @@ def _census_body(data, secs, start, end):
                 size = None
                 if target_slot in ('alloc', 'memcpy', 'memmove', 'dealloc'):
                     sreg = 'di' if target_slot == 'alloc' else 'dx'
-                    for j in range(idx - 1, max(idx - 12, -1), -1):
+                    for j in strict_range(idx - 1, max(idx - 12, -1), -1):
                         t2 = rows[addr_list[j]][1]
                         if re.search(r',%(?:e|r)?' + sreg + r'$', t2) \
                                 and t2.split()[0].rstrip('bwlq') in ('mov', 'lea'):
@@ -1682,7 +1692,7 @@ def analyze(data):
             'memmove_element_shifts': site_list(census['memmove_tainted']),
             'other_copy_sites': [
                 {'site': _hx(a), 'slot': k,
-                 'size': _hx(s) if isinstance(s, int) else s,
+                 'size': _hx(s) if strict_isinstance_int(s) else s,
                  'dest_element_derived': t}
                 for a, k, s, t in census['copy_other']],
             'head_stores': site_list(census['head_stores']),
@@ -1692,7 +1702,7 @@ def analyze(data):
             'node_field_stores': census['node_field_stores'],
             'slot_calls': [
                 {'site': _hx(a), 'slot': k,
-                 'size': _hx(s) if isinstance(s, int) else s,
+                 'size': _hx(s) if strict_isinstance_int(s) else s,
                  'dest_element_derived': t}
                 for a, k, s, t in census['slot_calls']],
         }

@@ -1,5 +1,15 @@
 #!/usr/bin/env python3
 """Validate and render the bounded #115 checkpoint/replay question pilot."""
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
+
+
+def strict_isinstance_int(value):
+    return isinstance(value, int) and not isinstance(value, bool)
 import argparse
 from collections import deque
 from datetime import datetime, timezone
@@ -288,8 +298,8 @@ def find_binary_overlaps(questions):
                         seen.add(key)
                         overlaps.append({
                             "questions": [left["question_id"], right["question_id"]],
-                            "overlap_start": hex(start),
-                            "overlap_end": hex(end),
+                            "overlap_start": strict_hex(start),
+                            "overlap_end": strict_hex(end),
                             "purposes": [l_range["purpose"], r_range["purpose"]],
                             "independent_verification_allowed": True,
                             "review_note": (
@@ -539,7 +549,7 @@ def validate_reservations(data, known_question_ids, now=None):
             if not isinstance(grant[key], str) or not grant[key].strip():
                 raise ValueError(f"{qid}: {key} must be a non-empty string")
         rev = grant["reservation_revision"]
-        if not isinstance(rev, int) or isinstance(rev, bool) or rev < 1:
+        if not strict_isinstance_int(rev) or isinstance(rev, bool) or rev < 1:
             raise ValueError(f"{qid}: reservation_revision must be a positive integer")
         granted_dt = parse_utc(grant["granted_at"], f"{qid}.granted_at")
         expires_dt = parse_utc(grant["expires_at"], f"{qid}.expires_at")
@@ -548,7 +558,7 @@ def validate_reservations(data, known_question_ids, now=None):
         if not isinstance(grant["handoff_url"], str) or not GITHUB_WORK_REF.fullmatch(grant["handoff_url"]):
             raise ValueError(f"{qid}: invalid handoff_url")
         sup = grant["supersedes"]
-        if sup is not None and (not isinstance(sup, int) or isinstance(sup, bool) or sup < 1 or sup >= rev):
+        if sup is not None and (not strict_isinstance_int(sup) or isinstance(sup, bool) or sup < 1 or sup >= rev):
             raise ValueError(f"{qid}: supersedes must be null or an earlier reservation_revision")
         prior_work = grant["prior_work"]
         if (not isinstance(prior_work, list)

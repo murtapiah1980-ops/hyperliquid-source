@@ -23,6 +23,22 @@ through the same comparison and must be caught.
 Only the standard library and the repository's shared ELF/unwind parsers are
 used.  The capture is never executed; no external program is invoked.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_bin(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_bin() refuses bool packet integers")
+    return bin(value)
+
+
+def strict_isinstance_int(value):
+    return isinstance(value, int) and not isinstance(value, bool)
 import argparse
 import hashlib
 import json
@@ -90,7 +106,7 @@ class Image:
     def relative_addends(self, wanted):
         out = {}
         base, size = self.rela['offset'], self.rela['size']
-        for pos in range(base, base + size - size % 24, 24):
+        for pos in strict_range(base, base + size - size % 24, 24):
             r_off, r_info, r_add = struct.unpack_from('<QQq', self.data, pos)
             if r_off in wanted and (r_info & 0xffffffff) == 8:
                 if r_off in out:
@@ -378,7 +394,7 @@ class Machine:
 
     def load(self, addr, n):
         out = bytearray()
-        for k in range(n):
+        for k in strict_range(n):
             a = addr + k
             if a in self.mem:
                 out.append(self.mem[a])
@@ -433,7 +449,7 @@ class Machine:
         self.sf = bool((result >> (8 * size - 1)) & 1)
         self.cf = cf
         self.of = of
-        self.pf = bin(result & 0xFF).count('1') % 2 == 0  # PF: even parity of low byte
+        self.pf = strict_bin(result & 0xFF).count('1') % 2 == 0  # PF: even parity of low byte
 
     def cc(self, code):
         le = self.zf or (self.sf != self.of)
@@ -446,7 +462,7 @@ class Machine:
         self.regs[4] = self.stack_top - 8
         self.store(self.regs[4], RETURN_SENTINEL, 8)
         pc = entry
-        for _ in range(limit):
+        for _ in strict_range(limit):
             ins = decode(self.image, pc)
             self.trace.append(pc)
             nxt = pc + ins.length
@@ -572,7 +588,7 @@ class Machine:
                 self.of = a == (top - 1 if op == 'inc' else top)
                 self.zf = r == 0
                 self.sf = bool(r >> (8 * size - 1))
-                self.pf = bin(r & 0xFF).count('1') % 2 == 0
+                self.pf = strict_bin(r & 0xFF).count('1') % 2 == 0
                 self.put(ins.rm, r, size)
             elif op in JCC_CC:
                 if self.cc(JCC_CC[op]):
@@ -750,9 +766,9 @@ class Env:
 def obs_of(m, env, base_len):
     ptr = m.load(VEC_BASE + 8, 8)
     end = m.load(VEC_BASE + 16, 8)
-    added = bytes(m.load(ptr + k, 1) for k in range(base_len, end))
+    added = bytes(m.load(ptr + k, 1) for k in strict_range(base_len, end))
     reserves = tuple(env.reserves)
-    out = bytes(m.load(OUT_BASE + k, 1) for k in range(OUT_BYTES))
+    out = bytes(m.load(OUT_BASE + k, 1) for k in strict_range(OUT_BYTES))
     return ('ok', added.hex(), end, m.load(VEC_BASE, 8), ptr, out.hex(), reserves, tuple(env.finishes))
 
 
@@ -957,7 +973,7 @@ def recon_reserve_call(cap, ptr, length, add, align, elem, fail=False, **kw):
 
 def lcg(count, seed):
     x = seed
-    for i in range(count):
+    for i in strict_range(count):
         x = (x * 6364136223846793005 + 1442695040888963407) & MASK
         yield x >> ((i * 11) % 61)
 
@@ -1171,7 +1187,7 @@ def build(data):
                 if fi == 0 and i % STRIDES[kind] == 0:
                     stored[kind].append((p, got))
                 if i % 397 == 0:
-                    sample_rows.append((kind, fi + 1, ' '.join('%x' % x if isinstance(x, int) and x > 9 else str(x)
+                    sample_rows.append((kind, fi + 1, ' '.join('%x' % x if strict_isinstance_int(x) and x > 9 else str(x)
                                                                for x in p), got[0], got[1] if got[0] == 'ok' else '',
                                         got[2] if got[0] == 'ok' else '', verdict(got, exp)))
     cases = sum(t[0] for t in totals.values())

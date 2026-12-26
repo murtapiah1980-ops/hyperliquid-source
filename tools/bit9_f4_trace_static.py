@@ -56,6 +56,18 @@ private byte-identical snapshot whose path is replaced by
 ``<authenticated-node115>`` in retained text.
 """
 
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_chr(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_chr() refuses bool packet integers")
+    return chr(value)
+
 import hashlib
 import json
 import os
@@ -112,7 +124,7 @@ def sections(data):
             or shoff + entsize * count > len(data):
         raise ValueError("Invalid or unsupported ELF section table")
     raw = []
-    for index in range(count):
+    for index in strict_range(count):
         name, typ, flags, addr, off, size = struct.unpack_from(
             "<IIQQQQ", data, shoff + index * entsize)
         if typ != 8 and off + size > len(data):
@@ -385,7 +397,7 @@ def build_blocks(insns, fde):
     for bi, block in enumerate(blocks):
         for insn in block:
             block_of[insn.va] = bi
-    edges = {bi: set() for bi in range(len(blocks))}
+    edges = {bi: set() for bi in strict_range(len(blocks))}
     for bi, block in enumerate(blocks):
         last = block[-1]
         fall = bi + 1 if bi + 1 < len(blocks) else None
@@ -490,7 +502,7 @@ def trace_f4_instance(data, secs, insns, fde):
                     "address": hx(target),
                     "bytes": blob.hex(),
                     "ascii": "".join(
-                        chr(b) if 32 <= b < 127 else "." for b in blob),
+                        strict_chr(b) if 32 <= b < 127 else "." for b in blob),
                     "referenced_from": [],
                 }
             refs[target]["referenced_from"].append(hx(insn.va))

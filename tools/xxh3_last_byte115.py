@@ -78,6 +78,12 @@ packing, struct round-trips, limb multiplication) -- and
 cross-checks them on 2400 deterministic cases of length 0..16.
 The node binary is never executed.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
 import argparse
 import hashlib
 import json
@@ -171,7 +177,7 @@ DISPATCH = (
                       'n <= 16'),
 )
 
-BOUNDARY_LENGTHS = tuple(range(MAX_MODEL_LEN + 1))
+BOUNDARY_LENGTHS = tuple(strict_range(MAX_MODEL_LEN + 1))
 
 
 def authenticate(data):
@@ -480,7 +486,7 @@ def verify(data):
         raise ValueError('len-1 check value mismatch vs published '
                          'XXH3_64bits(b"a")')
     for length in BOUNDARY_LENGTHS:
-        payload = bytes((length * 7 + i) & 0xFF for i in range(length))
+        payload = bytes((length * 7 + i) & 0xFF for i in strict_range(length))
         if xxh3_64_short(payload) != xxh3_64_short_reference(payload):
             raise ValueError(f'model/reference mismatch at length {length}')
     return {'body_hashes': hashes, 'window_hashes': window_hashes(data, secs),
@@ -493,11 +499,11 @@ def generate_cases(count=CASE_COUNT, seed=CASE_SEED):
     rng = random.Random(seed)
     cases = []
     for length in BOUNDARY_LENGTHS:
-        cases.append((bytes(rng.randrange(256) for _ in range(length)),
+        cases.append((bytes(rng.randrange(256) for _ in strict_range(length)),
                       rng.randrange(256)))
     while len(cases) < count:
         length = rng.randrange(0, MAX_MODEL_LEN + 1)
-        cases.append((bytes(rng.randrange(256) for _ in range(length)),
+        cases.append((bytes(rng.randrange(256) for _ in strict_range(length)),
                       rng.randrange(256)))
     return cases[:count]
 

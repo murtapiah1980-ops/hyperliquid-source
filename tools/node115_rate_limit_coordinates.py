@@ -3,6 +3,10 @@
 New independently authored tooling. Captured bytes retain their upstream rights.
 An unwind range is not a recovered function identity or a semantic proof.
 """
+
+
+def _strict_zip(*iterables):
+    return zip(*iterables, strict=True)
 from pathlib import Path
 import argparse
 import hashlib
@@ -110,7 +114,7 @@ def check_frames(frames):
             for m in re.finditer(r'^.* FDE .*?pc=([0-9a-f]+)\.\.([0-9a-f]+).*$',
                                  frames, re.M)]
     selected = []
-    for lo, ref in zip(STARTS, REFS):
+    for lo, ref in _strict_zip(STARTS, REFS):
         matches = [r for r in rows if r[1] <= ref < r[2]]
         require(len(matches) == 1, 'unique containing FDE')
         require(matches[0][1:] == (lo, lo + LENGTH), 'exact FDE extent')

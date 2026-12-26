@@ -37,6 +37,10 @@ be caught.
 Only the standard library and the repository's shared ELF/unwind parsers are
 used.  The capture is never executed; no external program is invoked.
 """
+
+
+def _strict_zip(*iterables):
+    return zip(*iterables, strict=True)
 import argparse
 import hashlib
 import json
@@ -1309,7 +1313,7 @@ def resolve_roles(image, helper, rows, slot_target):
     missing = [r for r in order if r in missing]
     if len(unknown) != len(missing):
         raise Reject('call targets of 0x%x do not match the role table' % helper['entry'])
-    roles.update(zip(missing, unknown))
+    roles.update(_strict_zip(missing, unknown))
     if set(calls) != set(roles.values()) | ({helper['grow']} if helper['grow'] else set()):
         raise Reject('call targets of 0x%x differ from the role table' % helper['entry'])
     return roles

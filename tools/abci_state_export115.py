@@ -1,5 +1,17 @@
 #!/usr/bin/env python3
 """Reproduce selected node-115 state read, serialization and output evidence."""
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
 import argparse
 import csv
 import hashlib
@@ -385,7 +397,7 @@ def selected_relocations(data, secs, wanted):
     if rel['type'] != 4 or rel['size'] % 24 or rel['offset'] + rel['size'] > len(data):
         raise ValueError('malformed relocation section')
     found = {}
-    for pos in range(rel['offset'], rel['offset'] + rel['size'], 24):
+    for pos in strict_range(rel['offset'], rel['offset'] + rel['size'], 24):
         slot, info, addend = struct.unpack_from('<QQq', data, pos)
         if slot in wanted:
             if slot in found:
@@ -419,7 +431,7 @@ def selected_imports(data, secs):
             or strings['offset'] + strings['size'] > len(data):
         raise ValueError('malformed dynamic symbol sections')
     found = {}
-    for pos in range(rel['offset'], rel['offset'] + rel['size'], 24):
+    for pos in strict_range(rel['offset'], rel['offset'] + rel['size'], 24):
         slot, info, addend = struct.unpack_from('<QQq', data, pos)
         if slot not in IMPORT_PINS:
             continue
@@ -543,7 +555,7 @@ def selected_tables(data, secs):
     for label, base, count, start, end in TABLES:
         if digest(read(data, secs, base, 4 * count)) != TABLE_HASHES[label]:
             raise ValueError('selected dispatch table mismatch')
-        for index in range(count):
+        for index in strict_range(count):
             site = base + 4 * index
             raw = read(data, secs, site, 4)
             offset = struct.unpack('<i', raw)[0]
@@ -783,7 +795,7 @@ def hexrows(rows, keys):
             if key in row and row[key] is not None \
                     and (type(row[key]) is not int or row[key] < 0):
                 raise ValueError('hex row values must be exact non-negative int')
-    return [{k: (hex(v) if k in keys and v is not None else v) for k, v in row.items()}
+    return [{k: (strict_hex(v) if k in keys and v is not None else v) for k, v in row.items()}
             for row in rows]
 
 
@@ -880,7 +892,7 @@ def write_cases():
     rows = []
     for remaining, result_word, errno in inputs:
         outcome, left, advanced = write_step(remaining, result_word, errno)
-        rows.append({'remaining': remaining, 'result_word': hex(result_word), 'errno': errno,
+        rows.append({'remaining': remaining, 'result_word': strict_hex(result_word), 'errno': errno,
                      'outcome': outcome, 'remaining_after': left, 'pointer_advance': advanced})
     return rows
 
@@ -916,7 +928,7 @@ def analyse(data):
                'name_references': len(names), 'field_operands': len(fields), 'cases': len(cases),
                'map_cases': len(map_vectors), 'write_cases': len(write_vectors),
                'command_cases': len(command_vectors), 'dynamic_imports': len(imports),
-               'sink_hex': sink.hex(), 'suffix_hex': suffix.hex(), 'suffix_va': hex(suffix_va),
+               'sink_hex': sink.hex(), 'suffix_hex': suffix.hex(), 'suffix_va': strict_hex(suffix_va),
                'scope': 'selected static evidence; no execution or complete CFG'}
     return fdes, windows, edges, tables, locations, location_refs, operands, names, fields, reloc, imports, cases, constants, map_vectors, write_vectors, command_vectors, summary
 
@@ -991,8 +1003,8 @@ def check_historical(data):
                 or not path.endswith(b'l1/src/abci/state.rs') or insn[:3] != bytes.fromhex('488d0d')
                 or site + 7 + struct.unpack('<i', insn[3:])[0] != va):
             raise ValueError('historical Location cross-check mismatch')
-        records.append({'location_va': hex(va), 'line': line, 'column': col,
-                        'reference_va': hex(site), 'reference_bytes': insn.hex(),
+        records.append({'location_va': strict_hex(va), 'line': line, 'column': col,
+                        'reference_va': strict_hex(site), 'reference_bytes': insn.hex(),
                         'path_suffix': 'l1/src/abci/state.rs'})
     old_edges = []
     for site, target in ((0x22aefea, 0x3c155a0), (0x22af003, 0x22b06e9),
@@ -1001,12 +1013,12 @@ def check_historical(data):
         kind, size, actual = transfer(data, secs, site)
         if actual != target:
             raise ValueError('historical transfer mismatch')
-        old_edges.append({'site': hex(site), 'target': hex(target), 'kind': kind,
+        old_edges.append({'site': strict_hex(site), 'target': strict_hex(target), 'kind': kind,
                           'bytes': read(data, secs, site, size).hex()})
     if read(data, secs, 0x22aefff, 4) != bytes.fromhex('4983fe02') or read(data, secs, 0x22af065, 3) != bytes.fromhex('4885c0'):
         raise ValueError('historical result tests mismatch')
-    return {'sha256': old_sha, 'fde_start': hex(selected[0]['start']),
-            'fde_end_exclusive': hex(selected[0]['end']), 'fde': hex(selected[0]['fde']),
+    return {'sha256': old_sha, 'fde_start': strict_hex(selected[0]['start']),
+            'fde_end_exclusive': strict_hex(selected[0]['end']), 'fde': strict_hex(selected[0]['fde']),
             'window_sha256': digest(window), 'locations': records, 'transfers': old_edges,
             'read_check_bytes': '4983fe02', 'write_check_bytes': '4885c0'}
 

@@ -6,6 +6,18 @@ This is a bounded static collector, not an x86 decoder. Selected instruction
 windows are fixed contracts; branch displacements, relocations, FDEs and LSDA
 call sites are decoded directly from the authenticated ELF bytes.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
 import argparse
 import csv
 import hashlib
@@ -243,7 +255,7 @@ def find_relocations(data, secs, specs=RELOCATIONS):
     if len(requested) != len(specs):
         raise ValueError('duplicate requested relocation')
     found = {}
-    for off in range(section['offset'], section['offset'] + section['size'], 24):
+    for off in strict_range(section['offset'], section['offset'] + section['size'], 24):
         slot, info, addend = struct.unpack_from('<QQq', data, off)
         if slot not in requested:
             continue
@@ -485,36 +497,36 @@ def generate(data, out):
     tsv(out, 'functions.tsv',
         ['role', 'start_va', 'end_va_exclusive', 'size', 'file_offset',
          'fde_va', 'cie_va', 'lsda_va', 'unwind_index', 'sha256'],
-        [(f['role'], hex(f['start']), hex(f['end']), f['end'] - f['start'],
-          hex(f['offset']), hex(f['fde']), hex(f['cie']),
-          '' if f['lsda'] is None else hex(f['lsda']), f['index'], f['body_sha256'])
+        [(f['role'], strict_hex(f['start']), strict_hex(f['end']), f['end'] - f['start'],
+          strict_hex(f['offset']), strict_hex(f['fde']), strict_hex(f['cie']),
+          '' if f['lsda'] is None else strict_hex(f['lsda']), f['index'], f['body_sha256'])
          for f in fdes])
     tsv(out, 'bodies.tsv', ['role', 'start_va', 'file_offset', 'bytes_hex'],
-        [(f['role'], hex(f['start']), hex(f['offset']), f['body'].hex()) for f in fdes])
+        [(f['role'], strict_hex(f['start']), strict_hex(f['offset']), f['body'].hex()) for f in fdes])
     tsv(out, 'windows.tsv',
         ['role', 'owner', 'start_va', 'end_va_exclusive', 'file_offset', 'sha256', 'bytes_hex'],
-        [(r['role'], r['owner'], hex(r['start']), hex(r['end']), hex(r['offset']),
+        [(r['role'], r['owner'], strict_hex(r['start']), strict_hex(r['end']), strict_hex(r['offset']),
           r['sha256'], r['raw'].hex()) for r in windows])
     tsv(out, 'transfers.tsv', ['role', 'site_va', 'file_offset', 'kind', 'target_va', 'bytes_hex'],
-        [(r['role'], hex(r['site']), hex(r['offset']), r['kind'], hex(r['target']), r['raw'].hex())
+        [(r['role'], strict_hex(r['site']), strict_hex(r['offset']), r['kind'], strict_hex(r['target']), r['raw'].hex())
          for r in transfers])
     tsv(out, 'rip-references.tsv', ['role', 'site_va', 'file_offset', 'target_va', 'bytes_hex'],
-        [(r['role'], hex(r['site']), hex(r['offset']), hex(r['target']), r['raw'].hex()) for r in rips])
+        [(r['role'], strict_hex(r['site']), strict_hex(r['offset']), strict_hex(r['target']), r['raw'].hex()) for r in rips])
     tsv(out, 'relocations.tsv',
         ['role', 'slot_va', 'slot_file_offset', 'relocation_file_offset', 'type', 'addend', 'bytes_hex'],
-        [(r['role'], hex(r['slot']), hex(r['slot_offset']), hex(r['record_offset']),
-          r['info'], hex(r['addend']), r['raw'].hex()) for r in relocations])
+        [(r['role'], strict_hex(r['slot']), strict_hex(r['slot_offset']), strict_hex(r['record_offset']),
+          r['info'], strict_hex(r['addend']), r['raw'].hex()) for r in relocations])
     tsv(out, 'dispatch.tsv', ['role', 'base_va', 'index', 'entry_va', 'file_offset', 'bytes_hex', 'target_va'],
-        [(r['role'], hex(r['base']), r['index'], hex(r['va']), hex(r['offset']), r['raw'].hex(),
-          hex(r['target'])) for r in tables])
+        [(r['role'], strict_hex(r['base']), r['index'], strict_hex(r['va']), strict_hex(r['offset']), r['raw'].hex(),
+          strict_hex(r['target'])) for r in tables])
     tsv(out, 'data.tsv', ['role', 'va', 'file_offset', 'bytes_hex'],
-        [(r['role'], hex(r['va']), hex(r['offset']), r['raw'].hex()) for r in literals])
+        [(r['role'], strict_hex(r['va']), strict_hex(r['offset']), r['raw'].hex()) for r in literals])
     tsv(out, 'exceptions.tsv',
         ['owner', 'lsda_va', 'record_file_offset', 'start_va', 'length', 'landing_va',
          'action_offset', 'lpstart_encoding', 'type_encoding', 'bytes_hex'],
-        [(r['owner'], hex(r['lsda']), hex(r['table_offset']), hex(r['start']), r['length'],
-          '' if r['landing'] is None else hex(r['landing']), r['action'],
-          hex(r['lp_encoding']), hex(r['type_encoding']), r['raw'].hex()) for r in lsdas])
+        [(r['owner'], strict_hex(r['lsda']), strict_hex(r['table_offset']), strict_hex(r['start']), r['length'],
+          '' if r['landing'] is None else strict_hex(r['landing']), r['action'],
+          strict_hex(r['lp_encoding']), strict_hex(r['type_encoding']), r['raw'].hex()) for r in lsdas])
     summary = {
         'binary_sha256': hashlib.sha256(data).hexdigest(),
         'coordinate_system': 'linked ELF virtual addresses and section-derived file offsets',
@@ -592,8 +604,8 @@ def compare_historical(old_data, new_data):
         'historical_floor_va': hex(0x13ca072),
         'current_floor_va': hex(0x1562372),
         'floor_bytes_hex': old_floor.hex(),
-        'historical_name_descriptor_va': hex(old_rela[0]['slot']),
-        'current_name_descriptor_va': hex(new_rela[0]['slot']),
+        'historical_name_descriptor_va': strict_hex(old_rela[0]['slot']),
+        'current_name_descriptor_va': strict_hex(new_rela[0]['slot']),
         'historical_name_index_in_prior_table': (old_rela[0]['slot'] - 0x5668288) // 16,
         'current_name_index_in_prior_table': (new_rela[0]['slot'] - 0x63f8788) // 16,
         'name_bytes_hex': va_bytes(old_data, old_secs, 0x2180ff, 9).hex(),

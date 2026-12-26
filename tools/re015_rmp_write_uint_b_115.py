@@ -11,6 +11,10 @@ The reconstruction is `write_uint_b`, `helper`, `reserve_model` and `finish_grow
 the real bytes on generated vector states and compares the result record, the final {cap, ptr, len}, the whole
 buffer and the ordered allocator calls. The binary is never executed.
 """
+
+
+def _strict_zip(*iterables):
+    return zip(*iterables, strict=True)
 import itertools
 import argparse
 import hashlib
@@ -1635,7 +1639,7 @@ def region_bytes(m, ptr, size):
 def run_case(m, c):
     m.reset()
     install(m, m.image, c)
-    for kk, val in zip(SAVED_REGS, SAVED):
+    for kk, val in _strict_zip(SAVED_REGS, SAVED):
         m.regs[kk] = val
     fam = FAMILIES[c["fam"]]
     va = fam[c["role"]]
@@ -1765,7 +1769,7 @@ def compare(c, want, got):
     if not got["regs_ok"] and got["boundary"] is None:
         return "machine"
     if (got["boundary"] is None) != (want["boundary"] is None) or (
-            got["boundary"] is not None and any(w is not None and g != w for g, w in zip(got["boundary"], want["boundary"]))):
+            got["boundary"] is not None and any(w is not None and g != w for g, w in _strict_zip(got["boundary"], want["boundary"]))):
         return "boundary"
     if got["events"] != want["events"]:
         return "events"

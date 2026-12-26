@@ -84,6 +84,12 @@ XXH3_64bits(b"a", 0) = 0xe6c632b61e964e1f are checked through the
 streaming API (createState + reset + digest, no updates).
 """
 
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
 import argparse
 import hashlib
 import json
@@ -277,7 +283,7 @@ def _consume_stripes(acc, data, nb_stripes, secret, nb_so_far):
     Returns (acc, nb_so_far)."""
     acc = list(acc)
     so_far = nb_so_far
-    for i in range(nb_stripes):
+    for i in strict_range(nb_stripes):
         off = so_far * 8
         acc = _accumulate_512(acc, data[64 * i:64 * i + 64],
                               secret[off:off + 64])
@@ -314,7 +320,7 @@ def _init_custom_secret(secret, seed):
     """XXH3_initCustomSecret: word 2i += seed, word 2i+1 -= seed."""
     seed &= M64
     out = bytearray(SECRET_LEN)
-    for i in range(SECRET_LEN // 16):
+    for i in strict_range(SECRET_LEN // 16):
         struct.pack_into("<Q", out, 16 * i,
                          (_u64(secret, 16 * i) + seed) & M64)
         struct.pack_into("<Q", out, 16 * i + 8,
@@ -365,7 +371,7 @@ def ref_oneshot(data, secret=KSECRET, seed=0):
                                  secret[16 * i:16 * i + 16], seed)) & M64
         acc = _xxh3_avalanche(acc)
         nb = n // 16
-        for i in range(8, nb):
+        for i in strict_range(8, nb):
             acc = (acc + _mix16b(data[16 * i:16 * i + 16],
                                  secret[16 * (i - 8) + 3:
                                         16 * (i - 8) + 19], seed)) & M64
@@ -565,10 +571,10 @@ def _chunkings(data, rng):
     if n:
         yield [data[:n // 2], data[n // 2:]]
         yield [data[:n // 3], data[n // 3:2 * n // 3], data[2 * n // 3:]]
-        yield [data[i:i + 1] for i in range(n)] if n <= 64 else None
-        yield [data[i:i + 64] for i in range(0, n, 64)]
-        yield [data[i:i + 256] for i in range(0, n, 256)]
-        cuts = sorted(rng.sample(range(1, n), min(6, n - 1))) if n > 1 else []
+        yield [data[i:i + 1] for i in strict_range(n)] if n <= 64 else None
+        yield [data[i:i + 64] for i in strict_range(0, n, 64)]
+        yield [data[i:i + 256] for i in strict_range(0, n, 256)]
+        cuts = sorted(rng.sample(strict_range(1, n), min(6, n - 1))) if n > 1 else []
         chunks, prev = [], 0
         for c in cuts + [n]:
             chunks.append(data[prev:c])
@@ -586,7 +592,7 @@ def generate_cases():
                + [rng.randrange(0, 600) for _ in range(40)]
                + [rng.randrange(600, 5200) for _ in range(40)])
     for idx, n in enumerate(lengths):
-        data = bytes(rng.randrange(256) for _ in range(n))
+        data = bytes(rng.randrange(256) for _ in strict_range(n))
         # Streamed in one chunking, plus a seeded-state digest for the
         # short path (useSeed flag set, seed from the rng).
         for ci, chunks in enumerate(_chunkings(data, rng)):
@@ -619,9 +625,9 @@ def generate_cases():
     # fill, block scramble and last-stripe paths in combination.
     while len(cases) < 2400:
         n = rng.randrange(0, 5200)
-        data = bytes(rng.randrange(256) for _ in range(n))
+        data = bytes(rng.randrange(256) for _ in strict_range(n))
         k = rng.randrange(1, 9)
-        cuts = sorted(rng.sample(range(1, n), min(k - 1, n - 1))) if n > 1 else []
+        cuts = sorted(rng.sample(strict_range(1, n), min(k - 1, n - 1))) if n > 1 else []
         chunks, prev = [], 0
         for c in cuts + [n]:
             chunks.append(data[prev:c])

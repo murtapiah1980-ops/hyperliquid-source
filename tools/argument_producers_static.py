@@ -61,6 +61,16 @@ same assembly inside big3 and the three s1 caller giants; the
 only shared code is the memcpy slot and the two predicate bodies
 the 0x118 helpers all call.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_isinstance_int(value):
+    return isinstance(value, int) and not isinstance(value, bool)
 import hashlib
 import json
 import re
@@ -3343,7 +3353,7 @@ def _rela_entries(data, secs):
             continue
         blob = _section_bytes(data, secs, sec['address'],
                               sec['address'] + sec['size'])
-        for off in range(0, len(blob) - 23, 24):
+        for off in strict_range(0, len(blob) - 23, 24):
             r_offset, r_info, r_addend = struct.unpack_from('<QQq', blob, off)
             entries.append((r_offset, r_info & 0xFFFFFFFF, r_info >> 32,
                             r_addend))
@@ -3671,9 +3681,9 @@ def _e8_sites_in(rows, target):
 def _fmt_memcpy(entry):
     a, d, s, n = entry
     return {'site': _hx(a),
-            'dst': _hx(d) if isinstance(d, int) else d,
-            'src': _hx(s) if isinstance(s, int) else s,
-            'size': _hx(n) if isinstance(n, int) else n}
+            'dst': _hx(d) if strict_isinstance_int(d) else d,
+            'src': _hx(s) if strict_isinstance_int(s) else s,
+            'size': _hx(n) if strict_isinstance_int(n) else n}
 
 
 def _fmt_stores(stores):

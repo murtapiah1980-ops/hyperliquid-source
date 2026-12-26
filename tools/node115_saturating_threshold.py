@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
 """Regenerate one static, authenticated node #115 function-bind packet."""
+
+
+def _strict_zip(*iterables):
+    return zip(*iterables, strict=True)
 import argparse
 import hashlib
 import json
@@ -123,7 +127,7 @@ def census(data):
     if tuple(site for site, _ in found) != CALLERS:
         raise ValueError('rel32 census changed')
     rows = []
-    for (site, raw), (fde, start, end_va), (before_hex, before_desc, after_hex, after_desc) in zip(found, CALLER_FDES, CALLER_CONTEXTS):
+    for (site, raw), (fde, start, end_va), (before_hex, before_desc, after_hex, after_desc) in _strict_zip(found, CALLER_FDES, CALLER_CONTEXTS):
         header = bytes(data[fde:fde+16])
         length, delta, rel, extent = struct.unpack('<IIiI', header)
         if fde+8+rel != start or start+extent != end_va or not start <= site < end_va:

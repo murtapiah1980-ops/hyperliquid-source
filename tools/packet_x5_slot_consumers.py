@@ -19,6 +19,12 @@ answers with a census, not a sample:
   slot 0x64df508, the bool-indexed +0x1f8 pair-entry selection, the
   constant third argument 1, and the (al, rdx) return-pair test.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
 import argparse
 import hashlib
 import json
@@ -65,7 +71,7 @@ def load_segments(data):
     phentsize = struct.unpack_from('<H', data, 0x36)[0]
     phnum = struct.unpack_from('<H', data, 0x38)[0]
     segs = []
-    for i in range(phnum):
+    for i in strict_range(phnum):
         vals = struct.unpack_from('<IIQQQQQQ', data, phoff + i * phentsize)
         if vals[0] == 1:
             segs.append((vals[3], vals[2], vals[5]))  # vaddr, offset, filesz
@@ -89,7 +95,7 @@ def va_offset(segs, va):
 def relocations(data, secs):
     sec = next(s for s in secs if s['name'] == '.rela.dyn')
     out = []
-    for p in range(sec['offset'], sec['offset'] + sec['size'], 24):
+    for p in strict_range(sec['offset'], sec['offset'] + sec['size'], 24):
         r_off, r_info, r_add = struct.unpack_from('<QQq', data, p)
         out.append({'offset': r_off, 'type': r_info & 0xffffffff,
                     'addend': r_add & 0xffffffffffffffff})
@@ -139,8 +145,7 @@ def verify_candidates(data, secs_by_name, candidates, target, md):
                 break
         sec = sec_cache[disp_va]
         end_off = sec['offset'] + (end_va - sec['address'])
-        for start_off in range(max(sec['offset'], end_off - 15),
-                               disp_off + 1):
+        for start_off in strict_range(max(sec['offset'], end_off - 15), disp_off + 1):
             code = data[start_off:end_off]
             if len(code) < 2:
                 continue
@@ -181,7 +186,7 @@ def absolute_disp_refs(data, secs, targets, md):
             j = data.find(needle, idx, limit + 1)
             if j < 0:
                 break
-            for start in range(max(text['offset'], j - 11), j + 1):
+            for start in strict_range(max(text['offset'], j - 11), j + 1):
                 got = list(md.disasm(data[start:j + 4],
                                      text['address'] + (start -
                                                          text['offset']),
@@ -225,7 +230,7 @@ def ff15_call_before(data, segs, body, site, target_slot):
     begin_off = va_offset(segs, begin)
     site_off = va_offset(segs, site)
     best = None
-    for p in range(begin_off, site_off - 5):
+    for p in strict_range(begin_off, site_off - 5):
         if data[p] == 0xff and data[p + 1] == 0x15:
             disp = struct.unpack_from('<i', data, p + 2)[0]
             va = begin + (p - begin_off)
@@ -241,7 +246,7 @@ def pair_add_before(data, segs, body, limit_va):
     begin_off = va_offset(segs, begin)
     limit_off = va_offset(segs, limit_va)
     best = None
-    for p in range(begin_off, limit_off - 6):
+    for p in strict_range(begin_off, limit_off - 6):
         if data[p] in (0x48, 0x49, 0x4c, 0x4d) and data[p + 1] == 0x81 \
                 and 0xc0 <= data[p + 2] <= 0xc7 \
                 and data[p + 3:p + 7] == b'\xf8\x01\x00\x00':

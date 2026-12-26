@@ -3,6 +3,10 @@
 Reads the authenticated ELF only. Selected instruction starts are manual anchors;
 this is not an x86 decoder or an instruction/function census.
 """
+
+
+def _strict_zip(*iterables):
+    return zip(*iterables, strict=True)
 import argparse
 import csv
 import hashlib
@@ -539,7 +543,7 @@ def collect(im, out):
                           '' if operand is None else hex(operand),'' if target is None else hex(target)])
     write_tsv(out/'calls.tsv',['role','function','site_va','file_offset','raw_hex','kind','operand_va','resolved_target_va'],call_rows)
     exception_edges=[]
-    for (label,site,_,_),row in zip(CALLS,call_rows):
+    for (label,site,_,_),row in _strict_zip(CALLS,call_rows):
         f=owner(frames,site)
         hits=[x for x in exceptions[f['name']] if x['start']<=site<x['end']]
         if len(hits)>1:

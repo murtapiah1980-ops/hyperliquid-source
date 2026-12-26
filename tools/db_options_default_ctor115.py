@@ -282,6 +282,10 @@ zero (the binary leaves them uninitialized). ``make verify`` /
 upstream.
 """
 
+
+def _strict_zip(*iterables):
+    return zip(*iterables, strict=True)
+
 import hashlib
 import json
 import os
@@ -822,7 +826,7 @@ def verify_cases():
     with open(CASES) as fh:
         header = fh.readline().rstrip("\n").split("\t")
         for line in fh:
-            rows.append(dict(zip(header, line.rstrip("\n").split("\t"))))
+            rows.append(dict(_strict_zip(header, line.rstrip("\n").split("\t"))))
     mismatches = 0
     for row in rows:
         inputs = json.loads(row["inputs_json"])

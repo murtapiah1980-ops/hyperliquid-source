@@ -40,6 +40,24 @@ is checked exactly.  Importing this module mutates nothing and
 reads nothing.
 """
 
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
+
+
+def strict_abs(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_abs() refuses bool packet integers")
+    return abs(value)
+
 import hashlib
 import json
 import os
@@ -627,7 +645,7 @@ def _json_value(value, what, exact, seen, depth):
                          "values, not %s" % (what, type(value).__name__))
     elif value is not None and type(value) is not bool and not (
             type(value) is float and value == value
-            and abs(value) != float("inf")):
+            and strict_abs(value) != float("inf")):
         raise ValueError("%s carries a non-JSON value: %r" % (what, value))
     return value
 
@@ -821,7 +839,7 @@ def _elf_sections(data):
     _int(e_shstrndx, "section-name table index", 0, e_shnum - 1)
     if e_shoff + e_shnum * 64 > len(data):
         raise ValueError("ELF section header table is truncated")
-    raw = [header(i) for i in range(e_shnum)]
+    raw = [header(i) for i in strict_range(e_shnum)]
     strtab = raw[e_shstrndx]
     if strtab[1] != 3:
         raise ValueError("section-name table is not a string table")
@@ -1092,7 +1110,7 @@ def _rela_entries(data):
     if entsize != 24 or size % entsize:
         raise ValueError(".rela.dyn entry identity is not exact")
     return [struct.unpack_from("<QQq", data, off + i * entsize)
-            for i in range(size // entsize)]
+            for i in strict_range(size // entsize)]
 
 
 def _reloc_addends(data):
@@ -1577,7 +1595,7 @@ def _check_packet(packet):
         _require(claimed[off:off + len(needle) // 2]
                  == bytes.fromhex(needle),
                  "fde2440.hex missing %s at body offset %s"
-                 % (name, hex(off)))
+                 % (name, strict_hex(off)))
     _require(hashlib.sha256(claimed).hexdigest() == BODY_SHA,
              "fde2440.hex sha mismatch")
     _require(claimed[RET_SITE - BODY_LO] == 0xC3,
@@ -1596,7 +1614,7 @@ def _check_packet(packet):
              "exhibited call sites are not exact")
     _require(jumps == list(JUMPS), "exhibited jumps are not exact")
     _require(rets == [RET_SITE],
-             "ret sites: %s" % [hex(x) for x in rets])
+             "ret sites: %s" % [strict_hex(x) for x in rets])
     _require(sum(1 for row in rows if row[2].startswith("nop"))
              == NOP_COUNT, "nop count is not exact")
     reg_indirect = []
@@ -1625,7 +1643,7 @@ def _body_census(body):
         raise ValueError("body length is not exact")
     got = {}
     e8 = {target: 0 for target in E8_SCAN}
-    for i in range(len(body) - 6):
+    for i in strict_range(len(body) - 6):
         if body[i] == 0xFF and body[i + 1] == 0x15:
             disp = struct.unpack_from("<i", body, i + 2)[0]
             slot = BODY_LO + i + 6 + disp
@@ -1647,7 +1665,7 @@ def _caller_census(text):
         raise ValueError(".text slice length is not exact")
     e8_self = 0
     got_self = 0
-    for i in range(len(text) - 6):
+    for i in strict_range(len(text) - 6):
         b = text[i]
         if b == 0xE8:
             rel = struct.unpack_from("<i", text, i + 1)[0]
@@ -1760,7 +1778,7 @@ def main():
         ]
         for off, needle, name in needles:
             if pinned[off:off + len(needle)] != needle:
-                fail(f"fde2440.hex missing {name} at body offset {hex(off)}")
+                fail(f"fde2440.hex missing {name} at body offset {strict_hex(off)}")
         if pinned != body:
             fail("fde2440.hex != binary body")
         if body[0x1046] != 0xC3:
@@ -1774,7 +1792,7 @@ def main():
                 GOT_YIELD: 2}
         for slot, n in want.items():
             if counts.get(slot, 0) != n:
-                fail(f"GOT {hex(slot)} sites != {n} "
+                fail(f"GOT {strict_hex(slot)} sites != {n} "
                      f"(got {counts.get(slot, 0)})")
         if counts != GOT_SCAN:
             fail("GOT census inside the body is not exact")

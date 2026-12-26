@@ -13,6 +13,18 @@ programs, the binary is never executed) and compares every case with one pure-Py
 reconstruction.  Negative controls show that wrong reconstructions and corrupted code
 bytes are detected.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_bin(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_bin() refuses bool packet integers")
+    return bin(value)
 import argparse
 import hashlib
 import json
@@ -88,7 +100,7 @@ class Image:
                        if s["type"] != 8 and s["address"] and s["size"]]
         rela = next(s for s in self.secs if s["name"] == ".rela.dyn")
         self.relative, self.imports = {}, {}
-        for pos in range(rela["offset"], rela["offset"] + rela["size"], 24):
+        for pos in strict_range(rela["offset"], rela["offset"] + rela["size"], 24):
             where, info, addend = struct.unpack_from("<QQq", data, pos)
             if info & 0xffffffff == 8:
                 self.relative[where] = addend & M64
@@ -421,7 +433,7 @@ class Machine:
     def flags_logic(self, res, size):
         res &= (1 << size) - 1
         self.zf, self.sf, self.cf, self.of = res == 0, bool(res >> (size - 1)), False, False  # and/or/xor/test clear CF and OF
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
         return res
 
     def flags_add(self, a, b, size):
@@ -431,7 +443,7 @@ class Machine:
         hb = size - 1
         self.of = ((a >> hb) & 1) == ((b >> hb) & 1) and (res >> hb) != ((a >> hb) & 1)
         self.zf, self.sf = res == 0, bool(res >> hb)
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
         return res
 
     def flags_adc(self, a, b, size):
@@ -441,7 +453,7 @@ class Machine:
         hb = size - 1
         self.of = ((a >> hb) & 1) == ((b >> hb) & 1) and (res >> hb) != ((a >> hb) & 1)
         self.zf, self.sf = res == 0, bool(res >> hb)
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
         return res
 
     def flags_sbb(self, a, b, size):
@@ -451,7 +463,7 @@ class Machine:
         hb = size - 1
         self.of = ((a >> hb) & 1) != ((b >> hb) & 1) and (res >> hb) != ((a >> hb) & 1)
         self.zf, self.sf = res == 0, bool(res >> hb)
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
         return res
 
     def flags_sub(self, a, b, size):
@@ -460,7 +472,7 @@ class Machine:
         hb = size - 1
         self.of = ((a >> hb) & 1) != ((b >> hb) & 1) and (res >> hb) != ((a >> hb) & 1)
         self.zf, self.sf = res == 0, bool(res >> hb)
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
         return res
 
     def cond(self, code, va):
@@ -906,7 +918,7 @@ def grow_count(len0, cap0, pushes, no_grow=False):
     if type(len0) is not int or type(cap0) is not int or type(pushes) is not int or type(no_grow) is not bool:
         raise ValueError('grow_count requires exact int len0/cap0/pushes and exact bool no_grow')
     n, length, cap = 0, len0, cap0
-    for _ in range(pushes):
+    for _ in strict_range(pushes):
         if length == cap and not no_grow:
             n, cap = n + 1, max(4, 2 * cap)
         length += 1
@@ -995,7 +1007,7 @@ def entry_bytes(tag, old, address):
 def old_entry(i):
     if type(i) is not int:
         raise ValueError('old_entry requires exact int i')
-    return bytes((i * 7 + j * 13 + 1) & 0xff for j in range(ENTRY))
+    return bytes((i * 7 + j * 13 + 1) & 0xff for j in strict_range(ENTRY))
 
 
 def expected(driver, c, mut=frozenset()):
@@ -1054,7 +1066,7 @@ def run_case(m, driver, c):
     cap, length = c["cap"], c["len"]
     buf_at = ENTRIES_AT
     ent = m.add_region(buf_at, max(cap, 1) * ENTRY, bytes([0xa5]) * (max(cap, 1) * ENTRY))
-    for i in range(length):
+    for i in strict_range(length):
         ent[i * ENTRY:(i + 1) * ENTRY] = old_entry(i)
     jr[0:24] = struct.pack("<QQQ", cap, buf_at, length)
     m.grows = 0
@@ -1070,7 +1082,7 @@ def run_case(m, driver, c):
         new_cap = max(4, 2 * old_cap)
         at = ENTRIES_AT + 0x100000 * mc.grows
         nb = mc.add_region(at, new_cap * ENTRY, bytes([0xa5]) * (new_cap * ENTRY))
-        for i in range(old_len * ENTRY):
+        for i in strict_range(old_len * ENTRY):
             nb[i] = mc.load(old_ptr + i, 1)
         mc.store(JOURNAL_AT, 8, new_cap)
         mc.store(JOURNAL_AT + 8, 8, at)
@@ -1115,9 +1127,9 @@ def run_case(m, driver, c):
     exit_va = m.run_to(spec["bump_start"] if bump else spec["start"], spec["exits"])
     cap1, ptr1, len1 = (m.load(JOURNAL_AT + k, 8) for k in (0, 8, 16))
     intact = all(m.load(ptr1 + i * ENTRY, ENTRY) == int.from_bytes(old_entry(i), "little")
-                 for i in range(min(length, len1)))
+                 for i in strict_range(min(length, len1)))
     entries = b"".join(m.load(ptr1 + i * ENTRY, ENTRY).to_bytes(ENTRY, "little")
-                       for i in range(length, len1))
+                       for i in strict_range(length, len1))
     kind = spec["exits"][exit_va]
     value = m.regs[spec["value_reg"]] if kind not in ("ok", "default_code") else None
     if m.load(ACCOUNT_AT + ACC_CODE, 8) != code_ptr:
@@ -1125,7 +1137,7 @@ def run_case(m, driver, c):
     return {"exit": exit_va, "value": value, "payer_calls": len(m.payer_calls),
             "payer_balance": m.payer_calls[0] if m.payer_calls else None, "len": len1,
             "entries": entries.hex(),
-            "tags": "".join(str(entries[i * ENTRY]) for i in range(len1 - length)) or "-",
+            "tags": "".join(str(entries[i * ENTRY]) for i in strict_range(len1 - length)) or "-",
             "balance": m.load(ACCOUNT_AT + ACC_BALANCE, 32), "nonce": m.load(ACCOUNT_AT + ACC_NONCE, 8),
             "flags": m.load(ACCOUNT_AT + ACC_FLAGS, 1), "grows": m.grows, "old_intact": intact}
 

@@ -29,6 +29,12 @@ out-of-range inputs must all be caught.
 Only the standard library and the repository's shared ELF/unwind parsers are
 used.  The capture is never executed; no external program is invoked.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
 import argparse
 import hashlib
 import json
@@ -100,7 +106,7 @@ class Image:
     def relative_addends(self, wanted):
         out = {}
         base, size = self.rela['offset'], self.rela['size']
-        for pos in range(base, base + size - size % 24, 24):
+        for pos in strict_range(base, base + size - size % 24, 24):
             r_off, r_info, r_add = struct.unpack_from('<QQq', self.data, pos)
             if r_off in wanted and (r_info & 0xffffffff) == 8:
                 if r_off in out:
@@ -338,7 +344,7 @@ class Machine:
 
     def load(self, addr, n):
         out = bytearray()
-        for k in range(n):
+        for k in strict_range(n):
             a = addr + k
             if a in self.mem:
                 out.append(self.mem[a])
@@ -398,7 +404,7 @@ class Machine:
         self.regs[4] = stack_top - 8
         self.store(self.regs[4], RETURN_SENTINEL, 8)
         pc = entry
-        for _ in range(limit):
+        for _ in strict_range(limit):
             ins = decode(self.image, pc)
             self.trace.append(pc)
             nxt = pc + ins.length
@@ -642,7 +648,7 @@ class Recorder:
             out, ptr, ln, pool, count = args
         else:
             out, (ptr, ln, pool, count) = None, args[:4]
-        text = bytes(m.load(ptr + k, 1) for k in range(ln))
+        text = bytes(m.load(ptr + k, 1) for k in strict_range(ln))
         self.events.append(('uv', text, pool, count))
         if self.form == 'tagged':
             for k, b in enumerate(fill_for('unknown_variant')):
@@ -684,7 +690,7 @@ class Recorder:
 
     def lossy(self, m, args):
         out, ptr, ln = args[0], args[1], args[2]
-        raw = bytes(m.load(ptr + k, 1) for k in range(ln))
+        raw = bytes(m.load(ptr + k, 1) for k in strict_range(ln))
         self.events.append(('lossy', raw))
         try:
             raw.decode('utf-8')
@@ -771,14 +777,14 @@ def text_inputs():
     add(b'')
     for n in NAMES:
         add(n)
-        for k in range(len(n) + 1):
+        for k in strict_range(len(n) + 1):
             add(n[:k])
         add(n + b'x')
         add(n + b'\0')
         add(n.lower())
         add(n.upper())
         add(n[:-1] + b'\xff')
-        for pos in range(len(n)):
+        for pos in strict_range(len(n)):
             for v in MUTATION_BYTES:
                 add(n[:pos] + bytes([v]) + n[pos + 1:])
             add(n[:pos] + bytes([n[pos] ^ 0x20]) + n[pos + 1:])
@@ -1072,7 +1078,7 @@ def load_case(m, case):
         m.store(IN_BASE + k, b, 1)
     for k, b in enumerate(c2_bytes(case.c2)):
         m.store(IN_BASE + 0x20 + k, b, 1)
-    for k in range(len(case.data) + 48):
+    for k in strict_range(len(case.data) + 48):
         m.store(DATA_BASE + k, case.data[k] if k < len(case.data) else 0x00, 1)
 
 

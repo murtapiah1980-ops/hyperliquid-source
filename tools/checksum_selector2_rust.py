@@ -1,4 +1,8 @@
 """Static checksum bindings and interpretation of only newly compiled own Rust."""
+
+
+def _strict_zip(*iterables):
+    return zip(*iterables, strict=True)
 from pathlib import Path
 import hashlib,json,struct,subprocess,time
 import evm_amount_scale as engine
@@ -100,7 +104,7 @@ class NativeFormula:
                     lanes[lane]=(rol((lanes[lane]+word(pos+4*lane)*self.p2[lane])&MASK32,self.rotations[lane])*self.p1[lane])&MASK32
                 pos+=16
             if pos==0:raise ValueError('Changed threshold enters an unsupported no-stripe path')
-            value=(sum(rol(v,n) for v,n in zip(lanes,self.combine))+size)&MASK32
+            value=(sum(rol(v,n) for v,n in _strict_zip(lanes,self.combine))+size)&MASK32
         remaining=size-pos
         # Preserve the actual native unrolled three-word limit, including for
         # operative changed-threshold controls that violate the usual <16 tail.

@@ -4,6 +4,18 @@
 The small x86 decoder accepts only the instruction forms needed by this packet.
 It never advances a captured CPU state or executes the captured program.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
 import argparse
 import bisect
 import hashlib
@@ -63,9 +75,9 @@ def operand_text(operand):
     if 'reg' in operand:
         return operand['reg']
     if 'target' in operand:
-        return hex(operand['target'])
+        return strict_hex(operand['target'])
     if 'imm' in operand:
-        return hex(operand['imm'])
+        return strict_hex(operand['imm'])
     parts = []
     if operand['base']:
         parts.append(operand['base'])
@@ -74,7 +86,7 @@ def operand_text(operand):
     address = '+'.join(parts)
     displacement = operand['disp']
     if displacement:
-        address += ('+' if address and displacement > 0 else '') + hex(displacement)
+        address += ('+' if address and displacement > 0 else '') + strict_hex(displacement)
     return {8: 'byte', 32: 'dword', 64: 'qword'}[operand['width']] + ' [' + (address or '0x0') + ']'
 
 
@@ -441,7 +453,7 @@ def inspect_static(data):
     require(len(rels) == 1, 'relocation section changed')
     rel = rels[0]
     found = []
-    for offset in range(rel['offset'], rel['offset'] + rel['size'], 24):
+    for offset in strict_range(rel['offset'], rel['offset'] + rel['size'], 24):
         slot, info, addend = struct.unpack_from('<QQq', data, offset)
         if slot == loc:
             found.append({'file_offset': offset, 'slot': slot, 'info': info, 'addend': addend,
@@ -727,7 +739,7 @@ def main():
     parser.add_argument('--out', type=Path, required=True)
     args = parser.parse_args()
     record = generate(args.binary, args.out)
-    print(json.dumps({'target_sha256': SHA, 'start': hex(START), 'counts': record['counts']}, sort_keys=True))
+    print(json.dumps({'target_sha256': SHA, 'start': strict_hex(START), 'counts': record['counts']}, sort_keys=True))
 
 
 if __name__ == '__main__':

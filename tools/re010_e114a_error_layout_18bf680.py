@@ -1,5 +1,17 @@
 #!/usr/bin/env python3
 """Verify one E114A payload helper's fixed 40-byte result envelope."""
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
 import argparse
 import hashlib
 import json
@@ -59,14 +71,14 @@ def relocations(data, all_sections):
     section = next(s for s in all_sections if s['name'] == '.rela.dyn')
     require(section['size'] % 24 == 0, '.rela.dyn has a non-RELA64 size')
     found = {}
-    for offset in range(section['offset'], section['offset'] + section['size'], 24):
+    for offset in strict_range(section['offset'], section['offset'] + section['size'], 24):
         slot, info, addend = struct.unpack_from('<QQq', data, offset)
         if slot in EXPECTED_RELOCATIONS:
             found[slot] = (info & 0xffffffff, info >> 32, addend)
     for slot, expected in EXPECTED_RELOCATIONS.items():
         require(found.get(slot) == expected,
                 f'relocation mismatch at {slot:#x}: observed {found.get(slot)!r}, expected {expected!r}')
-    return {hex(slot): {'type': values[0], 'symbol_index': values[1], 'addend': hex(values[2])}
+    return {strict_hex(slot): {'type': values[0], 'symbol_index': values[1], 'addend': strict_hex(values[2])}
             for slot, values in sorted(found.items())}
 
 
@@ -100,7 +112,7 @@ def extract(data, *, expected_digest=TARGET_SHA256):
         body_hash = hashlib.sha256(body).hexdigest()
         require(body_hash == expected_body_hash,
                 f'body digest mismatch at {start:#x}: {body_hash}')
-        bodies[hex(start)] = {'end': hex(end), 'size': len(body), 'sha256': body_hash,
+        bodies[strict_hex(start)] = {'end': strict_hex(end), 'size': len(body), 'sha256': body_hash,
                               'bytes': body.hex()}
     literal = read_at(data, rodata, RODATA_WITNESS[0], len(RODATA_WITNESS[1]))
     require(literal == RODATA_WITNESS[1], 'rodata witness mismatch at 0x44f07a')
@@ -123,7 +135,7 @@ def extract(data, *, expected_digest=TARGET_SHA256):
             'variants': e114a_helper_variants,
             'count': len(e114a_helper_variants),
         },
-        'rodata': {'address': hex(RODATA_WITNESS[0]), 'bytes': literal.hex()},
+        'rodata': {'address': strict_hex(RODATA_WITNESS[0]), 'bytes': literal.hex()},
         'observations': [
             {'address': '0x18bf680', 'fact': 'The helper receives an output pointer, passes output+8 to 0x18be120, then stores the 64-bit value 1 at output+0 and returns the original output pointer.'},
             {'address': 'research/work-items/RE-010-variant-payload-dispatch-115/arms.tsv', 'fact': 'The verified E114A dispatch table maps 17 variants (2, 7, 8, 12, 14, 16, 17, 19, 20, 21, 70, 71, 75, 92, 100, 102 and 109) to this same helper.'},

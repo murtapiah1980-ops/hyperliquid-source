@@ -13,6 +13,30 @@ writes evidence.json, instructions.tsv, vectors.tsv, controls.tsv and measure.js
 used: no objdump, readelf or other external program runs, so the results cannot depend on a binutils version.
 """
 
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
+
+
+def strict_bin(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_bin() refuses bool packet integers")
+    return bin(value)
+
+
+def strict_abs(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_abs() refuses bool packet integers")
+    return abs(value)
+
 import argparse
 import bisect
 import hashlib
@@ -67,7 +91,7 @@ def sections(data):
         raise EvidenceError('not an ELF64 little-endian file')
     shoff = struct.unpack_from('<Q', data, 0x28)[0]
     shentsize, shnum, shstrndx = struct.unpack_from('<HHH', data, 0x3a)
-    raw = [struct.unpack_from('<IIQQQQIIQQ', data, shoff + i * shentsize) for i in range(shnum)]
+    raw = [struct.unpack_from('<IIQQQQIIQQ', data, shoff + i * shentsize) for i in strict_range(shnum)]
     stroff, strsize = raw[shstrndx][4], raw[shstrndx][5]
     if stroff + strsize > len(data):
         raise EvidenceError('.shstrtab escapes ELF image')
@@ -173,7 +197,7 @@ class Fdes:
         count = struct.unpack('<I', img.read(hdr + 4 + n, 4))[0]
         table = img.read(hdr + 8 + n, count * 8)
         self.starts, self.fde = [], []
-        for i in range(count):
+        for i in strict_range(count):
             loc, fde = struct.unpack_from('<ii', table, i * 8)
             self.starts.append(hdr + loc)
             self.fde.append(hdr + fde)
@@ -509,7 +533,7 @@ def show_op(o):
     if o[0] == 'x':
         return f'xmm{o[1]}'
     if o[0] in ('i', 't'):
-        return hex(o[1]) if o[1] >= 0 else f'-{-o[1]:#x}'
+        return strict_hex(o[1]) if o[1] >= 0 else f'-{-o[1]:#x}'
     _, base, index, scale, disp, _, bits = o
     terms = []
     if base is not None:
@@ -626,7 +650,7 @@ class Machine:
         res &= (1 << bits) - 1
         self.zf = res == 0
         self.sf = bool(res >> (bits - 1))
-        self.pf = bin(res & 0xff).count('1') % 2 == 0
+        self.pf = strict_bin(res & 0xff).count('1') % 2 == 0
 
     def cond(self, name):
         t = {'o': self.of, 'b': self.cf, 'e': self.zf, 'be': self.cf or self.zf, 's': self.sf, 'p': self.pf,
@@ -782,7 +806,7 @@ class Machine:
 
     def run(self, entry, limit=5000):
         rip = entry
-        for _ in range(limit):
+        for _ in strict_range(limit):
             ins = self.code.get(rip)
             if ins is None:
                 raise Unmodelled(f'no instruction at {rip:#x}')
@@ -892,7 +916,7 @@ class Machine:
                 else:
                     # Truncate toward zero; remainder takes the
                     # dividend's sign.
-                    quotient = abs(dividend) // abs(divisor)
+                    quotient = strict_abs(dividend) // strict_abs(divisor)
                     if (dividend < 0) != (divisor < 0):
                         quotient = -quotient
                     remainder = dividend - quotient * divisor
@@ -973,7 +997,7 @@ def addr_of(uid):
     return bytes((0x40 + uid * 7 + k) & 0xff for k in range(20))
 
 
-ADDR_UID = {addr_of(u): u for u in range(USERS)}
+ADDR_UID = {addr_of(u): u for u in strict_range(USERS)}
 ENTRY_BUCKET = 0x6000_0000_0000
 
 
@@ -1014,7 +1038,7 @@ class World:
         if k not in self.cells:
             size = 0x30 if kind == 'L' else 8
             a = self.m.arena(size)
-            for off in range(0, size, 8):
+            for off in strict_range(0, size, 8):
                 self.m.store(a.base + off, 8, self.value(kind, uid, key, off))
             self.cells[k] = a
         return self.cells[k]
@@ -1067,7 +1091,7 @@ def evaluate(img, insns, s):
             if tag == 0:
                 u = ADDR_UID[addr_of(0)[:0] + bytes([0x40 + 0])] if False else None
                 first = third - ENTRY_BUCKET
-                u = next(x for x in range(USERS) if addr_of(x)[0] == first)
+                u = next(x for x in strict_range(USERS) if addr_of(x)[0] == first)
                 if u not in s['known']:
                     w.bad.append('occupied entry for unknown user')
                 w.log.append(('entry', u, 'occupied'))
@@ -1172,7 +1196,7 @@ def evaluate(img, insns, s):
         res['status'] = f'panic:{p.location:#x}'
     cells = {}
     for (kind, u, key), a in w.cells.items():
-        for off in range(0, a.size, 8):
+        for off in strict_range(0, a.size, 8):
             cells[(kind, u, key, off)] = m.load(a.base + off, 8)
     res['cells'] = cells
     res['seen'] = m.seen
@@ -1221,7 +1245,7 @@ def model(s):
 
     def touch_cell(kind, uid, key):
         touch.append((kind, uid, key))
-        for off in range(0, 0x30 if kind == 'L' else 8, 8):
+        for off in strict_range(0, 0x30 if kind == 'L' else 8, 8):
             cells.setdefault((kind, uid, key, off), get(kind, uid, key, off))
 
     def credit(uid, key, amount):
@@ -1303,7 +1327,7 @@ NUMERS = ((), (0,), (100000,), (50000, 50000), (60000, 60000), (101000,), (10100
           (33333, 33333, 33333), (U64,), (100000, 100000, 100000), (25000, 25000, 25000, 25000),
           (0, 0, 50000), (101000, 101000))
 KEYS = (0, 5, U64)
-KNOWN = (frozenset(), frozenset(range(USERS)), frozenset({0, 2, 4, 6}))
+KNOWN = (frozenset(), frozenset(strict_range(USERS)), frozenset({0, 2, 4, 6}))
 LEDGERS = ((0, 0, 0, 0, 0, 1), (1, 100, 30, 10, 77, 1), (1, 10, 30, 0, 5, 1), (1, 100, 30, 80, 6, 1))
 
 
@@ -1382,11 +1406,11 @@ RANDOM_COUNT = 7700
 
 def random_grid(count=RANDOM_COUNT):
     g = Lcg(20261108)
-    for _ in range(count):
+    for _ in strict_range(count):
         kind = g.next(10)
         key = g.pick(KEYS)
         user = g.next(USERS)
-        known = frozenset(u for u in range(USERS) if g.next(3) == 0)
+        known = frozenset(u for u in strict_range(USERS) if g.next(3) == 0)
         init = []
         if g.next(4) == 0:
             who = g.next(USERS)
@@ -1400,7 +1424,7 @@ def random_grid(count=RANDOM_COUNT):
                                init=tuple(init))
             continue
         n = g.pick((0, 1, 1, 2, 2, 3, 4, 5))
-        elems = tuple((g.pick(INTERESTING) if g.next(3) else g.next(150000), g.next(USERS)) for _ in range(n))
+        elems = tuple((g.pick(INTERESTING) if g.next(3) else g.next(150000), g.next(USERS)) for _ in strict_range(n))
         flag = g.next(2)
         yield 'random', scenario(key=key, user=user, known=known, init=tuple(init), flag=flag, addr1=g.next(USERS),
                                  gross=g.pick(INTERESTING), rebate=g.pick(INTERESTING), prot=g.pick(INTERESTING),
@@ -1429,7 +1453,7 @@ def decode_location(img, va):
     path = img.relative(va)
     size = img.u64(va + 8)
     line, col = struct.unpack('<II', img.read(va + 16, 8))
-    return {'va': hex(va), 'path': path_tail(img.read(path, size)), 'line': line, 'column': col}
+    return {'va': strict_hex(va), 'path': path_tail(img.read(path, size)), 'line': line, 'column': col}
 
 
 def callers(img, fdes, target):
@@ -1605,7 +1629,7 @@ class FeeRecord:
         if word(0x28) != NONE:
             count, pointer = word(0x38), word(0x30)
             rows = [(int.from_bytes(read(pointer + 32 * i, 8), 'little'), read(pointer + 32 * i + 8, 20))
-                    for i in range(count)]
+                    for i in strict_range(count)]
             total, destination = word(0x40), read(base + 0x48, 20)
         return FeeRecord(flag, amount, recipient, rows, total, destination, word(0x60), word(0x68), word(0x70))
 
@@ -1862,23 +1886,23 @@ def analyse(data, patches=None, vectors=all_vectors, controls=True):
         'component': 'fees', 'binary': GROUND, 'sha256': digest, 'coordinates': 'virtual addresses (ELF VA)',
         'question': 'fee credit distribution 0x3c1ae50, credit 0x3c1a250, extra credit 0x3c1a3f0',
         'fde_table_entries': fdes.count,
-        'subjects': {hex(f): {'start': hex(fdes.range_of(f)['start']), 'end': hex(fdes.range_of(f)['end']),
+        'subjects': {strict_hex(f): {'start': strict_hex(fdes.range_of(f)['start']), 'end': strict_hex(fdes.range_of(f)['end']),
                               'size': fdes.range_of(f)['end'] - fdes.range_of(f)['start'],
-                              'direct_callers': [hex(x) for x in callers(img, fdes, f)],
+                              'direct_callers': [strict_hex(x) for x in callers(img, fdes, f)],
                               'slot_callers': []} for f in SUBJECTS},
-        'helpers_stubbed': {hex(v): n for n, v in (('hash', S_HASH), ('find', S_FIND), ('entry', S_ENTRY),
+        'helpers_stubbed': {strict_hex(v): n for n, v in (('hash', S_HASH), ('find', S_FIND), ('entry', S_ENTRY),
                                                   ('entry_keyed', S_ENTRY_KEYED), ('inner', S_INNER),
                                                   ('cell', S_CELL), ('sub', S_SUB), ('subrow', S_SUBROW),
                                                   ('subinner', S_SUBINNER), ('scell', S_SCELL))},
-        'hook_slot': hex(HOOK_SLOT),
-        'hook_slot_callers_in_subjects': [{'va': hex(v), 'location': hex(loc)} for v, loc in hooks],
-        'locations': {hex(v): decode_location(img, v) for v in (LOC_ADD, LOC_SUB, LOC_EXT)},
+        'hook_slot': strict_hex(HOOK_SLOT),
+        'hook_slot_callers_in_subjects': [{'va': strict_hex(v), 'location': strict_hex(loc)} for v, loc in hooks],
+        'locations': {strict_hex(v): decode_location(img, v) for v in (LOC_ADD, LOC_SUB, LOC_EXT)},
         'constants': {k: (c[k] if k != 'inf' else 'inf') for k in sorted(c)},
         'instructions': len(insns),
         'evaluation': {'vectors': sum(groups.values()), 'groups': dict(sorted(groups.items())),
                        'status': dict(sorted(statuses.items())), 'mismatches': 0,
                        'instructions_executed': len(insns) - len(missed),
-                       'instructions_not_executed': [{'va': hex(i.va), 'op': i.op} for i in missed],
+                       'instructions_not_executed': [{'va': strict_hex(i.va), 'op': i.op} for i in missed],
                        'all_rows_sha256': hashlib.sha256('\n'.join(rows).encode()).hexdigest()},
     }
     ctl = []

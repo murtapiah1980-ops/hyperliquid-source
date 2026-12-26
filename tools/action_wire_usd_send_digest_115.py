@@ -2,6 +2,18 @@
 """Static #115 evidence and synthetic EIP-712 vector for one UsdSend path."""
 from __future__ import annotations
 
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
+
 import argparse
 import hashlib
 import json
@@ -133,9 +145,9 @@ def keccak256(message: bytes) -> bytes:
     padded.extend(bytes((-len(padded)) % rate))
     padded[-1] ^= 0x80
     state = [0] * 25
-    for off in range(0, len(padded), rate):
+    for off in strict_range(0, len(padded), rate):
         block = padded[off:off + rate]
-        for i in range(rate // 8):
+        for i in strict_range(rate // 8):
             state[i] ^= int.from_bytes(block[i * 8:i * 8 + 8], "little")
         _permutation(state)
     return b"".join(x.to_bytes(8, "little") for x in state)[:32]
@@ -263,7 +275,7 @@ def _relocations(data: bytes, secs: list[dict]) -> dict[int, int]:
         raise ValueError("expected one integral ELF64 .rela.dyn table")
     sec = rows[0]
     result: dict[int, int] = {}
-    for pos in range(sec["offset"], sec["offset"] + sec["size"], 24):
+    for pos in strict_range(sec["offset"], sec["offset"] + sec["size"], 24):
         offset, info, addend = struct.unpack_from("<QQq", data, pos)
         if info & 0xFFFFFFFF == 8:  # R_X86_64_RELATIVE
             result[offset] = addend & MASK
@@ -299,16 +311,16 @@ def verify_target(data: bytes, *, check_digest: bool = True) -> dict:
         hits = [f for f in fdes if f["start"] <= va < f["end"]]
         if len(hits) != 1 or (hits[0]["start"], hits[0]["end"]) != expected:
             raise ValueError(f"unexpected FDE extent at {va:#x}: {hits}")
-        fde_facts[hex(va)] = {"start": hex(hits[0]["start"]), "end": hex(hits[0]["end"]), "section": hits[0]["section"]}
+        fde_facts[strict_hex(va)] = {"start": strict_hex(hits[0]["start"]), "end": strict_hex(hits[0]["end"]), "section": hits[0]["section"]}
     relocs = _relocations(data, secs)
     for slot, target in RELOCS_EXPECTED.items():
         if relocs.get(slot) != target:
             raise ValueError(f"relocation {slot:#x}: got {relocs.get(slot)!r}, expected {target:#x}")
     call_bytes = {}
     for va, slot in INDIRECT_CALLS.items():
-        call_bytes[hex(va)] = {"slot": hex(slot), "bytes": _check_call(data, secs, va, slot, True)}
+        call_bytes[strict_hex(va)] = {"slot": strict_hex(slot), "bytes": _check_call(data, secs, va, slot, True)}
     for va, target in DIRECT_CALLS.items():
-        call_bytes[hex(va)] = {"target": hex(target), "bytes": _check_call(data, secs, va, target, False)}
+        call_bytes[strict_hex(va)] = {"target": strict_hex(target), "bytes": _check_call(data, secs, va, target, False)}
     _, name_off = _section_for_va(data, secs, DOMAIN_NAME_VA, len(DOMAIN_NAME))
     _, prefix_off = _section_for_va(data, secs, PREFIX_VA, len(PREFIX))
     if data[name_off:name_off + len(DOMAIN_NAME)] != DOMAIN_NAME:
@@ -329,10 +341,10 @@ def verify_target(data: bytes, *, check_digest: bool = True) -> dict:
         "fde_count": fde_summary["fde_records"],
         "fde_extents_are_unwind_ranges_not_validated_function_bounds": True,
         "selected_fdes": fde_facts,
-        "relative_relocations": {hex(k): hex(relocs[k]) for k in sorted(RELOCS_EXPECTED)},
+        "relative_relocations": {strict_hex(k): strict_hex(relocs[k]) for k in sorted(RELOCS_EXPECTED)},
         "call_bytes": call_bytes,
-        "literals": {"domain_name_va": hex(DOMAIN_NAME_VA), "domain_name": DOMAIN_NAME.decode(),
-                     "final_prefix_va": hex(PREFIX_VA), "final_prefix": hex0(PREFIX)},
+        "literals": {"domain_name_va": strict_hex(DOMAIN_NAME_VA), "domain_name": DOMAIN_NAME.decode(),
+                     "final_prefix_va": strict_hex(PREFIX_VA), "final_prefix": hex0(PREFIX)},
         "mutations": negative,
         "vector": vector,
         "interpretation": {

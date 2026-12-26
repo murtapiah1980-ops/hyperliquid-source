@@ -1,6 +1,18 @@
 #!/usr/bin/env python3
 """Extract selected node-115 block/precheck/result evidence without execution."""
 
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
+
 import argparse
 import csv
 import hashlib
@@ -500,7 +512,7 @@ def _validate_tables():
             raise ValueError('function extent is empty or duplicated: ' + label)
         functions[start] = end
     spans = sorted((start, end) for _, start, end in FUNCTIONS)
-    if any(spans[i][1] > spans[i + 1][0] for i in range(len(spans) - 1)):
+    if any(spans[i][1] > spans[i + 1][0] for i in strict_range(len(spans) - 1)):
         raise ValueError('selected function extents overlap')
 
     def owner_of(site, size, what, label):
@@ -702,7 +714,7 @@ def relocated_location(data, secs, location_va):
     if rel['offset'] + rel['size'] > len(data):
         raise ValueError('relocation section extends beyond the image')
     matches = []
-    for off in range(rel['offset'], rel['offset'] + rel['size'], 24):
+    for off in strict_range(rel['offset'], rel['offset'] + rel['size'], 24):
         slot, info, addend = struct.unpack_from('<QQq', data, off)
         if slot == location_va:
             matches.append((off, info, addend))
@@ -721,10 +733,10 @@ def relocated_location(data, secs, location_va):
     _printable(path, 'Location path')
     if not path.endswith('l1/src/abci/state.rs'):
         raise ValueError('unexpected Location path')
-    return {'record_va': hex(location_va), 'record_file_offset': hex(location_off),
+    return {'record_va': strict_hex(location_va), 'record_file_offset': strict_hex(location_off),
             'record_bytes': bytes(data[location_off:location_off + 24]).hex(),
-            'relocation_file_offset': hex(rel_off), 'relocation_type': info,
-            'path_va': hex(addend), 'path': path, 'path_length': length,
+            'relocation_file_offset': strict_hex(rel_off), 'relocation_type': info,
+            'path_va': strict_hex(addend), 'path': path, 'path_length': length,
             'line': line, 'column': column}
 
 
@@ -738,7 +750,7 @@ def read_location(data, secs):
     raw = read_va(data, secs, site, 7, True)
     if raw[:3] != b'\x4c\x8d\x05' or site + 7 + struct.unpack_from('<i', raw, 3)[0] != location_va:
         raise ValueError('Location instruction mismatch')
-    location.update(reference_va=hex(site), reference_bytes=raw.hex())
+    location.update(reference_va=strict_hex(site), reference_bytes=raw.hex())
     return location
 
 
@@ -1022,16 +1034,16 @@ def generate(data, out):
             raise ValueError('FDE/header extent mismatch: ' + label)
         off, sec_name = file_offset(data, secs, start, end - start, True)
         raw = bytes(data[off:off + end - start])
-        function_rows.append([label, hex(start), hex(end), hex(off), sec_name,
-                              end - start, hex(fde['fde']), hex(fde['cie']),
-                              '' if fde['lsda'] is None else hex(fde['lsda']),
+        function_rows.append([label, strict_hex(start), strict_hex(end), strict_hex(off), sec_name,
+                              end - start, strict_hex(fde['fde']), strict_hex(fde['cie']),
+                              '' if fde['lsda'] is None else strict_hex(fde['lsda']),
                               fde['index'], hashlib.sha256(raw).hexdigest()])
     window_rows = []
     for spec in WINDOWS:
         label, owner, start, end, _ = spec
         raw = checked_window(data, secs, spec, by_start[owner])
         off, _ = file_offset(data, secs, start, len(raw), True)
-        window_rows.append([label, hex(owner), hex(start), hex(end), hex(off), raw.hex(), hashlib.sha256(raw).hexdigest()])
+        window_rows.append([label, strict_hex(owner), strict_hex(start), strict_hex(end), strict_hex(off), raw.hex(), hashlib.sha256(raw).hexdigest()])
     transfer_rows = []
     for spec in TRANSFERS:
         label, site, _, _, _ = spec
@@ -1044,7 +1056,7 @@ def generate(data, out):
         if not _contained(owners[0]['start'], site, len(raw)):
             raise ValueError('transfer is outside pinned windows')
         off, _ = file_offset(data, secs, site, len(raw), True)
-        transfer_rows.append([label, hex(owners[0]['start']), hex(site), hex(off), raw.hex(), kind, hex(dest)])
+        transfer_rows.append([label, strict_hex(owners[0]['start']), strict_hex(site), strict_hex(off), raw.hex(), kind, strict_hex(dest)])
     operand_rows = []
     operands = {}
     for spec in OPERANDS:
@@ -1058,7 +1070,7 @@ def generate(data, out):
         if not _contained(owners[0]['start'], site, len(raw)):
             raise ValueError('operand is outside pinned windows')
         off, _ = file_offset(data, secs, site, len(raw), True)
-        operand_rows.append([label, hex(owners[0]['start']), hex(site), hex(off), raw.hex(), width, hex(value)])
+        operand_rows.append([label, strict_hex(owners[0]['start']), strict_hex(site), strict_hex(off), raw.hex(), width, strict_hex(value)])
         operands[label] = value
     for before, after in [('pre_counter_read', 'pre_counter_write'),
                           ('pre_success_read', 'pre_success_write'),
@@ -1106,7 +1118,7 @@ def generate(data, out):
         if len(owners) != 1 or not _contained(owners[0]['start'], site, len(ref)):
             raise ValueError('literal reference is outside pinned windows')
         off, _ = file_offset(data, secs, va, len(value))
-        literal_rows.append([label, hex(site), ref.hex(), hex(va), hex(off), len(value), value.decode('ascii')])
+        literal_rows.append([label, strict_hex(site), ref.hex(), strict_hex(va), strict_hex(off), len(value), value.decode('ascii')])
     gcc = section_once(secs, '.gcc_except_table')
     if gcc['offset'] + gcc['size'] > len(data):
         raise ValueError('.gcc_except_table extends beyond the image')
@@ -1122,8 +1134,8 @@ def generate(data, out):
         decoded_rows = parse_lsda(gcc_bytes, va - gcc['address'], start, fde['end'])
         lsda_by_function[start] = decoded_rows
         for start_va, end_va, landing, action, raw in decoded_rows:
-            lsda_rows.append([label, hex(va), hex(start_va), hex(end_va),
-                              '' if landing is None else hex(landing), action, raw])
+            lsda_rows.append([label, strict_hex(va), strict_hex(start_va), strict_hex(end_va),
+                              '' if landing is None else strict_hex(landing), action, raw])
     unwind_links = []
     for spec in TRANSFERS:
         label, site, raw_hex, _, kind = spec
@@ -1141,9 +1153,9 @@ def generate(data, out):
         else:
             row = rows[0]
             status = 'landing' if row[2] is not None else 'no_landing'
-            landing = '' if row[2] is None else hex(row[2])
+            landing = '' if row[2] is None else strict_hex(row[2])
             action = row[3]
-        unwind_links.append([label, hex(owner['start']), hex(site), status, landing, action])
+        unwind_links.append([label, strict_hex(owner['start']), strict_hex(site), status, landing, action])
     cases = [
         ('predicate_zero', 0, 0x1a2, 0x1a2, 1, 0x1a2, 4, 7),
         ('precheck_rejected', 1, 0x123, 0x1a2, 1, 0x1a2, 4, 7),
@@ -1157,20 +1169,20 @@ def generate(data, out):
     case_rows = []
     for label, pred, pre, item, admitted, inner, first, second in cases:
         x, y, outcome = selected_counter_case(pred != 0, pre, item, admitted != 0, inner, first, second)
-        case_rows.append([label, pred, hex(pre), hex(item), admitted, hex(inner), hex(first), hex(second),
-                          hex(x), hex(y), outcome])
+        case_rows.append([label, pred, strict_hex(pre), strict_hex(item), admitted, strict_hex(inner), strict_hex(first), strict_hex(second),
+                          strict_hex(x), strict_hex(y), outcome])
     state_cases = [('initialize', 0, 4), ('advance', 1, 4),
                    ('saturated', 1, U64_MAX), ('low32_tag_only', (1 << 32) | 1, 4)]
     state_rows = []
     for label, tag, count in state_cases:
         new_tag, new_count = item_state_advance(tag, count)
-        state_rows.append([label, hex(tag), hex(count), hex(new_tag), hex(new_count)])
+        state_rows.append([label, strict_hex(tag), strict_hex(count), strict_hex(new_tag), strict_hex(new_count)])
     mode2_cases = [('matches', 5, 6), ('mismatch', 5, 7),
                    ('wraps_to_zero', U64_MAX, 0), ('wrap_mismatch', U64_MAX, U64_MAX)]
     mode2_rows = []
     for label, counter, height in mode2_cases:
         updated, matched = sequential_mode2_check(counter, height)
-        mode2_rows.append([label, hex(counter), hex(height), hex(updated), int(matched)])
+        mode2_rows.append([label, strict_hex(counter), strict_hex(height), strict_hex(updated), int(matched)])
     # Render the whole packet in memory first: a malformed row or value
     # must not leave a partial packet behind.
     rendered = [
@@ -1188,25 +1200,25 @@ def generate(data, out):
         ('synthetic-mode2.tsv', _render_tsv(['case', 'initial_counter', 'height', 'updated_counter', 'matched'], mode2_rows)),
         ('location.json', _render_json(location)),
         ('joins.json', _render_json({
-            'owner_relative_state_slot': hex(operands['owner_context'] + operands['context_state_slot']),
-            'owner_context_offset': hex(operands['owner_context']),
-            'context_state_slot_offset': hex(operands['context_state_slot']),
-            'owner_to_bridge_input_offset': hex(operands['bridge_context_input']),
-            'bridge_to_adapter_input_offset': hex(operands['adapter_context_input']),
-            'collector_to_group_capture_offset': hex(operands['group_capture_offset']),
-            'group_to_batch_capture_offset': hex(group_slot),
-            'batch_to_item_capture_offset': hex(batch_slot),
-            'engine_to_caller_change_byte_offset': hex(operands['engine_change_byte']),
-            'mode2_counter_context_pointer_offset': hex(operands['mode2_counter_ptr_first']),
-            'mode2_counter_pointee_offset': hex(operands['mode2_counter_inc_offset']),
-            'pre_and_handler_counter_offsets': [hex(operands['pre_counter_read']), hex(operands['pre_success_read'])],
-            'pre_and_handler_common_slots': [hex(destinations['precheck_helper_a']), hex(destinations['precheck_helper_b'])],
-            'pre_and_handler_equal_tag': hex(operands['precheck_success_tag']),
-            'item_output_stride': hex(operands['item_output_stride']),
-            'inline_key_item_offset': hex(operands['handler_inline_key_offset']),
+            'owner_relative_state_slot': strict_hex(operands['owner_context'] + operands['context_state_slot']),
+            'owner_context_offset': strict_hex(operands['owner_context']),
+            'context_state_slot_offset': strict_hex(operands['context_state_slot']),
+            'owner_to_bridge_input_offset': strict_hex(operands['bridge_context_input']),
+            'bridge_to_adapter_input_offset': strict_hex(operands['adapter_context_input']),
+            'collector_to_group_capture_offset': strict_hex(operands['group_capture_offset']),
+            'group_to_batch_capture_offset': strict_hex(group_slot),
+            'batch_to_item_capture_offset': strict_hex(batch_slot),
+            'engine_to_caller_change_byte_offset': strict_hex(operands['engine_change_byte']),
+            'mode2_counter_context_pointer_offset': strict_hex(operands['mode2_counter_ptr_first']),
+            'mode2_counter_pointee_offset': strict_hex(operands['mode2_counter_inc_offset']),
+            'pre_and_handler_counter_offsets': [strict_hex(operands['pre_counter_read']), strict_hex(operands['pre_success_read'])],
+            'pre_and_handler_common_slots': [strict_hex(destinations['precheck_helper_a']), strict_hex(destinations['precheck_helper_b'])],
+            'pre_and_handler_equal_tag': strict_hex(operands['precheck_success_tag']),
+            'item_output_stride': strict_hex(operands['item_output_stride']),
+            'inline_key_item_offset': strict_hex(operands['handler_inline_key_offset']),
             'tree_key_source': 'separate item descriptor pointer, then pointee offset',
-            'tree_key_descriptor_pointer_offset': hex(operands['item_external_key_pointer']),
-            'tree_key_pointee_offset': hex(operands['item_external_key_offset']),
+            'tree_key_descriptor_pointer_offset': strict_hex(operands['item_external_key_pointer']),
+            'tree_key_pointee_offset': strict_hex(operands['item_external_key_offset']),
             'condition': 'static joins require normal helper returns and no intervening alias writes; runtime identity is unproven'
         })),
         ('summary.json', _render_json({'target_sha256': SHA256, 'selected_fdes': len(function_rows),

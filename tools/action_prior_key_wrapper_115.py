@@ -9,6 +9,22 @@ machine states with all callees replaced by recording stubs, and compares the
 observable behaviour with an independent pure-Python model.  Nothing is
 executed from the binary: bytes are only read and interpreted.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_bin(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_bin() refuses bool packet integers")
+    return bin(value)
+
+
+def strict_isinstance_int(value):
+    return isinstance(value, int) and not isinstance(value, bool)
 import argparse
 import hashlib
 import json
@@ -85,7 +101,7 @@ class Code:
         return self.data[t['offset'] + va - t['address']]
 
     def slice(self, va, n):
-        return bytes(self.byte_at(va + i) for i in range(n))
+        return bytes(self.byte_at(va + i) for i in strict_range(n))
 
 
 # --------------------------------------------------------------------------- interpreter
@@ -104,7 +120,7 @@ class Machine:
     # memory
     def rd(self, a, n):
         m = self.m
-        return int.from_bytes(bytes(m.get(a + i, 0) for i in range(n)), 'little')
+        return int.from_bytes(bytes(m.get(a + i, 0) for i in strict_range(n)), 'little')
 
     def wr(self, a, n, v):
         for i, b in enumerate((v & ((1 << (8 * n)) - 1)).to_bytes(n, 'little')):
@@ -115,7 +131,7 @@ class Machine:
             self.m[a + i] = b
 
     def get(self, a, n):
-        return bytes(self.m.get(a + i, 0) for i in range(n))
+        return bytes(self.m.get(a + i, 0) for i in strict_range(n))
 
     # registers
     def setr(self, i, size, v):
@@ -152,7 +168,7 @@ class Machine:
             self.f['c'] = self.f['o'] = 0
         self.f['z'] = int(res == 0)
         self.f['s'] = res >> (bits - 1) & 1
-        self.f['p'] = 1 - bin(res & 0xFF).count('1') % 2  # PF: even parity of low byte
+        self.f['p'] = 1 - strict_bin(res & 0xFF).count('1') % 2  # PF: even parity of low byte
         return res
 
     def cond(self, cc):
@@ -169,7 +185,7 @@ class Machine:
         return b
 
     def imm(self, n, signed=True):
-        v = int.from_bytes(bytes(self.fetch() for _ in range(n)), 'little')
+        v = int.from_bytes(bytes(self.fetch() for _ in strict_range(n)), 'little')
         if signed and v >> (8 * n - 1):
             v -= 1 << (8 * n)
         return v
@@ -423,7 +439,7 @@ class Machine:
                 self.f['o'] = int(bool(res >> (bits - 1) & 1) != bool(self.f['c']))
             self.f['z'] = int(res == 0)
             self.f['s'] = res >> (bits - 1) & 1
-            self.f['p'] = 1 - bin(res & 0xFF).count('1') % 2
+            self.f['p'] = 1 - strict_bin(res & 0xFF).count('1') % 2
             return
         if b == 0xff:
             _, reg, op = self.modrm(rex)
@@ -432,7 +448,7 @@ class Machine:
                 bits = 8 * size
                 res = (v + 1) & ((1 << bits) - 1)
                 self.f['z'], self.f['s'] = int(res == 0), res >> (bits - 1) & 1
-                self.f['p'] = 1 - bin(res & 0xFF).count('1') % 2
+                self.f['p'] = 1 - strict_bin(res & 0xFF).count('1') % 2
                 self.f['o'] = int(res == 1 << (bits - 1))
                 self.write_rm(op, size, res)
                 return
@@ -535,7 +551,7 @@ CAP = [11, 143, 1715]  # keys held by a B-tree of height 0, 1, 2 at most (11 key
 
 def rkey(rng):
     _require_fields('KEY_LEN')
-    return bytes(rng.randrange(256) for _ in range(KEY_LEN))
+    return bytes(rng.randrange(256) for _ in strict_range(KEY_LEN))
 
 
 def near(rng, k):
@@ -556,12 +572,12 @@ def build(rng, keys, height):
         return Node(list(keys))
     n = len(keys)
     if n < 12:  # sparse internal node: every key is a separator, children are empty subtrees
-        return Node(list(keys), [build(rng, [], height - 1) for _ in range(n + 1)])
+        return Node(list(keys), [build(rng, [], height - 1) for _ in strict_range(n + 1)])
     for _ in range(40):
         groups = rng.randint(2, 12)
         if n < groups - 1:
             continue
-        seps = sorted(rng.sample(range(n), groups - 1))
+        seps = sorted(rng.sample(strict_range(n), groups - 1))
         parts, prev = [], 0
         for s in seps:
             parts.append(keys[prev:s])
@@ -603,7 +619,7 @@ def lay_tree(m, node, cursor):
 def make_state(rng):
     _require_fields('CAP', 'build', 'near', 'rkey')
     nkeys = rng.choice((0, 1, 2, 5, 11, 12, 30, 90, 143, 200))
-    keys = sorted({rkey(rng) for _ in range(nkeys)})
+    keys = sorted({rkey(rng) for _ in strict_range(nkeys)})
     height = 0
     while len(keys) > CAP[height]:
         height += 1
@@ -614,7 +630,7 @@ def make_state(rng):
     key = rng.choice((rng.choice(members), rng.choice(members), near(rng, rng.choice(members)), rkey(rng)))
     count = rng.choice((0, 1, 1, 2, 3, 6))
     table = [(rng.choice((key, rng.choice(members), rkey(rng))), rng.choice((key, rng.choice(members), rkey(rng))))
-             for _ in range(count)]
+             for _ in strict_range(count)]
     if count == 1 and rng.random() < 0.6:
         table[0] = (key, table[0][1])
     elif count == 1 and rng.random() < 0.4:
@@ -667,7 +683,7 @@ def fail_bytes(st, name):
 def make_stubs(st, log, tail_target):
     _require_fields('G_ABORT', 'G_MEMCMP', 'G_PANIC', 'KEY_LEN', 'M64', 'OK_CODE', 'Panic', 'T_CLEANUP', 'T_DROP', 'T_FIRST', 'T_HASH', 'T_LOOKUP', 'T_PROBE', 'T_SECOND', 'fail_bytes', 'norm')
     def rec(name, *vals):
-        log.append((name,) + tuple(norm(v) if isinstance(v, int) else v for v in vals))
+        log.append((name,) + tuple(norm(v) if strict_isinstance_int(v) else v for v in vals))
 
     def lookup(m):
         rec('lookup', m.r[7])
@@ -901,7 +917,7 @@ BYTE_PATCHES = [
 def find(body, pattern):
     if type(body) is not bytes or type(pattern) is not bytes:
         raise ValueError('find requires exact bytes body and pattern')
-    return [i for i in range(len(body) - len(pattern) + 1) if body[i:i + len(pattern)] == pattern]
+    return [i for i in strict_range(len(body) - len(pattern) + 1) if body[i:i + len(pattern)] == pattern]
 
 
 def rebase_report(code, fields):
@@ -910,11 +926,11 @@ def rebase_report(code, fields):
     base = code.slice(COPIES[0], SIZE)
     window = set()
     for f in fields:
-        window.update(range(f, f + 4))
+        window.update(strict_range(f, f + 4))
     rows, outside = [], set()
     for a in COPIES:
         body = code.slice(a, SIZE)
-        diff = [i for i in range(SIZE) if body[i] != base[i]]
+        diff = [i for i in strict_range(SIZE) if body[i] != base[i]]
         outside.update(i for i in diff if i not in window)
         inside = sum(i in window for i in diff)
         rows.append((a, len(diff), inside, len(diff) - inside, sink_of(code, a),
@@ -941,7 +957,7 @@ def generate(data, text, cases_per_clone=CASES_PER_COPY):
     control_ref = []
     sinks = {a: sink_of(code, a) for a in COPIES}
     for a in COPIES:
-        for k in range(cases_per_clone):
+        for k in strict_range(cases_per_clone):
             st = make_state(random.Random(k))
             real = None
             m_agree, real, mod = evaluate_with_marks(code, a, sinks[a], st, fields, jcc)
@@ -985,7 +1001,7 @@ def controls(code, sinks, jcc, reference, data):
     """Each control must be detected: a changed model, damaged bytes or out-of-range input."""
     _require_fields('BYTE_PATCHES', 'CONTROL_CASES', 'COPIES', 'Fail', 'MODEL_MUTANTS', 'PatchedCode', 'SIZE', 'TAIL_SITE', 'check_digest', 'find', 'make_state', 'model', 'random', 'reader_for', 'run_case', 'sink_of')
     entry, sink = COPIES[0], sinks[COPIES[0]]
-    states = [make_state(random.Random(k)) for k in range(CONTROL_CASES)]
+    states = [make_state(random.Random(k)) for k in strict_range(CONTROL_CASES)]
     rows = []
 
     def first_diff_model(mut):

@@ -18,6 +18,12 @@ is never executed; allocator, memcpy, panics and the provider methods are stubbe
 recorded) and compares every case with one pure-Python reconstruction.  Negative controls show that wrong
 reconstructions and corrupted code bytes are detected.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
 import argparse
 import hashlib
 import json
@@ -304,7 +310,7 @@ def model_run(c, mut=frozenset(), under_wrapper=False):
             out[8:16] = (BAD_LEN if "bad_len_code" not in mut else BAD_LEN + 1).to_bytes(8, "little")
             return bytes(out), ev_log, None
         pairs = []
-        for i in range(n):
+        for i in strict_range(n):
             pairs.append((192 * i, 64, 192 * i + 64, 128))
         if n and c["alloc_fail"]:
             ev_log.append(("alloc", 32 * n))
@@ -426,7 +432,7 @@ def region(m, lo):
 
 
 def rd(m, at, n):
-    return bytes(m.load(at + i, 1) for i in range(n))
+    return bytes(m.load(at + i, 1) for i in strict_range(n))
 
 
 def setup(m, c):
@@ -465,7 +471,7 @@ def setup(m, c):
     def memcpy(mc):
         dst, src, n = mc.regs[7], mc.regs[6], mc.regs[2]
         events.append(("memcpy", n))
-        for i in range(n):
+        for i in strict_range(n):
             mc.store(dst + i, 1, mc.load(src + i, 1))
         mc.regs[0] = dst
         clobber(mc, keep=(7,))
@@ -492,7 +498,7 @@ def setup(m, c):
     def vt_pair(mc):
         tmp, data, vec, cnt = mc.regs[7], mc.regs[6], mc.regs[2], mc.regs[1]
         pairs = []
-        for i in range(cnt):
+        for i in strict_range(cnt):
             w = [mc.load(vec + 32 * i + 8 * k, 8) for k in range(4)]
             pairs.append((w[0] - IN_AT, w[1], w[2] - IN_AT, w[3]))
         events.append(("vt-pair", cnt, tuple(pairs), vec if cnt == 0 else "heap"))
@@ -693,7 +699,7 @@ def make_case(s, t):
 def all_cases():
     for t in TARGETS:
         s = Stream("bn254-" + t[0])
-        for _ in range(PER_TARGET[t[0]]):
+        for _ in strict_range(PER_TARGET[t[0]]):
             yield make_case(s, t)
 
 

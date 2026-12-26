@@ -14,6 +14,10 @@ writes evidence.json, instructions.tsv, vectors.tsv, controls.tsv and measure.js
 used: no objdump, readelf or other external program runs, so the results cannot depend on a binutils version.
 """
 
+
+def _strict_zip(*iterables):
+    return zip(*iterables, strict=True)
+
 import argparse
 import bisect
 import hashlib
@@ -775,7 +779,7 @@ class Machine:
             d = self.xb(ops[1]) if op == 'pmovmskb' else self.xb(ops[0])
             s = self.xb(ops[1])
             if op == 'pcmpeqb':
-                r = bytes(255 if x == y else 0 for x, y in zip(d, s))
+                r = bytes(255 if x == y else 0 for x, y in _strict_zip(d, s))
             elif op == 'pcmpeqd':
                 r = b''.join((b'\xff' * 4 if d[i:i + 4] == s[i:i + 4] else bytes(4)) for i in range(0, 16, 4))
             elif op == 'pcmpgtd':
@@ -786,7 +790,7 @@ class Machine:
                               > signed(int.from_bytes(s[i:i + 4], 'little'), 32)
                               else bytes(4)) for i in range(0, 16, 4))
             elif op == 'pand':
-                r = bytes(x & y for x, y in zip(d, s))
+                r = bytes(x & y for x, y in _strict_zip(d, s))
             elif op == 'pmullw':
                 # Packed word multiply-low: low 16 bits of each signed
                 # 16x16 product (same low bits unsigned); no flags.

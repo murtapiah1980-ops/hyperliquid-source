@@ -49,6 +49,18 @@ Captured code is never executed; every claim is a byte pin, an
 instruction-start-validated census, or a relocation binding read
 from the authenticated node #115 artifact.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
 import argparse
 import bisect
 import hashlib
@@ -462,10 +474,10 @@ def call_census(data, targets):
             tgt = site + 5 + struct.unpack_from('<i', blob, idx + 1)[0]
             if tgt in by_va:
                 own = owner(site)
-                found[by_va[tgt]].append({'site': hex(site),
+                found[by_va[tgt]].append({'site': strict_hex(site),
                                           'kind': 'call' if opcode == b'\xe8' else 'jump',
                                           'owner': _role_of(own),
-                                          'owner_start': hex(own) if own else None})
+                                          'owner_start': strict_hex(own) if own else None})
             idx = blob.find(opcode, idx + 1)
     return found
 
@@ -484,9 +496,9 @@ def slot_census(data, slot):
             site = base + idx
             if site + 6 + struct.unpack_from('<i', blob, idx + 2)[0] == slot:
                 own = owner(site)
-                found.append({'site': hex(site), 'kind': kind,
+                found.append({'site': strict_hex(site), 'kind': kind,
                               'owner': _role_of(own),
-                              'owner_start': hex(own) if own else None})
+                              'owner_start': strict_hex(own) if own else None})
             idx = blob.find(opcode, idx + 1)
     return sorted(found, key=lambda r: int(r['site'], 16))
 
@@ -507,7 +519,7 @@ def rip_relative_census(data, target):
     base = text['address']
     owner = _fde_owner(data)
     hits = []
-    for i in range(len(blob) - 7):
+    for i in strict_range(len(blob) - 7):
         b0 = blob[i]
         site = None
         if 0x40 <= b0 <= 0x4f and blob[i + 1] in RIP_OPS and (blob[i + 2] & 0xc7) == 0x05:
@@ -521,8 +533,8 @@ def rip_relative_census(data, target):
                 site = base + i
         if site is not None:
             own = owner(site)
-            hits.append({'site': hex(site), 'owner': _role_of(own),
-                         'owner_start': hex(own) if own else None})
+            hits.append({'site': strict_hex(site), 'owner': _role_of(own),
+                         'owner_start': strict_hex(own) if own else None})
     return hits
 
 
@@ -569,7 +581,7 @@ def getter_store_census(body, base):
     pointer at 0x4e4cae2, and the only earlier rbp-relative accesses
     are the prologue pushes, which are not 88/89/c7 forms."""
     hits = []
-    for i in range(len(body) - 4):
+    for i in strict_range(len(body) - 4):
         rex = body[i]
         op_idx = i + 1 if 0x40 <= rex <= 0x4f else i
         op = body[op_idx]
@@ -641,19 +653,19 @@ def analyze(data):
         if isinstance(target, str):
             require(entry['type'] == 6 and dynsym_name(data, entry['sym']) == target,
                     f'{name} slot binding changed')
-            bindings[hex(slot)] = {'target': target, 'name': name,
+            bindings[strict_hex(slot)] = {'target': target, 'name': name,
                                    'rela_type': entry['type']}
         else:
             require(entry['type'] == 8 and entry['addend'] == target,
                     f'{name} slot binding changed')
-            bindings[hex(slot)] = {'target': hex(target), 'name': name,
+            bindings[strict_hex(slot)] = {'target': strict_hex(target), 'name': name,
                                    'rela_type': entry['type']}
     for slot, (target, name) in TEMPLATE_WORDS.items():
         entries = rel_by_slot.get(slot, [])
         require(len(entries) == 1 and entries[0]['type'] == 8
                 and entries[0]['addend'] == target,
                 f'{name} template word binding changed')
-        bindings[hex(slot)] = {'target': hex(target), 'name': name,
+        bindings[strict_hex(slot)] = {'target': strict_hex(target), 'name': name,
                                'rela_type': entries[0]['type']}
 
     owners = {}
@@ -662,10 +674,10 @@ def analyze(data):
         for role, (start, end) in table.items():
             body = read(data, start, end - start)
             bodies[role] = (body, start)
-            owners[role] = {'role': role, 'start': hex(start), 'end': hex(end),
+            owners[role] = {'role': role, 'start': strict_hex(start), 'end': strict_hex(end),
                             'bytes': end - start,
                             'sha256': hashlib.sha256(body).hexdigest(),
-                            'file_offset': hex(start - 0x1000)}
+                            'file_offset': strict_hex(start - 0x1000)}
     for role, pins in OWNER_PINS.items():
         body, base = bodies[role]
         for va, hexbytes, what in pins:
@@ -833,12 +845,12 @@ def analyze(data):
             hits.append(idx)
             idx = data.find(pat, idx + 1)
         require(hits == want, f'{label} raw qword census changed')
-    rip = {hex(t): rip_relative_census(data, t)
+    rip = {strict_hex(t): rip_relative_census(data, t)
            for t in (Z[0], Z_RECORD, Z_SLOT, Z_LOCATION)}
-    require(rip[hex(Z[0])] == [], 'Z RIP-relative census changed')
-    require(rip[hex(Z_RECORD)] == [], 'registration record RIP-relative census changed')
-    require(rip[hex(Z_SLOT)] == [], 'registration slot RIP-relative census changed')
-    loc_sites = rip[hex(Z_LOCATION)]
+    require(rip[strict_hex(Z[0])] == [], 'Z RIP-relative census changed')
+    require(rip[strict_hex(Z_RECORD)] == [], 'registration record RIP-relative census changed')
+    require(rip[strict_hex(Z_SLOT)] == [], 'registration slot RIP-relative census changed')
+    loc_sites = rip[strict_hex(Z_LOCATION)]
     lea_sites = [s for s in loc_sites
                  if read(data, int(s['site'], 16), 3) == b'\x48\x8d\x3d']
     require([s['site'] for s in lea_sites] ==
@@ -885,31 +897,31 @@ def analyze(data):
         'reference_bodies': [owners[r] for r in
                              ('gb_b2', 'chain_class_writer', 'spec_builder',
                               'b4_caller_stager')],
-        'boundaries': {name: {'start': hex(start), 'bytes': size, 'sha256': sha}
+        'boundaries': {name: {'start': strict_hex(start), 'bytes': size, 'sha256': sha}
                        for name, (start, size, sha) in BOUNDARIES.items()},
         'slot_bindings': bindings,
         'direct_call_census': direct,
         'slot_call_census': slot_calls,
-        'core_spec_copy_stores': [{'site': hex(s), 'disp': hex(d)}
+        'core_spec_copy_stores': [{'site': strict_hex(s), 'disp': strict_hex(d)}
                                   for s, d in store_hits],
         'getter_store_census': [],
         'z_reference_census': {
-            'rela': [{'slot': hex(z_entry['slot']), 'rela_type': z_entry['type'],
-                      'addend': hex(z_entry['addend'])}],
+            'rela': [{'slot': strict_hex(z_entry['slot']), 'rela_type': z_entry['type'],
+                      'addend': strict_hex(z_entry['addend'])}],
             'raw_qword_occurrences': {'z': 1, 'record_base': 0, 'fn_slot': 1},
             'rip_relative': {t: sites for t, sites in rip.items()},
             'location_lea_sites': [s['site'] for s in lea_sites],
         },
         'registration_record': {
-            'record': hex(Z_RECORD), 'head_word': 8,
-            'fn_word_slot': hex(Z_SLOT), 'fn': hex(Z[0]),
-            'location': {'address': hex(Z_LOCATION), 'file': 'base/src/lu.rs',
-                         'file_va': hex(Z_FILE_VA), 'file_len': 14,
+            'record': strict_hex(Z_RECORD), 'head_word': 8,
+            'fn_word_slot': strict_hex(Z_SLOT), 'fn': strict_hex(Z[0]),
+            'location': {'address': strict_hex(Z_LOCATION), 'file': 'base/src/lu.rs',
+                         'file_va': strict_hex(Z_FILE_VA), 'file_len': 14,
                          'line': 24, 'col': 16},
         },
         'registration_census': {
             'count': len(reg),
-            'lu_rs_records': [{'record': hex(r), 'fn': hex(f), 'line': ln, 'col': c}
+            'lu_rs_records': [{'record': strict_hex(r), 'fn': strict_hex(f), 'line': ln, 'col': c}
                               for r, f, ln, c in lu],
         },
         'trail1_chain_origin': {
@@ -1067,11 +1079,11 @@ def generate(binary, output):
         parts = line.split()
         payload = ''.join(parts[3:])
         off = payload.find('cie=')
-        return {'va': hex(int(parts[0], 16)), 'bytes_hex': parts[1] + parts[2]}
+        return {'va': strict_hex(int(parts[0], 16)), 'bytes_hex': parts[1] + parts[2]}
 
     def cie_record(line):
         parts = line.split()
-        return {'va': hex(int(parts[0], 16)), 'bytes_hex': parts[1] + parts[2]}
+        return {'va': strict_hex(int(parts[0], 16)), 'bytes_hex': parts[1] + parts[2]}
 
     all_records = records['owners'] + records['reference_bodies']
     for entry in all_records:

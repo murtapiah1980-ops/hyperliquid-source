@@ -16,6 +16,10 @@ unreached.tsv and addresses.tsv.  Section and FDE parsing come from tools/elf_in
 tools/fde_extents.py.  Only the standard library is used: no disassembler or other external
 program runs, so the results cannot depend on a binutils version.
 """
+
+
+def _strict_zip(*iterables):
+    return zip(*iterables, strict=True)
 import argparse
 import bisect
 import hashlib
@@ -1063,7 +1067,7 @@ class Context:
             r = fdes.range_of(init)
             vals = run_default(self.img, decode_range(self.img, r['start'], r['end']), init, offs)
             self.lazies[name] = dict(static=static, init=init, once=static + once_off,
-                                     words=[(static + o, v) for o, v in zip(offs, vals)])
+                                     words=[(static + o, v) for o, v in _strict_zip(offs, vals)])
 
 
 class Rng:
@@ -1679,7 +1683,7 @@ def copy_diff_rows(ctx):
     rows = []
     if len(a) != len(b):
         raise EvidenceError('copies differ in length')
-    for x, y in zip(a, b):
+    for x, y in _strict_zip(a, b):
         if x.op != y.op or x.size != y.size:
             raise EvidenceError('copies differ in shape')
         if norm(x, COPIES[0]['entry']) != norm(y, COPIES[1]['entry']):

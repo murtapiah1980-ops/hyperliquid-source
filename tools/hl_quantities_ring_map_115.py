@@ -9,6 +9,30 @@ of the five bodies (ring-representation instructions only) are the negative cont
     python3 tools/hl_quantities_ring_map_115.py --out research/work-items/RE-009-quantities-ring-map-115
 """
 
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
+
+
+def strict_bin(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_bin() refuses bool packet integers")
+    return bin(value)
+
+
+def strict_abs(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_abs() refuses bool packet integers")
+    return abs(value)
+
 import bisect
 import hashlib
 import math
@@ -97,7 +121,7 @@ class Image:
     def relocations(self):
         """Yield (slot, type, addend, symbol index) for .rela.dyn."""
         rela = self.named[".rela.dyn"]
-        for at in range(rela["offset"], rela["offset"] + rela["size"], 24):
+        for at in strict_range(rela["offset"], rela["offset"] + rela["size"], 24):
             slot, info, addend = struct.unpack_from("<QQq", self.blob, at)
             yield slot, info & 0xFFFFFFFF, addend, info >> 32
 
@@ -810,7 +834,7 @@ class Machine:
     def read_code(self, va, count):
         offset = self.image.offset(va)
         data = bytearray(self.image.blob[offset:offset + count])
-        for index in range(count):
+        for index in strict_range(count):
             if va + index in self.patches:
                 data[index] = self.patches[va + index]
         return data
@@ -859,7 +883,7 @@ class Machine:
         self.cf = self.of = False
         self.zf = result & MASK[width] == 0
         self.sf = bool(result & SIGN[width])
-        self.pf = bin(result & 0xFF).count("1") % 2 == 0
+        self.pf = strict_bin(result & 0xFF).count("1") % 2 == 0
 
     def add_sub(self, left, right, carry, width, subtract):
         mask = MASK[width]
@@ -874,7 +898,7 @@ class Machine:
             self.of = bool(~(left ^ right) & (left ^ result) & SIGN[width])
         self.zf = result == 0
         self.sf = bool(result & SIGN[width])
-        self.pf = bin(result & 0xFF).count("1") % 2 == 0
+        self.pf = strict_bin(result & 0xFF).count("1") % 2 == 0
         return result
 
     def push(self, value, width=8):
@@ -1064,7 +1088,7 @@ class Machine:
             # extends into an r64 destination.
             crc = self.get(row.a, 4)
             source = self.get(row.b, row.cc)
-            for index in range(row.cc):
+            for index in strict_range(row.cc):
                 crc ^= source >> (8 * index) & 0xFF
                 for _ in range(8):
                     crc = (crc >> 1) ^ (0x82F63B78 if crc & 1 else 0)
@@ -1147,7 +1171,7 @@ class Machine:
                         self.of = bool(value & SIGN[width])
                     else:
                         self.of = False
-                self.pf = bin(result & 0xFF).count("1") % 2 == 0
+                self.pf = strict_bin(result & 0xFF).count("1") % 2 == 0
             self.put(row.a, width, result)
         elif op == "movx":
             if row.a[0] == "x":
@@ -1214,7 +1238,7 @@ class Machine:
                 self.put(row.a, width, value)
                 self.zf = value == 0
                 self.sf = bool(value & SIGN[width])
-                self.pf = bin(value & 0xFF).count("1") % 2 == 0
+                self.pf = strict_bin(value & 0xFF).count("1") % 2 == 0
                 if count == 1:
                     self.of = bool(high & SIGN[width]) != bool(value & SIGN[width])
             else:  # a zero count still clears the upper half of a 32-bit register
@@ -1385,7 +1409,7 @@ class Machine:
                 size = {"punpckhbw": 1, "punpckhwd": 2, "punpckhdq": 4}[op]
                 count = 8 // size
                 lanes = []
-                for index in range(count):
+                for index in strict_range(count):
                     shift = 64 + 8 * size * index
                     lanes.append((left_vec >> shift) & MASK[size])
                     lanes.append((right_vec >> shift) & MASK[size])
@@ -1400,7 +1424,7 @@ class Machine:
                 high = (1 << (8 * dst_size - 1)) - 1 if op != "packuswb" else 255
                 lanes = []
                 for value in (left_vec, right_vec):
-                    for index in range(16 // src_size):
+                    for index in strict_range(16 // src_size):
                         lane = (value >> (8 * src_size * index)) & MASK[src_size]
                         if lane & SIGN[src_size]:
                             lane -= 1 << (8 * src_size)
@@ -1426,7 +1450,7 @@ class Machine:
                          "pcmpgtd": 4}[op]
                 bits = 8 * size
                 lanes = 0
-                for at in range(0, 128, bits):
+                for at in strict_range(0, 128, bits):
                     lv = (left_vec >> at) & MASK[size]
                     rv = (right_vec >> at) & MASK[size]
                     if op == "pcmpeqw":
@@ -1472,7 +1496,7 @@ class Machine:
         elif op in ("pcmpeqb", "pcmpeqd"):
             size = 1 if op == "pcmpeqb" else 4
             left, right = self.xmm[row.a[1]].to_bytes(16, "little"), self.vector(row.b).to_bytes(16, "little")
-            lanes = (b"\xff" * size if left[at:at + size] == right[at:at + size] else bytes(size) for at in range(0, 16, size))
+            lanes = (b"\xff" * size if left[at:at + size] == right[at:at + size] else bytes(size) for at in strict_range(0, 16, size))
             self.xmm[row.a[1]] = int.from_bytes(b"".join(lanes), "little")
         elif op == "pcmpgtb":
             left, right = self.xmm[row.a[1]].to_bytes(16, "little"), self.vector(row.b).to_bytes(16, "little")
@@ -1496,7 +1520,7 @@ class Machine:
             source = self.get(row.b, row.width)
             self.cf = self.of = self.sf = self.pf = self.af = False
             self.zf = source == 0
-            self.put(row.a, row.width, bin(source).count("1"))
+            self.put(row.a, row.width, strict_bin(source).count("1"))
         elif op == "movhps":
             self.xmm[row.a[1]] = (self.xmm[row.a[1]] & MASK[8]) | self.get(row.b, 8) << 64
         elif op == "movlhps":
@@ -1757,8 +1781,8 @@ def wrap_copy_model(rows, cap, src, dst, count):
     """Ring copy of `count` records from slot src to slot dst with wrap-around; overlap behaves like memmove."""
     if src == dst or count == 0:
         return
-    moved = [rows[(src + i) % cap] for i in range(count)]
-    for i in range(count):
+    moved = [rows[(src + i) % cap] for i in strict_range(count)]
+    for i in strict_range(count):
         rows[(dst + i) % cap] = moved[i]
 
 
@@ -1802,9 +1826,9 @@ def make_case(rnd, number, kind):
     cap = rnd.choice([1, 2, 3, 4, 5, 6, 7, 8, 9, 12, 16, 17, 24]) if number % 3 else rnd.randint(1, 30)
     length = rnd.choice([0, 1, cap, cap, max(cap - 1, 0), rnd.randint(0, cap)])
     head = rnd.randint(0, cap - 1) if number % 5 else rnd.choice([0, cap - 1, max(cap - length, 0) % cap])
-    pool = sorted(rnd.sample(range(0, 4 * cap + 8), length)) if length <= 4 * cap + 8 else []
+    pool = sorted(rnd.sample(strict_range(0, 4 * cap + 8), length)) if length <= 4 * cap + 8 else []
     if number % 7 == 0:
-        pool = sorted(rnd.choice([0, 1, M64, M64 - 1, 1 << 63, (1 << 63) - 1, rnd.getrandbits(64)]) for _ in range(length))
+        pool = sorted(rnd.choice([0, 1, M64, M64 - 1, 1 << 63, (1 << 63) - 1, rnd.getrandbits(64)]) for _ in strict_range(length))
     if number % 11 == 0 and length > 1:
         pool[rnd.randrange(length)] = pool[rnd.randrange(length)]            # duplicate key, order kept below
         pool.sort()
@@ -1815,9 +1839,9 @@ def make_case(rnd, number, kind):
         key = rnd.choice(keys)
     else:
         key = rnd.choice([0, 1, M64, 1 << 63, rnd.getrandbits(64), rnd.randint(0, 4 * cap + 8)])
-    rows = [(keys[i], rnd.getrandbits(64), rnd.getrandbits(64)) for i in range(length)]
-    slots = [(rnd.getrandbits(64), rnd.getrandbits(64), rnd.getrandbits(64)) for _ in range(cap)]
-    for i in range(length):
+    rows = [(keys[i], rnd.getrandbits(64), rnd.getrandbits(64)) for i in strict_range(length)]
+    slots = [(rnd.getrandbits(64), rnd.getrandbits(64), rnd.getrandbits(64)) for _ in strict_range(cap)]
+    for i in strict_range(length):
         slots[phys(cap, head, i)] = rows[i]
     case = dict(cap=cap, head=head, length=length, key=key, slots=slots)
     if kind == "upsert":
@@ -1830,7 +1854,7 @@ def make_case(rnd, number, kind):
         delta = rnd.randint(1, min(3, max(cap - 1, 1))) * rnd.choice([1, -1])
         src = rnd.randrange(cap)
         case["src"], case["dst"] = src, (src + delta) % cap
-        case["count"] = rnd.randint(0, max(cap - abs(delta), 0))
+        case["count"] = rnd.randint(0, max(cap - strict_abs(delta), 0))
     return case
 
 
@@ -1891,7 +1915,7 @@ def build_tree(mem, base, items, leaf):
         last = seps.pop()                    # a trailing separator has no leaf after it: the previous leaf gives up its last key as separator
         seps.append(groups[-1].pop())
         groups.append([last])
-    addrs = [base + NODE * (1 + n) for n in range(len(groups))]
+    addrs = [base + NODE * (1 + n) for n in strict_range(len(groups))]
     for addr, group in zip(addrs, groups):
         tree_node(mem, addr, group, [])
     tree_node(mem, base, seps, addrs)
@@ -2001,7 +2025,7 @@ def range_model(mem, case, world, log):
         pointer = world.alloc(size)
         if pointer == 0:
             return ("alloc_error", (4, size))
-    for i in range(count):
+    for i in strict_range(count):
         scaled = case["asset"] * 10000
         if scaled > M64:
             return ("panic_mul", (RANGE_LOCATION,))
@@ -2017,7 +2041,7 @@ def range_model(mem, case, world, log):
 
 
 def mask_range(mem, case):
-    for i in range(min(max(case["end"] - case["start"], 0), 8)):
+    for i in strict_range(min(max(case["end"] - case["start"], 0), 8)):
         for at in TRIPLE_OUT:
             if mem.read(RANGE_ALLOC + ELEM * i + at, 4) == 0:
                 mem.put_bytes(RANGE_ALLOC + ELEM * i + at + 4, bytes(16))
@@ -2061,7 +2085,7 @@ class BumpWorld:
 def make_collect(rnd, number):
     count = rnd.choice([0, 1, 2, 3, 4, 5, 8, 9, 12, 17])
     quantities = []
-    for i in range(count):
+    for i in strict_range(count):
         quantities.append(rnd.choice([0, 1, 100, 10000, 10000, 0x2711, 0x2712, M64]) if rnd.random() < 0.18 else rnd.randint(0, 10000))
     if number % 3 == 0:
         quantities = [q if q < LIMIT else 5 for q in quantities]            # nothing stops the collection
@@ -2106,7 +2130,7 @@ def collect_model(mem, case, world, log):
         return ("alloc_error", (8, 0x20))
     cap, length = 4, 1
     mem.write(pointer, 8, SLICE)
-    for index in range(1, len(records)):
+    for index in strict_range(1, len(records)):
         if records[index][3] >= LIMIT:
             stop(index)
             break
@@ -2126,7 +2150,7 @@ def collect_model(mem, case, world, log):
 
 
 def make_triple(rnd, number, base=0):
-    universe = list(range(base, base + 70))
+    universe = list(strict_range(base, base + 70))
     maps = []
     for n in range(3):
         roll = rnd.random()
@@ -2137,7 +2161,7 @@ def make_triple(rnd, number, base=0):
             keys = sorted(rnd.sample(universe, length))
             if number % 9 == 0 and length > 1:
                 rnd.shuffle(keys)
-            slots = [(rnd.getrandbits(64), rnd.getrandbits(64), rnd.getrandbits(64)) for _ in range(cap)]
+            slots = [(rnd.getrandbits(64), rnd.getrandbits(64), rnd.getrandbits(64)) for _ in strict_range(cap)]
             for i, key in enumerate(keys):
                 slots[phys(cap, head, i)] = (key, rnd.getrandbits(64), rnd.getrandbits(64))
             maps.append(dict(mode="ring", cap=cap, head=head, length=length, slots=slots))
@@ -2155,7 +2179,7 @@ def make_triple(rnd, number, base=0):
 
 
 def read_rows(mem, cap):
-    return [tuple(int.from_bytes(mem.bytes_at(BUF + ROW * i + 8 * w, 8), "little") for w in range(3)) for i in range(cap)]
+    return [tuple(int.from_bytes(mem.bytes_at(BUF + ROW * i + 8 * w, 8), "little") for w in range(3)) for i in strict_range(cap)]
 
 
 def install(machine, log, case=None):
@@ -2220,7 +2244,7 @@ def install(machine, log, case=None):
 def grow_contract(mem):
     """Contract of the growth slot 0x64e5e18 (RawVec grow-one): capacity max(2 * cap, 4), records re-linearized into BUF2 with head 0."""
     cap, buf, head, length = (mem.read(DQ + 8 * i, 8) for i in range(4))
-    for i in range(length):
+    for i in strict_range(length):
         mem.put_bytes(BUF2 + ROW * i, mem.bytes_at(buf + ROW * phys(cap, head, i), ROW))
     mem.write(DQ, 8, max(2 * cap, 4))
     mem.write(DQ + 8, 8, BUF2)
@@ -2256,7 +2280,7 @@ def upsert_model(mem, case):
         grow_contract(mem)
         cap = mem.read(DQ, 8)
         head = 0
-        rows = [tuple(int.from_bytes(mem.bytes_at(BUF2 + ROW * i + 8 * w, 8), "little") for w in range(3)) for i in range(cap)]
+        rows = [tuple(int.from_bytes(mem.bytes_at(BUF2 + ROW * i + 8 * w, 8), "little") for w in range(3)) for i in strict_range(cap)]
         base = BUF2
     else:
         base = BUF
@@ -2375,7 +2399,7 @@ def compare(image, machine, case, kind):
     if kind in ("range", "collect", "tremove", "grow", "tpos") and got[2] != want[2]:
         return "log %r vs %r" % (got[2][:4], want[2][:4]), got[3]
     if got[1] != want[1]:
-        at = next((i for i in range(min(len(got[1]), len(want[1]))) if got[1][i] != want[1][i]), 0)
+        at = next((i for i in strict_range(min(len(got[1]), len(want[1]))) if got[1][i] != want[1][i]), 0)
         return "heap differs at %#x" % at, got[3]
     return None, got[3]
 
@@ -2480,7 +2504,7 @@ def mutant_list(image):
                 continue
             if row.op in ("mov", "lea", "add", "cmp", "movx", "movzx", "sub"):
                 for operand in (row.a, row.b):
-                    if isinstance(operand, tuple) and operand and operand[0] == "m" and operand[1] is not None and 0x08 <= abs(operand[4]) < 0x7F:
+                    if isinstance(operand, tuple) and operand and operand[0] == "m" and operand[1] is not None and 0x08 <= strict_abs(operand[4]) < 0x7F:
                         spots = [i for i, v in enumerate(raw) if v == operand[4] & 0xFF]
                         if len(spots) == 1 and spots[0] != row.imm_at:
                             found.append((row.va, spots[0], raw[spots[0]] ^ 1, "displacement-low-byte", users))
@@ -2535,7 +2559,7 @@ class Nd:
         self.parent, self.pidx = None, 0
 
     def relink(self, start=0):
-        for i in range(start, len(self.kids)):
+        for i in strict_range(start, len(self.kids)):
             self.kids[i].parent, self.kids[i].pidx = self, i
 
 
@@ -2569,7 +2593,7 @@ def gen_shape(rnd, height, root, low=False):
         count = rnd.choice([1, 2, 3, 4, 4, 5, 5, 6, 7, 8, 9, 10, 11])      # underfull nodes: the repair arithmetic is generic in the missing count
     else:
         count = rnd.choice([5, 5, 5, 5, 5, 5, 6, 6, 6, 7, 7, 8, 9, 10, 11])
-    return [count, [gen_shape(rnd, height - 1, False, low) for _ in range(count + 1)] if height else []]
+    return [count, [gen_shape(rnd, height - 1, False, low) for _ in strict_range(count + 1)] if height else []]
 
 
 def total_keys(shape):
@@ -2581,9 +2605,9 @@ def total_keys(shape):
 def fill_spec(shape, source, inner):
     count, kids = shape
     if not kids:
-        return ([next(source) for _ in range(count)], [], [])
+        return ([next(source) for _ in strict_range(count)], [], [])
     keys, subs = [], []
-    for i in range(count):
+    for i in strict_range(count):
         subs.append(fill_spec(kids[i], source, inner))
         keys.append(next(source))
         inner.append(keys[-1])
@@ -2614,7 +2638,7 @@ def make_tremove_shape(rnd, number):
     shape = gen_shape(rnd, height, True, low)
     total = total_keys(shape)
     base = rnd.choice([0, 1, 1 << 32, 1 << 63, M64 - 4 * total - 40])
-    universe = sorted(rnd.sample(range(4 * total + 24), total))
+    universe = sorted(rnd.sample(strict_range(4 * total + 24), total))
     inner = []
     spec = give_values(fill_spec(shape, iter([base + u for u in universe]), inner), rnd)
     keys = [base + u for u in universe]
@@ -2633,15 +2657,15 @@ def make_ancestor(rnd):
     root_len = rnd.choice([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11])
     target = rnd.randrange(root_len + 1)
     parts = []
-    for i in range(root_len + 1):
+    for i in strict_range(root_len + 1):
         if i == target:
             count = rnd.choice([1, 2, 3, 4, 5, 5, 6])
-        elif abs(i - target) == 1 and (i < target or target == 0):
+        elif strict_abs(i - target) == 1 and (i < target or target == 0):
             count = rnd.choice([4, 5, 6, 7, 8, 9, 10, 11])         # the sibling the repair picks
         else:
             count = rnd.choice([5, 6, 8, 11])
         leaves = []
-        for j in range(count + 1):
+        for j in strict_range(count + 1):
             leaves.append([rnd.choice([5, 5, 6, 7]), []])
         parts.append([count, leaves])
     tleaves = parts[target][1]
@@ -2654,7 +2678,7 @@ def make_ancestor(rnd):
     total = total_keys(shape)
     base = rnd.choice([0, 1 << 20])
     inner = []
-    spec = give_values(fill_spec(shape, iter([base + 3 * i for i in range(total)]), inner), rnd)
+    spec = give_values(fill_spec(shape, iter([base + 3 * i for i in strict_range(total)]), inner), rnd)
     node = instantiate(spec, [0])
     leaf = node.kids[target].kids[j]
     key = rnd.choice(leaf.keys) if rnd.random() < 0.85 else rnd.choice(inner)
@@ -2668,16 +2692,16 @@ def make_ancestor3(rnd):
         if level == 0:
             return [count if count is not None else rnd.choice([5, 5, 6, 7]), []]
         count = count if count is not None else rnd.choice([4, 5, 5, 6, 6, 7])
-        return [count, [node(level - 1) for _ in range(count + 1)]]
+        return [count, [node(level - 1) for _ in strict_range(count + 1)]]
 
     root_len = rnd.choice([1, 1, 2, 3])
     a = rnd.randrange(root_len + 1)
-    shape = [root_len, [node(2) for _ in range(root_len + 1)]]
+    shape = [root_len, [node(2) for _ in strict_range(root_len + 1)]]
     mid = shape[1][a]
     b = rnd.randrange(len(mid[1]))
     mid[1][b] = node(1, rnd.choice([3, 4, 5, 6, 6, 7, 8, 11]))
     if rnd.random() < 0.5:
-        mid[1][b][1] = [node(0, 5 if i == 0 else None) for i in range(mid[1][b][0] + 1)]
+        mid[1][b][1] = [node(0, 5 if i == 0 else None) for i in strict_range(mid[1][b][0] + 1)]
     parent = mid[1][b]
     c = rnd.randrange(len(parent[1]))
     parent[1][c][0] = 5
@@ -2692,7 +2716,7 @@ def make_ancestor3(rnd):
     total = total_keys(shape)
     base = rnd.choice([0, 1 << 20])
     inner = []
-    spec = give_values(fill_spec(shape, iter([base + 3 * i for i in range(total)]), inner), rnd)
+    spec = give_values(fill_spec(shape, iter([base + 3 * i for i in strict_range(total)]), inner), rnd)
     node_obj = instantiate(spec, [0])
     leaf = node_obj.kids[a].kids[b].kids[c]
     key = rnd.choice(leaf.keys) if rnd.random() < 0.85 else rnd.choice(inner)
@@ -2710,13 +2734,13 @@ def make_deep(rnd, index):
     height = 3 + index % 15
     left, right = rnd.randint(6, 11), rnd.randint(6, 11)
     base = rnd.choice([0, 1 << 40])
-    keys = [base + 3 * i for i in range(left + right + 1)]
+    keys = [base + 3 * i for i in strict_range(left + right + 1)]
 
     def leaf(ks):
         return (ks, [(rnd.getrandbits(64), rnd.getrandbits(64)) for _ in ks], [])
 
     def chain(node, levels):
-        for _ in range(levels):
+        for _ in strict_range(levels):
             node = ([], [], [node])
         return node
 
@@ -2747,11 +2771,11 @@ def read_view(mem, addr, height, root=True):
     length = mem.read(addr + 0x112, 2)
     if length > CAPACITY:
         raise EvidenceError("node length %d" % length)
-    keys = tuple(mem.read(addr + 0xB8 + 8 * i, 8) for i in range(length))
-    vals = tuple((mem.read(addr + 16 * i, 8), mem.read(addr + 16 * i + 8, 8)) for i in range(length))
+    keys = tuple(mem.read(addr + 0xB8 + 8 * i, 8) for i in strict_range(length))
+    vals = tuple((mem.read(addr + 16 * i, 8), mem.read(addr + 16 * i + 8, 8)) for i in strict_range(length))
     kids = ()
     if height:
-        kids = tuple(read_view(mem, mem.read(addr + 0x118 + 8 * i, 8), height - 1, False) for i in range(length + 1))
+        kids = tuple(read_view(mem, mem.read(addr + 0x118 + 8 * i, 8), height - 1, False) for i in strict_range(length + 1))
     return (addr, mem.read(addr + 0xB0, 8), 0 if root else mem.read(addr + 0x110, 2), keys, vals, kids)
 
 
@@ -2881,7 +2905,7 @@ def remove_at(node, level, idx, log, events):
         key, val, pos, emptied = remove_leaf_kv(node, idx, log, events)
         return key, (key, val), (pos[0], 0, pos[1]), emptied
     leaf = node.kids[idx]
-    for _ in range(level - 1):
+    for _ in strict_range(level - 1):
         leaf = leaf.kids[-1]
     okey, oval, pos, emptied = remove_leaf_kv(leaf, len(leaf.keys) - 1, log, events)
     at, slot = pos
@@ -3189,7 +3213,7 @@ def evidence(image, out):
     for offset, kind in enumerate(CASES):
         rnd = random.Random(115 + offset)
         machine = Machine(image)
-        for number in range(CASES[kind]):
+        for number in strict_range(CASES[kind]):
             case = make_case(rnd, number, kind)
             result, seen = compare(image, machine, case, kind)
             if result:
@@ -3236,10 +3260,10 @@ def evidence(image, out):
     try:
         import multiprocessing
         pool = multiprocessing.get_context("fork").Pool(4)
-        results = pool.imap(_mutant_job, range(len(mutants)), chunksize=4)
+        results = pool.imap(_mutant_job, strict_range(len(mutants)), chunksize=4)
     except (ImportError, ValueError, OSError):
         pool = None
-        results = map(_mutant_job, range(len(mutants)))
+        results = map(_mutant_job, strict_range(len(mutants)))
     with open(out / "controls.tsv", "w") as controls:
         controls.write("va\tbyte\tnew\tkind\tusers\tdetected\treason\tcase\tstage\n")
         for patch, (hit, reason, index, count, stage) in zip(mutants, results):
@@ -3257,8 +3281,8 @@ def evidence(image, out):
         table.write("va\tbyte\tnew\tkind\treason\n")
         for patch in missed:
             table.write("%#x\t%d\t%#x\t%s\t%s\n" % (patch[0], patch[1], patch[2], patch[3], equivalent_reason(patch, seen_all, tried.get((patch[0], patch[1])))))
-    summary = dict(binary_sha256=SHA256, functions={name: hex(start) for start, name in FUNCTIONS}, cases=CASES, detect_cases=DETECT,
-                   ring_ranges=[[hex(a), hex(b)] for a, b in REMOVE_RING], routes={"%s/%s" % key: value for key, value in sorted(routes.items())})
+    summary = dict(binary_sha256=SHA256, functions={name: strict_hex(start) for start, name in FUNCTIONS}, cases=CASES, detect_cases=DETECT,
+                   ring_ranges=[[strict_hex(a), strict_hex(b)] for a, b in REMOVE_RING], routes={"%s/%s" % key: value for key, value in sorted(routes.items())})
     (out / "summary.json").write_text(json.dumps(summary, indent=1, sort_keys=True) + "\n")
     return dict(cases=total, negative_controls=len(mutants), negative_detected=detected, equivalent=len(missed))
 

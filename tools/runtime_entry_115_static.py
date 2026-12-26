@@ -3,6 +3,18 @@
 
 Static decoding only. No captured instructions or system-call models are executed.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
 import argparse
 import bisect
 import hashlib
@@ -100,11 +112,11 @@ class Image:
             if sec['type'] != 4:
                 continue
             require(sec['size'] % 24 == 0, 'partial RELA')
-            for off in range(sec['offset'], sec['offset'] + sec['size'], 24):
+            for off in strict_range(sec['offset'], sec['offset'] + sec['size'], 24):
                 dst, info, addend = struct.unpack_from('<QQq', self.data, off)
                 require(dst not in self.relocations, 'duplicate relocation destination')
-                self.relocations[dst] = dict(slot=hex(dst), kind=info & 0xffffffff,
-                    symbol_index=info >> 32, addend=addend, file_offset=hex(off),
+                self.relocations[dst] = dict(slot=strict_hex(dst), kind=info & 0xffffffff,
+                    symbol_index=info >> 32, addend=addend, file_offset=strict_hex(off),
                     record_hex=self.data[off:off + 24].hex())
         self.md = Cs(CS_ARCH_X86, CS_MODE_64)
         self.md.detail = True
@@ -159,15 +171,15 @@ class Image:
             require(end >= 0, 'unterminated dynsym name')
             row['symbol'] = self.data[off:end].decode('ascii')
         elif row['kind'] == 8:
-            row['target'] = hex(row['addend'])
+            row['target'] = strict_hex(row['addend'])
             owner = self.owner(row['addend'])
             if owner:
-                row['target_fde'] = [hex(owner['start']), hex(owner['end'])]
+                row['target_fde'] = [strict_hex(owner['start']), strict_hex(owner['end'])]
         return row
 
 
 def instruction(ins):
-    return {'va': hex(ins.address), 'bytes': bytes(ins.bytes).hex(),
+    return {'va': strict_hex(ins.address), 'bytes': bytes(ins.bytes).hex(),
             'mnemonic': ins.mnemonic, 'operands': ins.op_str}
 
 
@@ -206,12 +218,12 @@ def exception_sites(image, frame, starts):
         require(previous <= start <= start + length <= frame['end'], 'LSDA interval invalid')
         require(pad is None or pad in starts, 'landing pad not an instruction')
         previous = start + length
-        rows.append({'start': hex(start), 'end_exclusive': hex(start + length),
-                     'landing_pad': hex(pad) if pad else None, 'action_index': action,
+        rows.append({'start': strict_hex(start), 'end_exclusive': strict_hex(start + length),
+                     'landing_pad': strict_hex(pad) if pad else None, 'action_index': action,
                      'hex': data[first:pos].hex()})
     require(pos == end, 'LSDA table overrun')
-    return {'va': hex(va), 'header_and_call_sites_hex': data[begin:end].hex(),
-            'type_encoding': typ, 'type_table_file_offset': hex(type_base) if type_base else None,
+    return {'va': strict_hex(va), 'header_and_call_sites_hex': data[begin:end].hex(),
+            'type_encoding': typ, 'type_table_file_offset': strict_hex(type_base) if type_base else None,
             'action_records_decoded': False, 'rows': rows}
 
 
@@ -222,7 +234,7 @@ def mapped_data(image, address, size):
     entsize, count = struct.unpack_from('<HH', data, 54)
     require(entsize == 56, 'program header width')
     hits = []
-    for i in range(count):
+    for i in strict_range(count):
         p = struct.unpack_from('<IIQQQQQQ', data, off + i * entsize)
         if p[0] == 1 and p[3] <= address and address + size <= p[3] + p[6]:
             hits.append(p)
@@ -232,10 +244,10 @@ def mapped_data(image, address, size):
         pos = p[2] + address - p[3]
         raw = data[pos:pos + size]
         require(len(raw) == size, 'file data truncated')
-        return {'kind': 'file', 'file_offset': hex(pos), 'hex': raw.hex()}
+        return {'kind': 'file', 'file_offset': strict_hex(pos), 'hex': raw.hex()}
     require(address >= p[3] + p[5] and bool(p[1] & 2), 'partial or nonwritable zero tail')
     return {'kind': 'writable_PT_LOAD_zero_tail', 'hex': bytes(size).hex(),
-            'zero_start': hex(p[3] + p[5]), 'zero_end': hex(p[3] + p[6])}
+            'zero_start': strict_hex(p[3] + p[5]), 'zero_end': strict_hex(p[3] + p[6])}
 
 
 def unique_slot(image, slot, kind, target):
@@ -269,11 +281,11 @@ def extract(image):
         f = overlaps[0]
         ins = image.decode(start, end); decoded[name] = ins
         row = {'name': name, 'role': 'primary' if name in PRIMARY else 'context only',
-               'start': hex(start), 'end_exclusive': hex(end), 'bytes': end-start,
+               'start': strict_hex(start), 'end_exclusive': strict_hex(end), 'bytes': end-start,
                'sha256': digest(image.read(start, end-start)), 'instructions': len(ins)}
         for key in ('fde', 'cie'):
             va = f[key]; n = struct.unpack('<I', image.read(va, 4))[0] + 4
-            row[key+'_va'] = hex(va); row[key+'_hex'] = image.read(va, n).hex()
+            row[key+'_va'] = strict_hex(va); row[key+'_hex'] = image.read(va, n).hex()
         bodies.append(row)
         exceptions[name] = exception_sites(image, f, {i.address for i in ins})
     for name, (va, expected) in ANCHORS.items():
@@ -303,19 +315,19 @@ def extract(image):
     for name,(va,raw) in literals.items():
         no_writers(image, va, len(raw))
         require(image.read(va,len(raw)) == raw,'literal mismatch: '+name)
-        literal_rows.append({'name':name,'va':hex(va),'hex':raw.hex()})
+        literal_rows.append({'name':name,'va':strict_hex(va),'hex':raw.hex()})
     calls, refs = [], []
     for name, insns in decoded.items():
         for ins in insns:
             if ins.mnemonic in ('call','jmp'):
                 row={'owner':name,**instruction(ins)}; op=ins.operands[0]
                 if op.type == X86_OP_IMM:
-                    row['direct_target']=hex(op.imm)
+                    row['direct_target']=strict_hex(op.imm)
                     f=image.owner(op.imm)
-                    if f: row['target_fde']=[hex(f['start']),hex(f['end'])]
+                    if f: row['target_fde']=[strict_hex(f['start']),strict_hex(f['end'])]
                 elif op.type == X86_OP_MEM and op.mem.base == X86_REG_RIP:
                     slot=ins.address+ins.size+op.mem.disp
-                    row['slot']=hex(slot); row['binding']=image.binding(slot)
+                    row['slot']=strict_hex(slot); row['binding']=image.binding(slot)
                 else:
                     row['resolution']='register/memory indirect; selected reaching definitions in CONTRACT.md'
                 if ins.mnemonic == 'call' and exceptions[name]:
@@ -326,7 +338,7 @@ def extract(image):
             for op in ins.operands:
                 if op.type == X86_OP_MEM and op.mem.base == X86_REG_RIP:
                     address=ins.address+ins.size+op.mem.disp
-                    refs.append({'owner':name,'site':hex(ins.address),'referent':hex(address),
+                    refs.append({'owner':name,'site':strict_hex(ins.address),'referent':strict_hex(address),
                         'operand_width':op.size,'data':mapped_data(image,address,max(1,op.size)),
                         'binding':image.binding(address)})
     globals_={}
@@ -334,7 +346,7 @@ def extract(image):
             ('sigpipe_explicit',0x64ffffc,1),('argc',0x6500000,8),('argv',0x6500008,8),
             ('exit_owner',0x6500078,8),('cleanup_once',0x64fed90,4)]:
         no_writers(image, va, size)
-        globals_[name]={'va':hex(va),'size':size,**mapped_data(image,va,size)}
+        globals_[name]={'va':strict_hex(va),'size':size,**mapped_data(image,va,size)}
     naming=[image.binding(s) for s,r in image.relocations.items()
             if r['kind']==8 and r['addend'] in {RANGES[n][0] for n in PRIMARY}]
     return {'target_sha256':SHA256,'primary_bytes':sum(b['bytes'] for b in bodies if b['role']=='primary'),
@@ -342,10 +354,10 @@ def extract(image):
         'elf_entry':'0x1419300', 'comment_hex':comment_raw.hex(),
         'compiler_string_is_not_build_provenance':True,
         'instructions':{n:[instruction(i) for i in v] for n,v in decoded.items()},
-        'semantic_anchors':{n:{'va':hex(a),'hex':h} for n,(a,h) in ANCHORS.items()},
+        'semantic_anchors':{n:{'va':strict_hex(a),'hex':h} for n,(a,h) in ANCHORS.items()},
         'selected_bindings':bindings,'vtable':{'va':'0x6440b48','bytes':48,
             'raw_hex':image.read(0x6440b48,48).hex(),'header_hex':header.hex()},
-        'sigpipe_table':{'va':'0x9486e8','raw_hex':table.hex(),'targets':[hex(x) for x in destinations]},
+        'sigpipe_table':{'va':'0x9486e8','raw_hex':table.hex(),'targets':[strict_hex(x) for x in destinations]},
         'literals':literal_rows,'globals':globals_,'calls_and_jumps':calls,'rip_references':refs,
         'exception_tables':exceptions,'primary_naming_relocations':naming,
         'relocations_scanned':len(image.relocations),'captured_binary_executed':False,
@@ -406,7 +418,7 @@ def export(binary, output):
         snapshot.write_bytes(data)
         for label, exe in [('gnu', gnu), ('llvm', llvm)]:
             for name, (start, end) in RANGES.items():
-                args = [exe, '-d', '--start-address=' + hex(start), '--stop-address=' + hex(end)]
+                args = [exe, '-d', '--start-address=' + strict_hex(start), '--stop-address=' + strict_hex(end)]
                 args += ['-M', 'intel', '--insn-width=16'] if label == 'gnu' else ['--x86-asm-syntax=intel']
                 args.append(str(snapshot))
                 process = subprocess.run(args, capture_output=True)

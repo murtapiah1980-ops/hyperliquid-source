@@ -89,6 +89,12 @@ This tool authenticates the whole capture, pins those facts in
 bytes, and regenerates the packet.
 """
 
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
 import hashlib
 import json
 import os
@@ -415,7 +421,7 @@ def relative_relocations(data):
     for section in sections(data):
         if section['name'] == '.rela.dyn':
             blob = data[section['offset']:section['offset'] + section['size']]
-            for cursor in range(0, len(blob), 24):
+            for cursor in strict_range(0, len(blob), 24):
                 offset, info, addend = struct.unpack_from('<QQq', blob, cursor)
                 if info & 0xFFFFFFFF == 8:  # R_X86_64_RELATIVE
                     result[offset] = addend
@@ -432,7 +438,7 @@ def glob_dat_symbols(data):
     for section in sections(data):
         if section['name'] == '.rela.dyn':
             blob = data[section['offset']:section['offset'] + section['size']]
-            for cursor in range(0, len(blob), 24):
+            for cursor in strict_range(0, len(blob), 24):
                 offset, info, _ = struct.unpack_from('<QQq', blob, cursor)
                 if info & 0xFFFFFFFF == 6:  # R_X86_64_GLOB_DAT
                     index = info >> 32
@@ -579,7 +585,7 @@ def branch_target(ops):
 def build_cfg(insns):
     by_va = {va: (mn, ops) for va, mn, ops in insns}
     order = [va for va, _, _ in insns]
-    next_va = {order[i]: order[i + 1] for i in range(len(order) - 1)}
+    next_va = {order[i]: order[i + 1] for i in strict_range(len(order) - 1)}
     succ = {}
     for va, mn, ops in insns:
         nxt = next_va.get(va)
@@ -835,7 +841,7 @@ def analyze(data, binary=TARGET):
     slot_calls = {}
     direct_calls = {}
     order = [va for va, _, _ in insns]
-    next_va = {order[i]: order[i + 1] for i in range(len(order) - 1)}
+    next_va = {order[i]: order[i + 1] for i in strict_range(len(order) - 1)}
     for va, mn, ops in insns:
         if mn != 'call':
             continue
@@ -1087,7 +1093,7 @@ def analyze(data, binary=TARGET):
         direct = {}
         lslot = {}
         lorder = [va for va, _, _ in linsns]
-        lnext = {lorder[i]: lorder[i + 1] for i in range(len(lorder) - 1)}
+        lnext = {lorder[i]: lorder[i + 1] for i in strict_range(len(lorder) - 1)}
         for va, mn, ops in linsns:
             if mn != 'call':
                 continue

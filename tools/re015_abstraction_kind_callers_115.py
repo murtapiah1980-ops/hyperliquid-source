@@ -1,5 +1,11 @@
 #!/usr/bin/env python3
 """Verify direct node #115 callers of the abstraction-kind visitor copies."""
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
 import argparse
 import hashlib
 import json
@@ -50,7 +56,7 @@ def extract(data):
     text = texts[0]
     _, fdes = eh_frame_records(data, secs)
     actual = {entry: [] for entry in EXPECTED}
-    for pos in range(text['offset'], text['offset'] + text['size'] - 4):
+    for pos in strict_range(text['offset'], text['offset'] + text['size'] - 4):
         if data[pos] != 0xe8:
             continue
         site = text['address'] + pos - text['offset']

@@ -22,6 +22,10 @@ lookup / drop / sub-object helpers and the panic entries are stubs (the stubs sc
 case is compared with the pure-Python `model()` including the exact symbolic call trace.  The binary is never executed.
 Role names (prep, lookup, name) are inferences, not proven by any string.
 """
+
+
+def _strict_zip(*iterables):
+    return zip(*iterables, strict=True)
 import argparse
 import hashlib
 import json
@@ -352,7 +356,7 @@ def run_case(m, c, drops):
     inb = m.add_region(mat.IN_AT, IN_SIZE, c["in"])
     heap = m.add_region(HEAP_AT, OUT_SIZE + 0x40, bytes([HEAP_FILL]) * (OUT_SIZE + 0x40))
     m.add_region(ONCE_FLAG, 8, c["once"].to_bytes(8, "little"))
-    for k, v in zip(SAVED_REGS, SAVED):
+    for k, v in _strict_zip(SAVED_REGS, SAVED):
         m.regs[k] = v
     m.regs[7], m.regs[6] = ARG_AT, ARG_AT + B_OFF
     term, ret = None, None

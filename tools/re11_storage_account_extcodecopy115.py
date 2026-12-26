@@ -29,6 +29,10 @@ Negative controls (wrong reconstructions, corrupted code bytes, corrupted binary
 must all be detected.  `--out DIR` regenerates every evidence file; case listings are sampled (every
 10th row) and the full listings are pinned by SHA-256 in summary.json (`--full` writes them whole).
 """
+
+
+def _strict_zip(*iterables):
+    return zip(*iterables, strict=True)
 import argparse
 import concurrent.futures
 import hashlib
@@ -1249,7 +1253,7 @@ def sl_run_case(m, c):
     keep = {lo: bytes(buf) for lo, hi, buf in m.regions if lo not in (SL_INTERP_AT, SL_STK_AT, STACK_TOP - 0x10000)}
     before = bytes(next(buf for lo, hi, buf in m.regions if lo == SL_INTERP_AT))
     stk_before = bytes(next(buf for lo, hi, buf in m.regions if lo == SL_STK_AT))
-    for k, v in zip((3, 12, 13, 14, 15, 5), SL_SAVED):
+    for k, v in _strict_zip((3, 12, 13, 14, 15, 5), SL_SAVED):
         m.regs[k] = v
     m.regs[7], m.regs[6] = SL_INTERP_AT, SL_HOST_AT
     got = {"events": events}
@@ -1416,7 +1420,7 @@ def sl_static_evidence(image):
         if got != [{"slot": f"{slot:#x}", "target": f"{target:#x}"}] * 2:
             fail(f"load calls changed: {calls}")
     twin = []
-    for (va, fa), (vb, fb) in zip(decoded[SL_HANDLER], decoded[SL_TWIN]):
+    for (va, fa), (vb, fb) in _strict_zip(decoded[SL_HANDLER], decoded[SL_TWIN]):
         if vb - SL_TWIN != va - SL_HANDLER or (fa is None) != (fb is None):
             fail(f"twin instruction boundaries differ at {vb:#x}")
         if fa is None or fa["bytes"] == fb["bytes"]:
@@ -1954,7 +1958,7 @@ def ar_run_case(m, c):
     out = m.add_region(AR_OUT_AT, AR_OUT_SIZE, c["out_fill"])
     ab = m.add_region(AR_ADDR_AT, AR_ADDR_SIZE, c["addr"] + bytes(AR_ADDR_SIZE - 20))
     fixed = [bytes(r) for r in (host, par, acct, crec, ab)]
-    for k, v in zip(AR_SAVED_REGS, AR_SAVED):
+    for k, v in _strict_zip(AR_SAVED_REGS, AR_SAVED):
         m.regs[k] = v
     if c["op"] == AR_LOADER_OP:
         m.regs[7], m.regs[6], m.regs[2], m.regs[1], m.regs[8] = (AR_OUT_AT, AR_INTERP_AT + AR_I_GASREC, AR_HOST_AT, AR_ADDR_AT,
@@ -2130,7 +2134,7 @@ def ar_hexs(b):
 def ar_static_evidence(image):
     starts = set(AR_BODIES.values()) | set(AR_LOADERS.values())
     fdes = fde_rows(image, starts)
-    for table, copy in zip(AR_OP_TABLES, (0, 1)):
+    for table, copy in _strict_zip(AR_OP_TABLES, (0, 1)):
         if image.relative.get(table + 8 * AR_SLOAD_OP) not in AR_SLOAD_BODIES:
             fail(f"opcode table {table:#x} is not anchored by the SLOAD slot")
         for op in AR_OPS:
@@ -2698,7 +2702,7 @@ def tw_snapshot(m, base):
 def tw_run_case(m, c):
     m.reset()
     calls, regions, arg, journal = tw_setup(m, c)
-    for k, v in zip((3, 12, 13, 14, 15, 5), TW_SAVED):
+    for k, v in _strict_zip((3, 12, 13, 14, 15, 5), TW_SAVED):
         m.regs[k] = v
     m.regs[7], m.regs[6], m.regs[2], m.regs[1] = TW_ARG_AT, TW_ARGS_AT, TW_ARGS_AT + 32, TW_ARGS_AT + 64
     got = {"calls": calls}
@@ -3451,7 +3455,7 @@ def ec_run_case(m, c):
     mo = m.add_region(EC_MEMOBJ_AT, EC_MEMOBJ_SIZE, ec_memobj_bytes(c, c["flag"]))
     mem = m.add_region(EC_MEM_AT, EC_MEM_SIZE, c["mem"])
     fixed = [bytes(r) for r in (host, par, acct, stk, vt, code0, clone)]
-    for k, v in zip(EC_SAVED_REGS, EC_SAVED):
+    for k, v in _strict_zip(EC_SAVED_REGS, EC_SAVED):
         m.regs[k] = v
     m.regs[7], m.regs[6] = EC_INTERP_AT, EC_HOST_AT
     try:
@@ -3673,7 +3677,7 @@ def ec_rip_target(f, va):
 def ec_static_evidence(image):
     starts = set(EC_BODIES.values())
     fdes = fde_rows(image, starts)
-    for table, copy in zip(EC_OP_TABLES, (0, 1)):
+    for table, copy in _strict_zip(EC_OP_TABLES, (0, 1)):
         if image.relative.get(table + 8 * EC_SLOAD_OP) not in EC_SLOAD_BODIES:
             fail(f"opcode table {table:#x} is not anchored by the SLOAD slot")
         if image.relative.get(table + 8 * EC_EXTCODECOPY) != EC_BODIES[copy]:

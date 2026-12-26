@@ -18,6 +18,10 @@ is never executed; allocator, memcpy, panics and the provider methods are stubbe
 recorded) and compares every case with one pure-Python reconstruction.  Negative controls show that wrong
 reconstructions and corrupted code bytes are detected.
 """
+
+
+def _strict_zip(*iterables):
+    return zip(*iterables, strict=True)
 import argparse
 import hashlib
 import json
@@ -538,7 +542,7 @@ def run_case(m, c):
     _check_case(c)
     m.reset()
     events = setup(m, c)
-    for k, v in zip(SAVED_REGS, SAVED):
+    for k, v in _strict_zip(SAVED_REGS, SAVED):
         m.regs[k] = v
     fam = c["family"]
     m.regs[7] = OUT_AT

@@ -36,6 +36,22 @@ This tool:
 4. proves that wrong reconstructions, corrupted images and out-of-range inputs are
    rejected.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_bin(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_bin() refuses bool packet integers")
+    return bin(value)
+
+
+def strict_isinstance_int(value):
+    return isinstance(value, int) and not isinstance(value, bool)
 import argparse
 import hashlib
 import json
@@ -127,7 +143,7 @@ class Image:
         self.by_name = {s['name']: s for s in self.secs}
         self.relative = {}
         rd = self.by_name['.rela.dyn']
-        for i in range(rd['size'] // 24):
+        for i in strict_range(rd['size'] // 24):
             off, info, add = struct.unpack_from('<QQq', data, rd['offset'] + i * 24)
             if info & 0xffffffff == 8:
                 self.relative[off] = add
@@ -153,7 +169,7 @@ class Image:
             raise Fault(f'{va:#x} is not a PLT jmp stub')
         slot = va + 6 + struct.unpack('<i', stub[2:])[0]
         rp = self.by_name['.rela.plt']
-        for i in range(rp['size'] // 24):
+        for i in strict_range(rp['size'] // 24):
             off, info, _ = struct.unpack_from('<QQq', self.data, rp['offset'] + i * 24)
             if off == slot and info & 0xffffffff == 7:
                 all_secs = sections(self.data)
@@ -203,7 +219,7 @@ class Image:
 
     def table(self, va, n):
         _require_fields(self, "data", "secs")
-        return [va + struct.unpack('<i', self.read(va + 4 * i, 4))[0] for i in range(n)]
+        return [va + struct.unpack('<i', self.read(va + 4 * i, 4))[0] for i in strict_range(n)]
 
 
 def fde_of(data, start):
@@ -462,7 +478,7 @@ def sweep(img, start, end):
 def reloc_name(img, slot):
     """('glob_dat', symbol) or ('relative', target) for a GOT slot, from .rela.dyn bytes."""
     rd = img.by_name['.rela.dyn']
-    for i in range(rd['size'] // 24):
+    for i in strict_range(rd['size'] // 24):
         off, info, add = struct.unpack_from('<QQq', img.data, rd['offset'] + i * 24)
         if off != slot:
             continue
@@ -695,7 +711,7 @@ class Machine:
         self.setup(c)
         pc = self.start
         try:
-            for _ in range(limit):
+            for _ in strict_range(limit):
                 ins = self.cache.get(pc)
                 if ins is None:
                     raise Fault(f'left the copy set or jumped into an instruction at {pc:#x}')
@@ -753,9 +769,9 @@ class Machine:
             if ln > 1 << 16:
                 raise Fault('collection too long')
             if t == 0x14:
-                return ('seq', cap, tuple(self.tree(p + 32 * i, budget) for i in range(ln)))
+                return ('seq', cap, tuple(self.tree(p + 32 * i, budget) for i in strict_range(ln)))
             return ('map', cap, tuple((self.tree(p + 64 * i, budget), self.tree(p + 64 * i + 32, budget))
-                                      for i in range(ln)))
+                                      for i in strict_range(ln)))
         return ('?', t)
 
     def new_block(self, n):
@@ -884,7 +900,7 @@ class Machine:
         r = res & m
         self.flags['z'] = int(r == 0)
         self.flags['s'] = r >> (w - 1) & 1
-        self.flags['p'] = int(bin(r & 0xFF).count('1') % 2 == 0)
+        self.flags['p'] = int(strict_bin(r & 0xFF).count('1') % 2 == 0)
         if kind == 'logic':
             self.flags['c'] = self.flags['o'] = 0
         elif kind == 'sub':
@@ -1361,7 +1377,7 @@ def doc_value(rng, depth):
         return b'\xcb' + rng.next().to_bytes(8, 'big')
     if k == 14:
         n = rng.below(6)
-        return bytes([0xa0 + n]) + bytes(97 + (rng.below(26)) for _ in range(n))
+        return bytes([0xa0 + n]) + bytes(97 + (rng.below(26)) for _ in strict_range(n))
     if k == 15:
         n = rng.below(5)
         return b'\xd9' + bytes([n]) + b'xyzwv'[:n]
@@ -1369,23 +1385,23 @@ def doc_value(rng, depth):
         return b'\xa3\xff\xfe\x41' if rng.below(2) else b'\xc4\x03\x01\x02\x03'
     if k == 17:
         n = rng.below(4)
-        return bytes([0xc5, 0, n]) + bytes(rng.below(256) for _ in range(n))
+        return bytes([0xc5, 0, n]) + bytes(rng.below(256) for _ in strict_range(n))
     if k == 18:
         sz = rng.below(5)
-        return bytes([0xd4 + sz, rng.below(256)]) + bytes(rng.below(256) for _ in range(1 << sz))
+        return bytes([0xd4 + sz, rng.below(256)]) + bytes(rng.below(256) for _ in strict_range(1 << sz))
     if k == 19:
         n = rng.below(4)
-        return bytes([0xc7, n, rng.below(256)]) + bytes(rng.below(256) for _ in range(n))
+        return bytes([0xc7, n, rng.below(256)]) + bytes(rng.below(256) for _ in strict_range(n))
     if k == 20:
         return b'\xc8\x00\x02\xfe\x09\x08'
     n = rng.below(4)
     form = rng.below(3)
     if k < 25:
         head = (bytes([0x90 + n]), b'\xdc' + n.to_bytes(2, 'big'), b'\xdd' + n.to_bytes(4, 'big'))[form]
-        return head + b''.join(doc_value(rng, depth - 1) for _ in range(n))
+        return head + b''.join(doc_value(rng, depth - 1) for _ in strict_range(n))
     head = (bytes([0x80 + n]), b'\xde' + n.to_bytes(2, 'big'), b'\xdf' + n.to_bytes(4, 'big'))[form]
     return head + b''.join(doc_value(rng, 0) if rng.below(3) else doc_value(rng, depth - 1)
-                           for _ in range(2 * n))
+                           for _ in strict_range(2 * n))
 
 
 DOCS = tuple(doc_value(Rng(i), 3) for i in range(1, 161))
@@ -1408,7 +1424,7 @@ def cases(copy):
     """Deterministic inputs: markers, peeked classes, nested documents with every cut, budgets, failing allocs."""
     k = 0
     for b in range(256):
-        for j in range(0, len(TAILS), 2 if b % 2 else 1):
+        for j in strict_range(0, len(TAILS), 2 if b % 2 else 1):
             k += 1
             yield case(bytes([b]) + TAILS[(j + copy) % len(TAILS)], None, DEPTHS[(k + b) % len(DEPTHS)])
     for flag in PEEK_FLAGS:
@@ -1417,7 +1433,7 @@ def cases(copy):
                 k += 1
                 yield case(t, (flag, d), DEPTHS[(k + flag) % len(DEPTHS)])
     for di, doc in enumerate(DOCS):
-        cuts = range(len(doc)) if len(doc) <= 40 else range(0, len(doc), 1 + len(doc) // 40)
+        cuts = strict_range(len(doc)) if len(doc) <= 40 else strict_range(0, len(doc), 1 + len(doc) // 40)
         yield case(doc)
         for p in cuts:
             yield case(doc[:p])
@@ -1471,7 +1487,7 @@ def run_case(m, c, eofs, variant=None):
 def events_text(ev):
     if type(ev) not in (list, tuple):
         raise ValueError('events_text requires exact list/tuple ev')
-    return ';'.join(','.join(hx(x) if isinstance(x, int) else (doc_text(x) if isinstance(x, tuple) else str(x))
+    return ';'.join(','.join(hx(x) if strict_isinstance_int(x) else (doc_text(x) if isinstance(x, tuple) else str(x))
                              for x in e) for e in ev) or '-'
 
 

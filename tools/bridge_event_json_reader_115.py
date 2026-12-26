@@ -29,6 +29,12 @@ Only the standard library, the repository's shared ELF/unwind parsers and the
 merged margin-mode, JSON-reader and event-name tools are used.  The capture is
 never executed and no external program is invoked.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
 import argparse
 import bisect
 import hashlib
@@ -108,7 +114,7 @@ class EvPatched(ev.Image):
 
     def read(self, va, n):
         out = bytearray(super().read(va, n))
-        for k in range(n):
+        for k in strict_range(n):
             if va + k in self.patches:
                 out[k] = self.patches[va + k]
         return bytes(out)
@@ -139,7 +145,7 @@ class VisitorBinding:
 def make_visit_stub(vis, vimage, counter):
     def stub(machine, args):
         out, ptr, ln = args[0], args[1], args[2]
-        text = bytes(machine.load(ptr + k, 1) for k in range(ln))
+        text = bytes(machine.load(ptr + k, 1) for k in strict_range(ln))
         got, m = vis.run(vimage, text)
         counter[0] += 1
         if got[0] == 'ok':
@@ -147,7 +153,7 @@ def make_visit_stub(vis, vimage, counter):
             machine.store(out + 1, got[1], 1)
         else:
             site, key, cargs = m.calls[-1]
-            shown = bytes(m.load(cargs[0] + k, 1) for k in range(cargs[1]))
+            shown = bytes(m.load(cargs[0] + k, 1) for k in strict_range(cargs[1]))
             machine.events.append(('unknown', shown, cargs[2], cargs[3]))
             machine.store(out, 1, 1)
             machine.store(out + 8, ERR_VIS | ln, 8)
@@ -331,7 +337,7 @@ def case_inputs(kind):
             add(b' \n"' + name + b'"' + tail)
     for name in NAMES:
         full = b' "' + name + b'" \t:'
-        for pos in range(len(full) + 3):
+        for pos in strict_range(len(full) + 3):
             add(full, pos)
     for lit in (b'"\\u0044eposit"', b'"Deposi\\/t"', b'"Deposit\\"', b'"\\u00zz"', b'"\\n"', b'"\\x"', b'"\\u0100"',
                 b'"a\x01b"', b'"Requested\\u0057ithdrawal"', b'"\\u0046inalizedWithdrawal"', b'"\\\\"', b'"\\', b'"\\u00',

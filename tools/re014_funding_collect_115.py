@@ -19,6 +19,18 @@ No objdump or readelf output is parsed and the binary is never executed. Standar
     python3 tools/re014_funding_collect_115.py --out <dir>
 """
 
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_abs(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_abs() refuses bool packet integers")
+    return abs(value)
+
 import argparse
 import collections
 import hashlib
@@ -73,7 +85,7 @@ NODE = 0xD0
 def words(n, seed):
     state = seed & MASK[8]
     out = []
-    for _ in range(n):
+    for _ in strict_range(n):
         state = (state * 6364136223846793005 + 1442695040888963407) & MASK[8]
         out.append(state)
     return out
@@ -151,7 +163,7 @@ def premium_of(case, ident):
 def model_fold(case, variant=None):
     """Predicted (outcome, log) of the sequential fold; `variant` names one deliberately wrong reading."""
     _require_fields(case, *Case.__slots__)
-    log, items = [], [(sentinel_word(i), i & 1, sentinel_word(100 + i)) for i in range(case.len0)]
+    log, items = [], [(sentinel_word(i), i & 1, sentinel_word(100 + i)) for i in strict_range(case.len0)]
     cap = case.cap
     for ident in case.ids:
         if (ident in case.members) != (variant == "skip_non_members"):
@@ -176,7 +188,7 @@ def model_fold(case, variant=None):
 
 
 def chain(label, caps):
-    return [("node", label, i) for i in range(len(caps))]
+    return [("node", label, i) for i in strict_range(len(caps))]
 
 
 def free_chain(label, caps):
@@ -418,7 +430,7 @@ class Harness:
         mem.write(VECA + 0x10, 8, case.len_a)
         mem.write(VECB + 8, 8, rows_b)
         mem.write(VECB + 0x10, 8, case.len_b)
-        for index in range(min(case.len_b, len(case.oracles))):
+        for index in strict_range(min(case.len_b, len(case.oracles))):
             mem.write(rows_b + ROW_B * index, 8, case.oracles[index])
         for field, value in ((0, SETOBJ), (8, VECA), (0x10, ARG1), (0x18, VECB), (0x20, ARG2)):
             mem.write(CTX + field, 8, value)
@@ -435,13 +447,13 @@ class Harness:
 
     def read_items(self, ptr, count):
         mem = self.machine.memory
-        return tuple((mem.read(ptr + 24 * i, 8), mem.read(ptr + 24 * i + 8, 8), mem.read(ptr + 24 * i + 16, 8)) for i in range(count))
+        return tuple((mem.read(ptr + 24 * i, 8), mem.read(ptr + 24 * i + 8, 8), mem.read(ptr + 24 * i + 16, 8)) for i in strict_range(count))
 
     def drive_fold(self, case):
         m, mem = self.machine, self.machine.memory
         self.prepare(case)
         buffer = self.arena.alloc(24 * max(1, case.cap) + 16)
-        for index in range(case.len0):
+        for index in strict_range(case.len0):
             for part, value in enumerate((sentinel_word(index), index & 1, sentinel_word(100 + index))):
                 mem.write(buffer + 24 * index + 8 * part, 8, value)
         for index, value in enumerate((case.cap, buffer, case.len0, CTX)):
@@ -521,14 +533,14 @@ def make_cases(count, seed=0xF00D5EED):
     def draw(n):
         return next(stream) % n
 
-    for index in range(count):
+    for index in strict_range(count):
         kind = ("fold", "bridge", "bridge")[index % 3]
         len_a = 1 + draw(9)
         len_b = len_a if draw(8) else 1 + draw(9)
         nids = draw(7) if kind == "fold" else draw(9)
         ids = []
         members = set()
-        for _ in range(nids):
+        for _ in strict_range(nids):
             local = draw(len_a + (2 if draw(14) == 0 else 0))
             ident = draw(40) * 10000 + local
             ids.append(ident)
@@ -536,9 +548,9 @@ def make_cases(count, seed=0xF00D5EED):
                 members.add(ident)
         if draw(5) == 0 and ids:
             members.add(ids[0] + 10000 * 50)
-        for _ in range(draw(12) if members else 0):
+        for _ in strict_range(draw(12) if members else 0):
             members.add(draw(60) * 10000 + draw(9))
-        oracles = [next(stream) if draw(4) else (0x7FF8000000000000 | draw(5)) for _ in range(max(len_a, len_b, 10000 if False else 1))]
+        oracles = [next(stream) if draw(4) else (0x7FF8000000000000 | draw(5)) for _ in strict_range(max(len_a, len_b, 10000 if False else 1))]
         height = 0 if len(members) <= 11 and draw(3) else 1 + draw(3)
         if len(members) > 11 and height == 0:
             height = 1
@@ -557,8 +569,8 @@ def make_cases(count, seed=0xF00D5EED):
             case.splits = draw(4)
             case.nthreads = draw(5)
             case.worker = draw(2)
-            case.left = [draw(3) * 2 for _ in range(draw(4))]
-            case.right = [draw(3) * 2 for _ in range(draw(4))]
+            case.left = [draw(3) * 2 for _ in strict_range(draw(4))]
+            case.right = [draw(3) * 2 for _ in strict_range(draw(4))]
             case.lens = (draw(50), draw(50))
             case.weird = draw(9) == 0
         yield case
@@ -625,7 +637,7 @@ def mutants_of(image, reached, entry):
         if row.imm_at is not None and row.imm_size in (1, 4) and row.op not in ("call", "jmp"):
             out.append((row.va, "immediate", row.va + row.imm_at, data[row.imm_at], data[row.imm_at] ^ 1))
         for operand in (row.a, row.b):
-            if operand and operand[0] == "m" and operand[1] is not None and 0x10 <= abs(operand[4]) < 0x200:
+            if operand and operand[0] == "m" and operand[1] is not None and 0x10 <= strict_abs(operand[4]) < 0x200:
                 disp = operand[4]
                 packed = struct.pack("<b", disp) if -128 <= disp <= 127 else struct.pack("<i", disp)
                 spot = bytes(data).find(packed)
@@ -797,7 +809,7 @@ def scan_call_sites(image):
     start, code = image.text_bytes()
     slots = {SLOT_PREMIUM: "premium"}
     out = []
-    for index in range(len(code) - 6):
+    for index in strict_range(len(code) - 6):
         if code[index] == 0xFF and code[index + 1] == 0x15:
             target = start + index + 6 + struct.unpack_from("<i", code, index + 2)[0]
             if target in slots:

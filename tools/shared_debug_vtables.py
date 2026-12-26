@@ -62,6 +62,12 @@ research/work-items/RE-005-node115-shared-debug-vtables/.
 
 from __future__ import annotations
 
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
 import hashlib
 import json
 import re
@@ -281,7 +287,7 @@ def relocations(data: bytes) -> dict:
     for name in (".rela.dyn", ".rela.plt"):
         rela = secs[name]
         blob = data[rela["offset"]:rela["offset"] + rela["size"]]
-        for off in range(0, len(blob), 24):
+        for off in strict_range(0, len(blob), 24):
             addr, info, addend = struct.unpack_from("<QQq", blob, off)
             rtype = info & 0xFFFFFFFF
             counts["total"] += 1
@@ -322,8 +328,7 @@ def is_header(rel: dict, data: bytes, fdes: dict, va: int) -> bool:
 
 def header_bases(rel: dict, data: bytes, fdes: dict) -> list[int]:
     sec = next(s for s in sections(data) if s["name"] == ".data.rel.ro")
-    return [va for va in range(sec["address"],
-                               sec["address"] + sec["size"], 8)
+    return [va for va in strict_range(sec["address"], sec["address"] + sec["size"], 8)
             if is_header(rel, data, fdes, va)]
 
 
@@ -353,7 +358,7 @@ def extent_of(rel: dict, data: bytes, fdes: dict, bases: list[int],
 
 def slots_of(rel: dict, data: bytes, base: int, extent: int) -> list[dict]:
     out = []
-    for off in range(0x18, extent, 8):
+    for off in strict_range(0x18, extent, 8):
         kind, val = cell(rel, data, base + off)
         out.append({"offset": hx(off), "kind": kind, "target": hx(val)})
     return out

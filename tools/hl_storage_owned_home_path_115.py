@@ -8,6 +8,10 @@ evidence writers. The binary is never executed.
     python3 tools/hl_storage_owned_home_path_115.py --out research/work-items/RE-009-owned-db-home-path-scan-115
 """
 
+
+def _strict_zip(*iterables):
+    return zip(*iterables, strict=True)
+
 import bisect
 import hashlib
 import math
@@ -2358,9 +2362,9 @@ def main(argv=None):
     write_tsv(out / "controls.tsv", ("va", "byte", "new", "kind", "function", "detected", "reason", "case"), control_lines)
     reasons = [equivalent_reason(p, by_va) for p in equivalent]
     write_tsv(out / "equivalent-mutants.tsv", ("va", "byte", "new", "kind", "reason"),
-              [(hex(p[0]), p[1], hex(p[2]), p[3], r) for p, r in zip(equivalent, reasons)])
+              [(hex(p[0]), p[1], hex(p[2]), p[3], r) for p, r in _strict_zip(equivalent, reasons)])
     if "unclassified" in reasons:
-        raise EvidenceError("unclassified undetected mutants: %s" % [hex(p[0]) for p, r in zip(equivalent, reasons) if r == "unclassified"])
+        raise EvidenceError("unclassified undetected mutants: %s" % [hex(p[0]) for p, r in _strict_zip(equivalent, reasons) if r == "unclassified"])
     measure = dict(cases=total, negative_controls=len(mutants), negative_detected=detected, equivalent=len(equivalent))
     (out / "measure.json").write_text(json.dumps(measure, indent=1, sort_keys=True) + "\n")
     summary = dict(binary_sha256=SHA256, constants=consts, functions={hex(s): n for s, n in FUNCTIONS}, box_size=BOX_SIZE,

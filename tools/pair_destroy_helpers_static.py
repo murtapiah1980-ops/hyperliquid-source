@@ -49,6 +49,18 @@ itself is the header), where the other three callers pass
 record +0x18.  Static evidence only; no captured code is
 executed.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
 import argparse
 import bisect
 import hashlib
@@ -352,7 +364,7 @@ def _slot_call(data, site, slot, label):
 def _relocations(data):
     s = next(s for s in sections(data) if s['name'] == '.rela.dyn')
     out = {}
-    for off in range(s['offset'], s['offset'] + s['size'], 24):
+    for off in strict_range(s['offset'], s['offset'] + s['size'], 24):
         offset, info, addend = struct.unpack_from('<QQq', data, off)
         out[offset] = {'type': info & 0xffffffff,
                        'symbol': info >> 32, 'addend': addend}
@@ -362,9 +374,9 @@ def _relocations(data):
 def slot_bindings(data):
     rel = _relocations(data)
     entry = rel[DEALLOC_SLOT]
-    return {'dealloc': {'slot': hex(DEALLOC_SLOT),
+    return {'dealloc': {'slot': strict_hex(DEALLOC_SLOT),
                         'type': entry['type'],
-                        'addend': hex(entry['addend'])}}
+                        'addend': strict_hex(entry['addend'])}}
 
 
 def _objdump(path, start, end):
@@ -417,19 +429,15 @@ def _pair_shape(data):
         require(masked_a == masked_b and kind_a == kind_b,
                 f'pair-destroy shape diverged at offset {off:#x}')
         if raw_a != raw_b:
-            row = {'offset': hex(off), 'kind': kind_a,
+            row = {'offset': strict_hex(off), 'kind': kind_a,
                    'a_bytes': raw_a.hex(), 'b_bytes': raw_b.hex()}
             if kind_a == 'rel32' and raw_a[:1] == b'\xe8':
-                row['a_target'] = hex(
-                    a0 + off + 5 + struct.unpack('<i', raw_a[1:])[0])
-                row['b_target'] = hex(
-                    b0 + off + 5 + struct.unpack('<i', raw_b[1:])[0])
+                row['a_target'] = strict_hex(a0 + off + 5 + struct.unpack('<i', raw_a[1:])[0])
+                row['b_target'] = strict_hex(b0 + off + 5 + struct.unpack('<i', raw_b[1:])[0])
             if kind_a == 'ripdisp32':
-                row['a_target'] = hex(
-                    a0 + off + len(raw_a)
+                row['a_target'] = strict_hex(a0 + off + len(raw_a)
                     + struct.unpack('<i', raw_a[-4:])[0])
-                row['b_target'] = hex(
-                    b0 + off + len(raw_b)
+                row['b_target'] = strict_hex(b0 + off + len(raw_b)
                     + struct.unpack('<i', raw_b[-4:])[0])
             differences.append(row)
     return {'a': 'vec_a_pair_destroy', 'b': 'reader_pair_destroy',
@@ -462,11 +470,11 @@ def transfer_census(data):
                     if j >= 0:
                         f = by_start[starts[j]]
                         if f['start'] <= base + i < f['end']:
-                            owner = [hex(f['start']), hex(f['end'])]
+                            owner = [strict_hex(f['start']), strict_hex(f['end'])]
                     found[wanted[target]][kind].append(
-                        {'site': hex(base + i), 'owner_fde': owner})
+                        {'site': strict_hex(base + i), 'owner_fde': owner})
             i = raw.find(opcode, i + 1)
-    return {name: {'target': hex(CENSUS_TARGETS[name]),
+    return {name: {'target': strict_hex(CENSUS_TARGETS[name]),
                    'call_sites': [r['site'] for r in rows['calls']],
                    'call_rows': rows['calls'],
                    'jmp_sites': [r['site'] for r in rows['jmps']]}
@@ -475,7 +483,7 @@ def transfer_census(data):
 
 def analyze(data):
     bindings = slot_bindings(data)
-    if bindings['dealloc'] != {'slot': hex(DEALLOC_SLOT), 'type': 8,
+    if bindings['dealloc'] != {'slot': strict_hex(DEALLOC_SLOT), 'type': 8,
                                 'addend': '0x635de30'}:
         raise ValueError('dealloc slot binding changed')
     for role, table in PIN_TABLES.items():
@@ -512,10 +520,10 @@ def analyze(data):
         for kind in ['fde', 'cie']:
             va = fdes[(a, b)][kind]
             n = struct.unpack('<I', read(data, va, 4)[1])[0] + 4
-            records[kind] = {'va': hex(va),
+            records[kind] = {'va': strict_hex(va),
                              'bytes_hex': read(data, va, n)[1].hex()}
-        return {'role': role, 'start': hex(a), 'end': hex(b),
-                'file_offset': hex(offset), 'bytes': b - a,
+        return {'role': role, 'start': strict_hex(a), 'end': strict_hex(b),
+                'file_offset': strict_hex(offset), 'bytes': b - a,
                 'sha256': digest, 'frames': records}
 
     owners = [frame_records(a, b, sha, role)

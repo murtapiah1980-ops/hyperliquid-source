@@ -17,6 +17,18 @@ external programs, the binary is never executed) and compares every case with on
 pure-Python reconstruction (foldhash + SSE2 hashbrown probing).  Negative controls show
 that wrong reconstructions and corrupted code bytes are detected.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_bin(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_bin() refuses bool packet integers")
+    return bin(value)
 import argparse
 import hashlib
 import json
@@ -83,7 +95,7 @@ class Image:
                        if s["type"] != 8 and s["address"] and s["size"]]
         rela = next(s for s in self.secs if s["name"] == ".rela.dyn")
         self.relative, self.imports = {}, {}
-        for pos in range(rela["offset"], rela["offset"] + rela["size"], 24):
+        for pos in strict_range(rela["offset"], rela["offset"] + rela["size"], 24):
             where, info, addend = struct.unpack_from("<QQq", data, pos)
             if info & 0xffffffff == 8:
                 self.relative[where] = addend & M64
@@ -428,7 +440,7 @@ class Machine:
     def flags_logic(self, res, size):
         res &= (1 << size) - 1
         self.zf, self.sf, self.cf, self.of = res == 0, bool(res >> (size - 1)), False, False
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
         return res
 
     def flags_add(self, a, b, size):
@@ -438,7 +450,7 @@ class Machine:
         hb = size - 1
         self.of = ((a >> hb) & 1) == ((b >> hb) & 1) and (res >> hb) != ((a >> hb) & 1)
         self.zf, self.sf = res == 0, bool(res >> hb)
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
         return res
 
     def flags_adc(self, a, b, size):
@@ -448,7 +460,7 @@ class Machine:
         hb = size - 1
         self.of = ((a >> hb) & 1) == ((b >> hb) & 1) and (res >> hb) != ((a >> hb) & 1)
         self.zf, self.sf = res == 0, bool(res >> hb)
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
         return res
 
     def flags_sbb(self, a, b, size):
@@ -458,7 +470,7 @@ class Machine:
         hb = size - 1
         self.of = ((a >> hb) & 1) != ((b >> hb) & 1) and (res >> hb) != ((a >> hb) & 1)
         self.zf, self.sf = res == 0, bool(res >> hb)
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
         return res
 
     def flags_sub(self, a, b, size):
@@ -467,7 +479,7 @@ class Machine:
         hb = size - 1
         self.of = ((a >> hb) & 1) != ((b >> hb) & 1) and (res >> hb) != ((a >> hb) & 1)
         self.zf, self.sf = res == 0, bool(res >> hb)
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
         return res
 
     def cond(self, code, va):
@@ -1286,10 +1298,10 @@ def read_table(m, at, size, inner):
     static = ctrl == EMPTY_CTRL
     if mask > 0x10000:
         fail("table mask out of range")
-    cb = bytes(m.load(ctrl + k, 1) for k in range(16 if static else mask + 1 + 16))
+    cb = bytes(m.load(ctrl + k, 1) for k in strict_range(16 if static else mask + 1 + 16))
     rows = []
     if not static:
-        for i in range(mask + 1):
+        for i in strict_range(mask + 1):
             if cb[i] < 0x80:
                 b = ctrl - (i + 1) * size
                 if inner:
@@ -1297,7 +1309,7 @@ def read_table(m, at, size, inner):
                     pad = bytes(m.load(b + 20 + k, 1) for k in range(4))
                     rows.append((i, (addr, pad, read_table(m, b + 0x18, 32, False))))
                 else:
-                    rows.append((i, bytes(m.load(b + k, 1) for k in range(size))))
+                    rows.append((i, bytes(m.load(b + k, 1) for k in strict_range(size))))
     return (mask, gl, items, seed, cb, static, tuple(rows))
 
 
@@ -1305,7 +1317,7 @@ def table_payloads(m, at, size):
     ctrl, mask = m.load(at, 8), m.load(at + 8, 8)
     if ctrl == EMPTY_CTRL:
         return []
-    return [(i, ctrl - (i + 1) * size) for i in range(mask + 1) if m.load(ctrl + i, 1) < 0x80]
+    return [(i, ctrl - (i + 1) * size) for i in strict_range(mask + 1) if m.load(ctrl + i, 1) < 0x80]
 
 
 def make_reserve(m, heap, size, events, kind, g_at):
@@ -1324,13 +1336,13 @@ def make_reserve(m, heap, size, events, kind, g_at):
         model = Table(size, seed)
         model.mask, model.ctrl = buckets - 1, bytearray(b"\xff" * (buckets + 16))
         for _, b in table_payloads(mc, t, size):
-            payload = bytes(mc.load(b + k, 1) for k in range(size))
+            payload = bytes(mc.load(b + k, 1) for k in strict_range(size))
             h = hash_addr(payload[:20], seed, g[0]) if size == 64 else hash_u256(payload, seed, g)
             i = model.insert_slot(h)
             model.set_ctrl(i, h >> 57)
-            for k in range(size):
+            for k in strict_range(size):
                 mc.store(ctrl - (i + 1) * size + k, 1, payload[k])
-        for k in range(buckets + 16):
+        for k in strict_range(buckets + 16):
             mc.store(ctrl + k, 1, model.ctrl[k])
         mc.store(t, 8, ctrl)
         mc.store(t + 8, 8, buckets - 1)
@@ -1483,10 +1495,10 @@ def rand_word(s):
 
 def make_loader_case(s, n_items, addr_pool, key_pool, max_keys, state=2):
     items = []
-    for _ in range(n_items):
+    for _ in strict_range(n_items):
         addr = s.pick(addr_pool)
         nk = s.below(max_keys + 1)
-        items.append((addr, [s.pick(key_pool) for _ in range(nk)]))
+        items.append((addr, [s.pick(key_pool) for _ in strict_range(nk)]))
     ctx = bytearray(s.take(CTX_SIZE))
     return {"ctx": bytes(ctx), "items": items, "tls": rand_word(s), "frame": STACK_TOP - 0x2000 - 16 * s.below(256),
             "seeds": [rand_word(s) for _ in range(6)], "init_seeds": [rand_word(s) for _ in range(6)],
@@ -1518,8 +1530,8 @@ def loader_cases():
         elif kind == 4:  # special byte patterns
             c = make_loader_case(s, 1 + s.below(6), special, kspecial, 4)
         else:
-            c = make_loader_case(s, s.below(14), [s.take(20) for _ in range(1 + s.below(12))],
-                                 [s.take(32) for _ in range(1 + s.below(30))], s.below(9))
+            c = make_loader_case(s, s.below(14), [s.take(20) for _ in strict_range(1 + s.below(12))],
+                                 [s.take(32) for _ in strict_range(1 + s.below(30))], s.below(9))
         if s.below(16) == 0:
             c["state"] = s.pick([0, 1, 3])
         out.append(c)
@@ -1539,7 +1551,7 @@ def direct_cases():
         for _ in range(2):
             out.append({"fn": "write", "data": s.take(32), "g": [rand_word(s) for _ in range(6)],
                         "state": (rand_word(s), rand_word(s), rand_word(s), ln)})
-    for _ in range(U256_TOTAL):
+    for _ in strict_range(U256_TOTAL):
         out.append({"fn": "u256", "data": s.take(32), "seed": rand_word(s), "g": [rand_word(s) for _ in range(6)]})
     return out
 

@@ -1,5 +1,17 @@
 #!/usr/bin/env python3
 """Inventory the 92-way action-wire variant dispatcher in node #115."""
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
 import argparse
 import csv
 import hashlib
@@ -39,7 +51,7 @@ def load(path):
     if rela is None or rela['size'] % 24:
         raise ValueError('unsupported .rela.dyn')
     relocs = {}
-    for off in range(rela['offset'], rela['offset'] + rela['size'], 24):
+    for off in strict_range(rela['offset'], rela['offset'] + rela['size'], 24):
         where, info, addend = struct.unpack_from('<QQq', data, off)
         if info & 0xffffffff == 8:
             relocs[where] = addend & ((1 << 64) - 1)
@@ -78,10 +90,10 @@ def check_arm_classes(rows):
             value = int(text, 16)
         except ValueError:
             return False
-        return text == hex(value) and START <= value < END
+        return text == strict_hex(value) and START <= value < END
 
     if len(rows) != COUNT or len({r[2] for r in rows}) != COUNT or any(
-            r[0] != i or r[1] != hex(TAG_BASE + i)
+            r[0] != i or r[1] != strict_hex(TAG_BASE + i)
             or not _target_va(r[2])
             or len(r[4]) != 24
             or any(c not in '0123456789abcdef' for c in r[4])
@@ -115,7 +127,7 @@ def generate(path, out):
         raise ValueError('dispatch table/jump sequence changed')
     rows = []
     targets = []
-    for i in range(COUNT):
+    for i in strict_range(COUNT):
         rel = struct.unpack('<i', read(TABLE + 4*i, 4))[0]
         target = TABLE + rel
         if not START <= target < END:
@@ -123,7 +135,7 @@ def generate(path, out):
         targets.append(target)
         head = read(target, 64)
         call = None
-        for pos in range(len(head)-6):
+        for pos in strict_range(len(head)-6):
             if head[pos:pos+2] == b'\xff\x15':
                 disp = struct.unpack_from('<i', head, pos+2)[0]
                 slot = target + pos + 6 + disp
@@ -140,7 +152,7 @@ def generate(path, out):
         else:
             kind = 'other-prefix'
             site_s = slot_s = method_s = ''
-        rows.append([i, hex(TAG_BASE+i), hex(target), kind,
+        rows.append([i, strict_hex(TAG_BASE+i), strict_hex(target), kind,
                      read(target, 12).hex(), site_s, slot_s, method_s])
     if len(set(targets)) != COUNT:
         raise ValueError('dispatch table targets are not unique')
@@ -150,9 +162,9 @@ def generate(path, out):
         w = csv.writer(f, delimiter='\t', lineterminator='\n')
         w.writerow(['index','tag_value','target_va','observed_arm_class','target_prefix_12_bytes_hex','call_site_va','got_slot_va','relative_relocation_addend_va'])
         w.writerows(rows)
-    summary = {'binary_sha256': DIGEST, 'fde_extent_va': [hex(START), hex(END)],
-               'table_va': hex(TABLE), 'tag_values': [hex(TAG_BASE), hex(TAG_BASE+COUNT-1)],
-               'default_index_from_dispatch_bytes': hex(DEFAULT), 'entries': COUNT,
+    summary = {'binary_sha256': DIGEST, 'fde_extent_va': [strict_hex(START), strict_hex(END)],
+               'table_va': strict_hex(TABLE), 'tag_values': [strict_hex(TAG_BASE), strict_hex(TAG_BASE+COUNT-1)],
+               'default_index_from_dispatch_bytes': strict_hex(DEFAULT), 'entries': COUNT,
                'unique_targets': len(set(targets)), 'indirect_call_arms': call_arms,
                'zero_byte_local_prefix_arms': zero_arms,
                'other_prefix_arms': other_arms,

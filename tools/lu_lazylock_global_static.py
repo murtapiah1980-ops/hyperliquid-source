@@ -46,6 +46,22 @@ guess. Whether the dispatcher that reaches wrapper a ever
 selects its kind-1 arm at run time was already left open by
 PR #2969 and stays open here.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
+
+
+def strict_isinstance_int(value):
+    return isinstance(value, int) and not isinstance(value, bool)
 import argparse
 import hashlib
 import json
@@ -282,7 +298,7 @@ def relocations(data):
     require(sec is not None, 'missing.rela.dyn section')
     require(sec['size'] % 24 == 0, 'truncated.rela.dyn section')
     out = {}
-    for off in range(sec['offset'], sec['offset'] + sec['size'], 24):
+    for off in strict_range(sec['offset'], sec['offset'] + sec['size'], 24):
         r_off, r_info, r_add = struct.unpack_from('<QQq', data, off)
         rtype = r_info & 0xffffffff
         sym = r_info >> 32
@@ -304,7 +320,7 @@ def decode_location(data, by_offset, va):
     flen = word(data, va + 8)
     line, col = struct.unpack('<II', read(data, va + 0x10, 8)[1])
     path = read(data, fptr, flen)[1].decode()
-    return {'static': hex(va), 'file': path, 'line': line,
+    return {'static': strict_hex(va), 'file': path, 'line': line,
             'column': col}
 
 
@@ -318,20 +334,20 @@ def static_records(data, by_offset):
             'cell file bytes are not all zero')
     require(state == 3, 'once state file value is not INCOMPLETE(3)')
     require(tail == 0, 'dword after the once state is not zero')
-    touching = {hex(k): (v[0], hex(v[1]) if isinstance(v[1], int)
+    touching = {strict_hex(k): (v[0], strict_hex(v[1]) if strict_isinstance_int(v[1])
                          else v[1])
                 for k, v in by_offset.items()
                 if CELL <= k < RANGE_HI}
-    require(touching == {hex(CELL): ('RELATIVE', hex(INIT_FN))},
+    require(touching == {strict_hex(CELL): ('RELATIVE', strict_hex(INIT_FN))},
             'relocations touching the cell/state range changed')
     return {
-     'cell': hex(CELL), 'cell_bytes': '0x18',
+     'cell': strict_hex(CELL), 'cell_bytes': '0x18',
      'cell_file_value': 'all zero (the fn pointer slot is filled '
                         'by the deposit relocation at load)',
-     'deposit_relocation': {'offset': hex(CELL),
+     'deposit_relocation': {'offset': strict_hex(CELL),
                             'kind': 'RELATIVE',
-                            'addend': hex(INIT_FN)},
-     'once_state': hex(ONCE), 'once_state_file_value': state,
+                            'addend': strict_hex(INIT_FN)},
+     'once_state': strict_hex(ONCE), 'once_state_file_value': state,
      'once_state_encoding': {'0': 'COMPLETED', '1': 'RUNNING',
                              '2': 'POISONED', '3': 'INCOMPLETE',
                              'bit 0x4': 'futex waiter flag'},
@@ -362,27 +378,27 @@ def slot_records(data, by_offset):
         kind, val = by_offset[slot]
         require(kind == 'RELATIVE' and val == target,
                 f'slot {slot:#x} resolution changed')
-        out[hex(slot)] = {'kind': kind, 'target': hex(val)}
+        out[strict_hex(slot)] = {'kind': kind, 'target': strict_hex(val)}
     wake = by_offset[0x64e06b8]
     out[hex(0x64e06b8)] = {'kind': wake[0],
-                           'target': (hex(wake[1])
-                                      if isinstance(wake[1], int)
+                           'target': (strict_hex(wake[1])
+                                      if strict_isinstance_int(wake[1])
                                       else wake[1]),
                            'role': 'futex wake slot called by the '
                                    'sys once body'}
-    vt = {'base': hex(VTABLE),
-          'drop_in_place': hex(resolved_word(data, by_offset,
+    vt = {'base': strict_hex(VTABLE),
+          'drop_in_place': strict_hex(resolved_word(data, by_offset,
                                              VTABLE)),
           'size': word(data, VTABLE + 8),
           'align': word(data, VTABLE + 0x10),
-          'call_once': hex(resolved_word(data, by_offset,
+          'call_once': strict_hex(resolved_word(data, by_offset,
                                          VTABLE + 0x18)),
-          'call_mut': hex(resolved_word(data, by_offset,
+          'call_mut': strict_hex(resolved_word(data, by_offset,
                                         VTABLE + 0x20))}
     require(vt['size'] == 8 and vt['align'] == 8,
             'closure vtable size/align changed')
-    require(vt['call_once'] == hex(OWNERS['shim_once'][0])
-            and vt['call_mut'] == hex(OWNERS['shim_mut'][0]),
+    require(vt['call_once'] == strict_hex(OWNERS['shim_once'][0])
+            and vt['call_mut'] == strict_hex(OWNERS['shim_mut'][0]),
             'closure vtable shim entries changed')
     out['closure_vtable'] = vt
     return out
@@ -428,7 +444,7 @@ def check_pins(data):
     for va, hx, meaning in PINS:
         got = read(data, va, len(hx) // 2)[1].hex()
         require(got == hx, f'byte pin at {va:#x} changed')
-        out.append({'va': hex(va), 'bytes': hx, 'meaning': meaning})
+        out.append({'va': strict_hex(va), 'bytes': hx, 'meaning': meaning})
     return out
 
 
@@ -452,25 +468,25 @@ def init_fn_calls(data, by_offset):
     for va in vas:
         raw = ins[va]
         if raw[0] == 0xe8 and len(raw) == 5:
-            rel32.append({'site': hex(va),
-                          'target': hex(va + 5 + struct.unpack(
+            rel32.append({'site': strict_hex(va),
+                          'target': strict_hex(va + 5 + struct.unpack(
                            '<i', raw[1:5])[0])})
         elif raw[:2] == b'\xff\x15' and len(raw) == 6:
             slot = va + 6 + struct.unpack('<i', raw[2:6])[0]
             kind, val = by_offset.get(slot, (None, None))
-            slots.append({'site': hex(va), 'slot': hex(slot),
-                          'target': (hex(val) if isinstance(val, int)
+            slots.append({'site': strict_hex(va), 'slot': strict_hex(slot),
+                          'target': (strict_hex(val) if strict_isinstance_int(val)
                                      else val)})
     targets = {r['target'] for r in rel32}
     slot_targets = {s['target'] for s in slots}
-    require(hex(BUILDER) not in targets
-            and hex(CFG_CTOR) not in targets,
+    require(strict_hex(BUILDER) not in targets
+            and strict_hex(CFG_CTOR) not in targets,
             'initializer calls the builder or cfg ctor directly')
-    require(hex(BUILDER_SLOT) not in {s['slot'] for s in slots},
+    require(strict_hex(BUILDER_SLOT) not in {s['slot'] for s in slots},
             'initializer calls through the builder slot')
     return {'rel32_calls': rel32, 'slot_calls': slots,
-            'never_calls': [hex(BUILDER), hex(CFG_CTOR),
-                            'builder slot ' + hex(BUILDER_SLOT)]}
+            'never_calls': [strict_hex(BUILDER), strict_hex(CFG_CTOR),
+                            'builder slot ' + strict_hex(BUILDER_SLOT)]}
 
 
 def text_census(data):
@@ -515,7 +531,7 @@ def text_census(data):
             features.setdefault(body, set()).add(name)
 
     n = len(tb)
-    for i in range(n - 6):
+    for i in strict_range(n - 6):
         b = tb[i]
         if b == 0xe8 or b == 0xe9:
             t = tbase + i + 5 + unpack('<i', tb, i + 1)[0]
@@ -554,18 +570,18 @@ def text_census(data):
     value_load_bodies = set()
     wrapper_hits = []
     for fva, target, op in range_hits:
-        key = (hex(target), hex(op))
+        key = (strict_hex(target), strict_hex(op))
         by_target_op[key] = by_target_op.get(key, 0) + 1
         if target in (CELL + 8, CELL + 0x10):
             value_load_bodies.add(containing(fva))
         if containing(fva) == OWNERS['wrapper_a'][0]:
-            wrapper_hits.append({'field': hex(fva),
-                                 'target': hex(target),
-                                 'opcode': hex(op)})
+            wrapper_hits.append({'field': strict_hex(fva),
+                                 'target': strict_hex(target),
+                                 'opcode': strict_hex(op)})
     require({(k[0], k[1]): v for k, v in by_target_op.items()} == {
-     (hex(CELL), '0x8d'): 569, (hex(ONCE), '0x8b'): 572,
-     (hex(ONCE), '0x8d'): 568, (hex(CELL + 8), '0x8b'): 2,
-     (hex(CELL + 0x10), '0x8b'): 2},
+     (strict_hex(CELL), '0x8d'): 569, (strict_hex(ONCE), '0x8b'): 572,
+     (strict_hex(ONCE), '0x8d'): 568, (strict_hex(CELL + 8), '0x8b'): 2,
+     (strict_hex(CELL + 0x10), '0x8b'): 2},
      'cell/state range census changed')
     require(len(range_hits) == 1713, 'range census total changed')
     require(value_load_bodies == {ACCESSOR},
@@ -601,22 +617,22 @@ def text_census(data):
             j = data.find(pat, pos)
             if j < 0:
                 break
-            hits.append({'file_offset': hex(j),
+            hits.append({'file_offset': strict_hex(j),
                          'section': sec_name(j)})
             pos = j + 1
-        imm64[hex(target)] = hits
-    require(len(imm64[hex(CELL)]) == 1
-            and imm64[hex(CELL)][0]['section'] == '.rela.dyn',
+        imm64[strict_hex(target)] = hits
+    require(len(imm64[strict_hex(CELL)]) == 1
+            and imm64[strict_hex(CELL)][0]['section'] == '.rela.dyn',
             'cell imm64 census changed')
     return {
-     'range': {'lo': hex(CELL), 'hi': hex(RANGE_HI),
+     'range': {'lo': strict_hex(CELL), 'hi': strict_hex(RANGE_HI),
                'validated_references': len(range_hits),
                'by_target_opcode': {f'{t}/{o}': c for (t, o), c
                                     in sorted(by_target_op.items())},
                'store_opcodes': 0,
                'distinct_bodies': len({containing(f)
                                        for f, _, _ in range_hits}),
-               'value_load_bodies': [hex(b) for b in
+               'value_load_bodies': [strict_hex(b) for b in
                                      sorted(value_load_bodies)]},
      'ensure_sites': {'bodies_with_lea_cell': len(bodies),
                       'feature_set': sorted(full),
@@ -632,12 +648,12 @@ def text_census(data):
      'sys_once_slot_call_sites': len(sys_slot_sites),
      'accessor_slot_call_sites': {
       'count': len(acc_slot_sites),
-      'bodies': sorted({hex(containing(s)) for s in acc_slot_sites
+      'bodies': sorted({strict_hex(containing(s)) for s in acc_slot_sites
                         if containing(s) is not None})},
      'rel32_direct_references': {
-      'accessor': [hex(s) for s in rel32[ACCESSOR]],
-      'sys_once': [hex(s) for s in rel32[SYS_ONCE]],
-      'init_fn': [hex(s) for s in rel32[INIT_FN]]},
+      'accessor': [strict_hex(s) for s in rel32[ACCESSOR]],
+      'sys_once': [strict_hex(s) for s in rel32[SYS_ONCE]],
+      'init_fn': [strict_hex(s) for s in rel32[INIT_FN]]},
      'imm64_references': imm64,
      'wrapper_a_range_references': wrapper_hits}
 
@@ -655,7 +671,7 @@ def analyze(data):
                 f'{role} FDE extent changed')
         digest = hashlib.sha256(read(data, a, b - a)[1]).hexdigest()
         require(digest == want, f'{role} body digest changed')
-        owners.append({'role': role, 'start': hex(a), 'end': hex(b),
+        owners.append({'role': role, 'start': strict_hex(a), 'end': strict_hex(b),
                        'bytes': b - a, 'sha256': digest})
     pins = check_pins(data)
     statics = static_records(data, by_offset)

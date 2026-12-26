@@ -16,6 +16,34 @@ writes evidence.json, instructions.tsv, vectors.tsv, controls.tsv and measure.js
 used: no objdump, readelf or other external program runs, so the results cannot depend on a binutils version.
 """
 
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
+
+
+def strict_bin(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_bin() refuses bool packet integers")
+    return bin(value)
+
+
+def strict_abs(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_abs() refuses bool packet integers")
+    return abs(value)
+
+
+def strict_isinstance_int(value):
+    return isinstance(value, int) and not isinstance(value, bool)
+
 import argparse
 import bisect
 import hashlib
@@ -70,7 +98,7 @@ def sections(data):
         raise EvidenceError('not an ELF64 little-endian file')
     shoff = struct.unpack_from('<Q', data, 0x28)[0]
     shentsize, shnum, shstrndx = struct.unpack_from('<HHH', data, 0x3a)
-    raw = [struct.unpack_from('<IIQQQQIIQQ', data, shoff + i * shentsize) for i in range(shnum)]
+    raw = [struct.unpack_from('<IIQQQQIIQQ', data, shoff + i * shentsize) for i in strict_range(shnum)]
     stroff = raw[shstrndx][4]
     out = {}
     for name, typ, _flags, addr, off, size, *_ in raw:
@@ -169,7 +197,7 @@ class Fdes:
         count = struct.unpack('<I', img.read(hdr + 4 + n, 4))[0]
         table = img.read(hdr + 8 + n, count * 8)
         self.starts, self.fde = [], []
-        for i in range(count):
+        for i in strict_range(count):
             loc, fde = struct.unpack_from('<ii', table, i * 8)
             self.starts.append(hdr + loc)
             self.fde.append(hdr + fde)
@@ -540,7 +568,7 @@ def show_op(o):
     if o[0] == 'x':
         return f'xmm{o[1]}'
     if o[0] in ('i', 't'):
-        return hex(o[1]) if o[1] >= 0 else f'-{-o[1]:#x}'
+        return strict_hex(o[1]) if o[1] >= 0 else f'-{-o[1]:#x}'
     _, base, index, scale, disp, _, bits = o
     terms = []
     if base is not None:
@@ -657,7 +685,7 @@ class Machine:
         res &= (1 << bits) - 1
         self.zf = res == 0
         self.sf = bool(res >> (bits - 1))
-        self.pf = bin(res & 0xff).count('1') % 2 == 0
+        self.pf = strict_bin(res & 0xff).count('1') % 2 == 0
 
     def cond(self, name):
         t = {'o': self.of, 'b': self.cf, 'e': self.zf, 'be': self.cf or self.zf, 's': self.sf, 'p': self.pf,
@@ -869,7 +897,7 @@ class Machine:
 
     def run(self, entry, limit=5000):
         rip = entry
-        for _ in range(limit):
+        for _ in strict_range(limit):
             ins = self.code.get(rip)
             if ins is None:
                 raise Unmodelled(f'no instruction at {rip:#x}')
@@ -1163,7 +1191,7 @@ class RawTable:
                 or any(type(v) is not int or not 0 <= v <= U64
                        for v in self.vals)
                 or any(self.ctrl[((i - 16) & self.mask) + 16] != self.ctrl[i]
-                       for i in range(self.n))):
+                       for i in strict_range(self.n))):
             raise ValueError('table state is out of domain')
 
     def set_ctrl(self, i, v):
@@ -1290,7 +1318,7 @@ def model_push(shape, c, ranges, v=None):
     if growth == 0 and t.ctrl[slot] & 1:
         full = full_cap(t.n)
         nt = RawTable(t.n if v.get('no_resize') else buckets_for(max(items + 1, full + 1)))
-        for i in range(t.n):
+        for i in strict_range(t.n):
             if t.ctrl[i] < 0x80:
                 idx = t.vals[i]
                 nt.insert(int.from_bytes(rows[idx][shape['hoff']:shape['hoff'] + 8], 'little'), idx)
@@ -1325,7 +1353,7 @@ def model_push(shape, c, ranges, v=None):
 
 
 def canon_table(t, growth, items):
-    return (t.n, bytes(t.ctrl), tuple(t.vals[i] if t.ctrl[i] < 0x80 else None for i in range(t.n)), growth, items)
+    return (t.n, bytes(t.ctrl), tuple(t.vals[i] if t.ctrl[i] < 0x80 else None for i in strict_range(t.n)), growth, items)
 
 
 # ---------------------------------------------------------------------------------------------------------
@@ -1366,7 +1394,7 @@ def new_machine(img, code, shape):
     def memcpy():
         dst, src, n = m.regs[R['rdi']], m.regs[R['rsi']], m.regs[R['rdx']]
         raw = peek(m, src, n) if n else b''
-        for i in range(0, n, 8):
+        for i in strict_range(0, n, 8):
             chunk = raw[i:i + 8]
             m.store(dst + i, len(chunk), int.from_bytes(chunk, 'little'))
         m.clobber()
@@ -1458,7 +1486,7 @@ def lay_case(m, shape, c):
     t = c['table']
     n = t.n
     ta = m.arena(n * 8 + n + 16 + 16)
-    for i in range(n):
+    for i in strict_range(n):
         fill(ta, n * 8 - 8 * (i + 1), t.vals[i].to_bytes(8, 'little'))
     fill(ta, n * 8, bytes(t.ctrl) + PAD[:16])
     head = m.arena(0x40)
@@ -1488,10 +1516,10 @@ def read_state(m, shape, ref, ranges_last):
     ctrl, mask, growth, items = (m.load(head + 8 * k, 8) for k in range(4))
     n = mask + 1
     cb = peek(m, ctrl, n + 16)
-    vals = tuple(m.load(ctrl - 8 * (i + 1), 8) if cb[i] < 0x80 else None for i in range(n))
+    vals = tuple(m.load(ctrl - 8 * (i + 1), 8) if cb[i] < 0x80 else None for i in strict_range(n))
     cap, ptr, ln = (m.load(ref['vec'] + 8 * k, 8) for k in range(3))
     rows = tuple(row_view(shape, peek(m, ptr + i * shape['stride'], shape['stride']),
-                          ranges_last if i == ln - 1 else [(0, shape['vsize'])]) for i in range(ln))
+                          ranges_last if i == ln - 1 else [(0, shape['vsize'])]) for i in strict_range(ln))
     return cap, rows, (n, cb, vals, growth, items), ctrl, ptr
 
 
@@ -1594,23 +1622,23 @@ def gen_case(rng, shape, i, vacant_default=False):
         items = rng.below(full - ndel + 1)
     t = RawTable(n)
     rows = []
-    for k in range(items):
+    for k in strict_range(items):
         h = rng.next()
         if rng.below(4) == 0:
             h = h & ~t.mask | rng.below(3)
         t.insert(h, k)
         rows.append((rng.bytes(shape['vsize']), h, rng.bytes(20)))
-    empties = [j for j in range(n) if t.ctrl[j] == EMPTY]
-    for _ in range(min(ndel, len(empties))):
+    empties = [j for j in strict_range(n) if t.ctrl[j] == EMPTY]
+    for _ in strict_range(min(ndel, len(empties))):
         j = empties.pop(rng.below(len(empties)))
         t.set_ctrl(j, DELETED)
-    ndel = sum(1 for j in range(n) if t.ctrl[j] == DELETED)
+    ndel = sum(1 for j in strict_range(n) if t.ctrl[j] == DELETED)
     growth = full - items - ndel
     nrows = items
     kind = rng.below(40)
     if kind == 0 and growth > 0:
         nrows = items + 1 + rng.below(2)
-        rows += [(rng.bytes(shape['vsize']), rng.next(), rng.bytes(20)) for _ in range(nrows - items)]
+        rows += [(rng.bytes(shape['vsize']), rng.next(), rng.bytes(20)) for _ in strict_range(nrows - items)]
     elif kind == 1 and growth > 0 and items > 0:
         nrows = items - 1
         rows = rows[:nrows]
@@ -1642,7 +1670,7 @@ def case_stream(seed=0x115CD):
     rng = Rng(seed)
     for name, fn, count in GROUPS:
         shape = SHAPE[PUSH_OF.get(fn, fn)]
-        for i in range(count):
+        for i in strict_range(count):
             if fn in PUSH_OF and i % 4 == 3:
                 yield name, fn, gen_occupied(rng)
             else:
@@ -1680,7 +1708,7 @@ def summarise(fn, c, obs):
     sig = hashlib.sha256(bytes(t.ctrl) + b''.join(v.to_bytes(8, 'little') for v in t.vals)).hexdigest()[:8]
     if obs[0] == 'panic':
         res = f'panic:{obs[1] if not isinstance(obs[1], tuple) else obs[1][0]}'
-        res = res if not isinstance(obs[1], int) else f'panic:{obs[1]:#x}'
+        res = res if not strict_isinstance_int(obs[1]) else f'panic:{obs[1]:#x}'
     elif fn in PUSH_OF:
         res = f'ok:cap={obs[2][0]}:row={obs[2][3]}:n={obs[2][2][0]}'
     else:
@@ -1726,7 +1754,7 @@ def mutant_list(code, extents):
             if ins.op in ('shl', 'shr') and ins.ops[1][0] == 'i':
                 muts.append((f'{NAMES[fn]}:{ins.va:#x}:{ins.op} count +1', {ins.va + ins.size - 1: (ins.raw[-1] + 1) & 0xff}, ins.va))
         mems = [i for i in insns if i.op in ('mov', 'cmp', 'lea', 'movups') and any(
-            o[0] == 'm' and o[1] is not None and 0 < abs(o[4]) < 0x70 and o[1] != 4 for o in i.ops)
+            o[0] == 'm' and o[1] is not None and 0 < strict_abs(o[4]) < 0x70 and o[1] != 4 for o in i.ops)
                 and not any(o[0] == 'i' for o in i.ops) and len(i.raw) in (3, 4, 5, 7)]
         for k, ins in enumerate(mems):
             if k % 3 == fn % 3:
@@ -1928,7 +1956,7 @@ def main():
             if not agree(fn, obs, expected(fn, payload)):
                 raise EvidenceError(f'vector {idx} ({group}) disagrees with the model')
             if obs[0] == 'panic':
-                panics['alloc error' if isinstance(obs[1], tuple) else hex(obs[1])] += 1
+                panics['alloc error' if isinstance(obs[1], tuple) else strict_hex(obs[1])] += 1
             row = f'{idx}\t{group}\t{NAMES[fn]}\t{summarise(fn, payload, obs)}\n'
             full.update(row.encode())
             groups[group] += 1
@@ -1965,19 +1993,19 @@ def main():
     unexecuted = sorted(v for v in code if v not in reached)
     evidence = {
         'binary': BINARY, 'sha256': digest,
-        'subjects': {NAMES[fn]: [hex(extents[fn][0]), hex(extents[fn][1])]
+        'subjects': {NAMES[fn]: [strict_hex(extents[fn][0]), strict_hex(extents[fn][1])]
                      for fn in SUBJECTS + CALLEES},
         'instructions': insn_total, 'executed_instructions': insn_reached,
-        'unexecuted': [hex(v) for v in unexecuted],
+        'unexecuted': [strict_hex(v) for v in unexecuted],
         'groups': dict(groups), 'vectors': total, 'rows_sha256': full.hexdigest(),
         'reserve_rehash_body_calls': rehashes, 'panics': dict(sorted(panics.items())),
         'mutants': {'listed': len(mrows), 'detected': killed, 'survivors': equiv},
         'wrong_models': len(wrows), 'corrupted_inputs': len(crows),
-        'panic_locations': [hex(LOC_ITEMS_OVERFLOW), hex(LOC_BOUNDS_ENTRY)],
-        'stubbed_callees': {'memcpy_slot': hex(SLOT_MEMCPY), 'memmove_slot': hex(0x64df568),
+        'panic_locations': [strict_hex(LOC_ITEMS_OVERFLOW), strict_hex(LOC_BOUNDS_ENTRY)],
+        'stubbed_callees': {'memcpy_slot': strict_hex(SLOT_MEMCPY), 'memmove_slot': hex(0x64df568),
                             'memset_slot': hex(0x64df750), 'allocator_slot': hex(0x64df480),
                             'deallocator_slot': hex(0x64df490), 'old_table_drop': hex(0x3ddd030),
-                            'finish_grow': hex(FINISH_GROW), 'alloc_error_slot': hex(SLOT_ALLOC_ERR)},
+                            'finish_grow': strict_hex(FINISH_GROW), 'alloc_error_slot': strict_hex(SLOT_ALLOC_ERR)},
     }
     (out / 'evidence.json').write_text(json.dumps(evidence, indent=1, sort_keys=True) + '\n')
     (out / 'measure.json').write_text(json.dumps({'cases': total, 'negative_controls': n_neg,

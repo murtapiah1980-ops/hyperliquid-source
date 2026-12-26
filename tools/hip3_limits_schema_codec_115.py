@@ -29,6 +29,12 @@ reconstructions run through the same comparison and must be caught.
 Only the standard library and the repository's shared ELF/unwind parsers are
 used.  The capture is never executed; no external program is invoked.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
 import argparse
 import hashlib
 import json
@@ -101,7 +107,7 @@ class Image:
         _require_fields(self, 'rela', 'data')
         out = {}
         base, size = self.rela['offset'], self.rela['size']
-        for pos in range(base, base + size - size % 24, 24):
+        for pos in strict_range(base, base + size - size % 24, 24):
             r_off, r_info, r_add = struct.unpack_from('<QQq', self.data, pos)
             if r_off in wanted and (r_info & 0xffffffff) == 8:
                 if r_off in out:
@@ -380,7 +386,7 @@ class Machine:
 
     def load(self, addr, n):
         out = bytearray()
-        for k in range(n):
+        for k in strict_range(n):
             a = addr + k
             if a in self.mem:
                 out.append(self.mem[a])
@@ -434,7 +440,7 @@ class Machine:
         self.regs[4] -= 8
         self.store(self.regs[4], RETURN_SENTINEL, 8)
         pc = entry
-        for _ in range(limit):
+        for _ in strict_range(limit):
             ins = decode(self.image, pc)
             self.steps += 1
             nxt = pc + ins.length
@@ -944,7 +950,7 @@ def tag_cases(copy):
     if copy['struct'] == 'limits':
         return [{}]
     if copy['struct'] == 'state':
-        return [{0x20: a, 0x21: b} for a in range(len(DISABLED_STATE)) for b in (0, 1, 0xff)]
+        return [{0x20: a, 0x21: b} for a in strict_range(len(DISABLED_STATE)) for b in (0, 1, 0xff)]
     return [{0x84: a, 0x99: b} for a in TAGS for b in TAGS]
 
 
@@ -976,7 +982,7 @@ def run_serializer(image, copy, stubs, flag, tags, cap, length):
     if m.regs[0] != OUT_BASE:
         raise Reject('serializer 0x%x does not return its output pointer' % copy['entry'])
     end = m.load(VEC_BASE + 16, 8)
-    data = bytes(m.load(DATA_BASE + k, 1) for k in range(length, end))
+    data = bytes(m.load(DATA_BASE + k, 1) for k in strict_range(length, end))
     result = tuple(m.load(OUT_BASE + 8 * k, 8) for k in range(3))
     return data, m.log, end, result, m
 
@@ -1009,7 +1015,7 @@ def case_inputs(copy):
             for slack in (SLACKS if flag == 1 else (0, 1)):
                 rows.append((flag, tags, START_LEN + slack, START_LEN, None))
             _, log, _, _ = recon_serialize(copy, flag, tags, 4096, START_LEN, None)
-            for fail_at in range(counted_calls(log)):
+            for fail_at in strict_range(counted_calls(log)):
                 for slack in ((0, 4096) if flag == 1 else (4096,)):
                     rows.append((flag, tags, START_LEN + slack, START_LEN, fail_at))
     return rows
@@ -1088,7 +1094,7 @@ def build(data):
                 raise Reject('no table base before movsxd at 0x%x' % ins.va)
             base = leas[0].rm[4]
             targets = []
-            for n in range(len(DISABLED_STATE)):
+            for n in strict_range(len(DISABLED_STATE)):
                 off = struct.unpack('<i', image.read(base + 4 * n, 4))[0]
                 target = base + off
                 if not copy['entry'] <= target < end:

@@ -1,5 +1,17 @@
 #!/usr/bin/env python3
 """Bind one node #115 record-insertion leaf using only static stdlib parsing."""
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
 import argparse
 import bisect
 import hashlib
@@ -272,7 +284,7 @@ def insertion_model(records, start_index):
         raise ValueError('UD2 entry guard')
     require(all(isinstance(r, bytes) and len(r) == 40 for r in records), 'invalid record')
     result = list(records)
-    for i in range(start_index, n):
+    for i in strict_range(start_index, n):
         saved = result[i]
         key = int.from_bytes(saved[:8], 'little')
         j = i
@@ -346,7 +358,7 @@ def location(image, site, slot, path, line, column, relocation_offset):
     require(site + 7 + struct.unpack_from('<i', raw, 3)[0] == slot, 'Location target changed')
     sec = image.section('.rela.dyn')
     matches = []
-    for off in range(sec['offset'], sec['offset'] + sec['size'], 24):
+    for off in strict_range(sec['offset'], sec['offset'] + sec['size'], 24):
         rslot, info, addend = struct.unpack_from('<QQq', image.data, off)
         if rslot == slot:
             matches.append((off, info, addend))
@@ -468,7 +480,7 @@ def operand_text(operand):
 
 def instruction_text(row):
     if 'target' in row:
-        return row['op'] + ' ' + hex(row['target'])
+        return row['op'] + ' ' + strict_hex(row['target'])
     return row['op'] + (' ' + ', '.join(map(operand_text, row['operands'])) if 'operands' in row else '')
 
 

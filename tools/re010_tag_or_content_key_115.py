@@ -31,6 +31,10 @@ This tool:
 4. proves instruction and branch coverage and that wrong reconstructions and
    corrupted images are rejected.
 """
+
+
+def _strict_zip(*iterables):
+    return zip(*iterables, strict=True)
 import argparse
 import hashlib
 import json
@@ -525,7 +529,7 @@ class Fn:
         if set(self.consts) != set(LEA_ROLES.values()) or set(self.tables) != {'marker', 'ext'}:
             raise Fault(f'{start:#x}: missing rip-relative operands')
         if anchor is not None:
-            same = [a.raw == b.raw for a, b in zip(anchor.insns, self.insns)
+            same = [a.raw == b.raw for a, b in _strict_zip(anchor.insns, self.insns)
                     if a.op not in ('call', 'lea', 'callr')]
             if len(anchor.insns) != len(self.insns) or not all(same):
                 raise Fault(f'{start:#x}: not a layout copy of {anchor.start:#x}')
@@ -1408,7 +1412,7 @@ def generate(out_dir, data=None):
     for f in fns[1:]:
         if f.table_rows(img) != rows_a:
             raise Fault(f'{f.start:#x}: jump tables differ from the anchor copy')
-    for caller, f in zip(CALLERS, fns):
+    for caller, f in _strict_zip(CALLERS, fns):
         ins = decode(img, caller + KEY_CALL)
         if ins.op != 'call' or ins.va + ins.size + ins.b != f.start:
             raise Fault(f'{caller:#x}+{KEY_CALL:#x} does not call {f.start:#x}')
@@ -1433,7 +1437,7 @@ def generate(out_dir, data=None):
     # functions.tsv
     lines = ['copy\tstart\tend\tbytes\tlsda\tcaller_site\tinsns\tcalls\t' + '\t'.join(sorted(anchor.consts)) +
              '\tmarker_table\text_table']
-    for caller, f in zip(CALLERS, fns):
+    for caller, f in _strict_zip(CALLERS, fns):
         lines.append('\t'.join([str(fns.index(f)), hx(f.start), hx(f.end), str(f.end - f.start), hx(f.lsda),
                                 hx(caller + KEY_CALL), str(len(f.insns)), str(len(f.role))]
                                + [hx(f.consts[k]) for k in sorted(anchor.consts)]

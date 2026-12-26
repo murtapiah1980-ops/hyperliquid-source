@@ -74,6 +74,18 @@ call site passes (PR #3204), and there is no other producer.
 
 from __future__ import annotations
 
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
+
 import hashlib
 import json
 import struct
@@ -238,7 +250,7 @@ class Elf:
         shentsize, shnum, shstrndx = struct.unpack_from(
             '<HHH', d, 0x3a)
         self.loads = []
-        for i in range(phnum):
+        for i in strict_range(phnum):
             p_type, _f, p_off, p_va, _pa, p_filesz, _ms, _al = \
                 struct.unpack_from('<IIQQQQQQ', d,
                                    phoff + i * phentsize)
@@ -250,7 +262,7 @@ class Elf:
         if str_off + str_size > len(d):
             raise ValueError('.shstrtab escapes ELF image')
         str_end = str_off + str_size
-        for i in range(shnum):
+        for i in strict_range(shnum):
             sh = shoff + i * shentsize
             name_off, _t = struct.unpack_from('<II', d, sh)
             addr, off, size = struct.unpack_from('<QQQ', d,
@@ -316,7 +328,7 @@ class Elf:
         """va -> (type, addend) for every .rela.dyn entry."""
         _addr, off, size = self.sections['.rela.dyn']
         out = {}
-        for i in range(size // 24):
+        for i in strict_range(size // 24):
             r_off, r_info, r_add = struct.unpack_from(
                 '<QQq', self.data, off + i * 24)
             out[r_off] = (r_info & 0xffffffff, r_add)
@@ -344,14 +356,14 @@ def owners(data, elf):
         check(fde.get(start) == end, f'{role}: FDE extent moved')
         off = elf.va2off(start)
         body = data[off:off + (end - start)]
-        out[role] = {'start': hex(start), 'end': hex(end),
+        out[role] = {'start': strict_hex(start), 'end': strict_hex(end),
                      'offset': off, 'bytes': end - start,
                      'sha256': sha(body)}
     return out
 
 
 def string_census(data, elf):
-    exit_hits = [hex(elf.off2va(o)) for o in find_all(data,
+    exit_hits = [strict_hex(elf.off2va(o)) for o in find_all(data,
                                                       EXIT_PANIC)]
     check(not exit_hits, 'scope-exit panic string present')
     scoped_hits = []
@@ -362,7 +374,7 @@ def string_census(data, elf):
         t = o
         while t < len(data) and 32 <= data[t] < 127:
             t += 1
-        scoped_hits.append({'va': hex(elf.off2va(o)),
+        scoped_hits.append({'va': strict_hex(elf.off2va(o)),
                             'containing': data[s:t].decode()})
     check(len(scoped_hits) == 1, 'unexpected "scoped" occurrences')
     check(scoped_hits[0]['containing'].encode().endswith(
@@ -376,7 +388,7 @@ def string_census(data, elf):
         'scoped_substring': {'occurrences': scoped_hits},
         'overflow_message': {'text': OVERFLOW_MSG.decode(),
                              'len': len(OVERFLOW_MSG),
-                             'va': hex(msg_va)},
+                             'va': strict_hex(msg_va)},
     }
 
 
@@ -392,7 +404,7 @@ def location_census(data, elf):
             continue
         if add == path_va:
             records.append({
-                'record': hex(va), 'len': elf.u64(va + 8),
+                'record': strict_hex(va), 'len': elf.u64(va + 8),
                 'line': elf.u32(va + 16), 'col': elf.u32(va + 20)})
         off = elf.va2off(add)
         if off is not None:
@@ -402,10 +414,10 @@ def location_census(data, elf):
                 std_rs_total += 1
     check(len(records) == 1, 'scoped.rs Location count moved')
     rec = records[0]
-    check(rec['record'] == hex(LOCATION) and rec['len'] == 80
+    check(rec['record'] == strict_hex(LOCATION) and rec['len'] == 80
           and rec['line'] == 60 and rec['col'] == 9,
           'the scoped.rs Location is not the pinned one')
-    return {'file': SCOPED_PATH.decode(), 'file_va': hex(path_va),
+    return {'file': SCOPED_PATH.decode(), 'file_va': strict_hex(path_va),
             'relocations_scanned': len(relocs),
             'std_rs_locations_recovered': std_rs_total,
             'records': records}
@@ -444,13 +456,13 @@ def stub_xref_census(data, elf):
     for s in sites:
         own = fde_owner(fdes, starts, s)
         check(own is not None, f'stub xref {s:#x} outside any FDE')
-        site_records.append({'site': hex(s),
-                             'owner': hex(own[0])})
+        site_records.append({'site': strict_hex(s),
+                             'owner': strict_hex(own[0])})
     owner_set = sorted({r['owner'] for r in site_records})
-    check(owner_set == [hex(s) for s in sorted(SPAWN_STARTS)],
+    check(owner_set == [strict_hex(s) for s in sorted(SPAWN_STARTS)],
           'stub callers are not exactly the 14 spawn bodies')
     check(len(site_records) == 14, 'stub xref count moved')
-    return {'target': hex(STUB), 'count': len(site_records),
+    return {'target': strict_hex(STUB), 'count': len(site_records),
             'sites': site_records}
 
 
@@ -471,16 +483,16 @@ def rip_xrefs(elf, target):
 def reference_census(data, elf, msg_va):
     loc_refs = rip_xrefs(elf, LOCATION)
     msg_refs = rip_xrefs(elf, msg_va)
-    check([hex(s) for s in loc_refs] == ['0x5c82d53'],
+    check([strict_hex(s) for s in loc_refs] == ['0x5c82d53'],
           'Location code references moved')
-    check([hex(s) for s in msg_refs] == ['0x5c82d4c'],
+    check([strict_hex(s) for s in msg_refs] == ['0x5c82d4c'],
           'message code references moved')
     dec_direct = direct_xrefs(elf, DECREMENT)
     check(not dec_direct, 'decrement gained a direct caller')
     relocs = elf.relocations()
-    dec_slots = [hex(va) for va, (t, a) in relocs.items()
+    dec_slots = [strict_hex(va) for va, (t, a) in relocs.items()
                  if t == 8 and a == DECREMENT]
-    check(dec_slots == [hex(DECREMENT_SLOT)],
+    check(dec_slots == [strict_hex(DECREMENT_SLOT)],
           'decrement relocation slots moved')
     # the stub's rollback call through that slot: ff 15 disp with
     # disp resolving to DECREMENT_SLOT from 0x5c82d46
@@ -490,9 +502,9 @@ def reference_census(data, elf, msg_va):
     check(0x5c82d46 + 6 + disp == DECREMENT_SLOT,
           'rollback call does not name the decrement slot')
     return {
-        'location_code_refs': [hex(s) for s in loc_refs],
-        'message_code_refs': [hex(s) for s in msg_refs],
-        'decrement_direct_callers': [hex(s) for s in dec_direct],
+        'location_code_refs': [strict_hex(s) for s in loc_refs],
+        'message_code_refs': [strict_hex(s) for s in msg_refs],
+        'decrement_direct_callers': [strict_hex(s) for s in dec_direct],
         'decrement_relocation_slots': dec_slots,
         'decrement_slot_call_site': '0x5c82d46',
     }
@@ -504,13 +516,13 @@ def data_pointer_census(data, elf):
     out = {}
     for name, target in (('stub', STUB), ('decrement', DECREMENT),
                          ('location', LOCATION)):
-        addend_slots = [hex(va) for va, (t, a) in relocs.items()
+        addend_slots = [strict_hex(va) for va, (t, a) in relocs.items()
                         if t == 8 and a == target]
         literals = []
         for o in find_all(data, struct.pack('<Q', target)):
             if not (roff <= o < roff + rsize):
-                literals.append(hex(elf.off2va(o)))
-        out[name] = {'target': hex(target),
+                literals.append(strict_hex(elf.off2va(o)))
+        out[name] = {'target': strict_hex(target),
                      'relocation_addend_slots': addend_slots,
                      'literal_occurrences_outside_rela_dyn':
                          literals}
@@ -527,14 +539,14 @@ def slots(data, elf):
     for name, slot in (('scope_decrement', DECREMENT_SLOT),
                        ('panic_entry', PANIC_SLOT)):
         typ, add = relocs[slot]
-        out[name] = {'slot': hex(slot), 'type': typ,
-                     'target': hex(add)}
-    check(out['scope_decrement']['target'] == hex(DECREMENT),
+        out[name] = {'slot': strict_hex(slot), 'type': typ,
+                     'target': strict_hex(add)}
+    check(out['scope_decrement']['target'] == strict_hex(DECREMENT),
           'decrement slot target moved')
-    check(out['panic_entry']['target'] == hex(PANIC_TARGET),
+    check(out['panic_entry']['target'] == strict_hex(PANIC_TARGET),
           'panic slot target moved')
     typ, add = relocs[FUTEX_SLOT]
-    out['futex_syscall'] = {'slot': hex(FUTEX_SLOT), 'type': typ,
+    out['futex_syscall'] = {'slot': strict_hex(FUTEX_SLOT), 'type': typ,
                             'target': None}
     return out
 
@@ -544,7 +556,7 @@ def check_pins(data, elf):
     for name, (va, want) in PINS.items():
         raw = elf.read(va, len(bytes.fromhex(want)))
         check(raw.hex() == want, f'pin {name} moved')
-        out[name] = {'va': hex(va), 'bytes': want}
+        out[name] = {'va': strict_hex(va), 'bytes': want}
     return out
 
 
@@ -579,8 +591,8 @@ def analyze(data):
 
 def objdump_range(start, end):
     text = subprocess.run(
-        ['objdump', '-d', '--start-address', hex(start),
-         '--stop-address', hex(end), str(TARGET)],
+        ['objdump', '-d', '--start-address', strict_hex(start),
+         '--stop-address', strict_hex(end), str(TARGET)],
         check=True, capture_output=True, text=True).stdout
     return text.replace(str(TARGET), SNAPSHOT, 1)
 

@@ -51,6 +51,12 @@ The Python model below implements each arm twice independently
 transliterated vs byte-buffer XXH3 short) and cross-checks them on
 2400 deterministic cases. The node binary is never executed.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
 import argparse
 import hashlib
 import json
@@ -168,7 +174,7 @@ DISPATCH = (
 
 BOUNDARY_LENGTHS = (0, 1, 2, 3, 4, 5, 7, 8, 9, 15, 16, 17, 31, 32, 33,
                     63, 64, 65, 127, 128, 256, 1024)
-BOUNDARY_LENGTHS_MULMIX = tuple(range(MAX_MULMIX_LEN + 1))
+BOUNDARY_LENGTHS_MULMIX = tuple(strict_range(MAX_MULMIX_LEN + 1))
 
 # --- One validated identity reader -------------------------------------
 # Every value that names a checksum type, a seed/state word, a section,
@@ -878,7 +884,7 @@ def _type4_payload(payload):
         # 0x61db73e, 0x61db796 and 0x61db7ee add a front/back pair
         # after each of 32, 64 and 96 bytes. The pair can overlap.
         acc = n * P1_64
-        for offset in range(0, n, 32):
+        for offset in strict_range(0, n, 32):
             i = offset // 2
             acc += mid64._mix16b(payload, i, mid64.KSECRET, offset, 0)
             acc += mid64._mix16b(payload, n - i - 16, mid64.KSECRET, offset + 16, 0)
@@ -1085,15 +1091,15 @@ def generate_cases(count=CASE_COUNT, seed=CASE_SEED):
     rng = random.Random(seed)
     cases = []
     for length in BOUNDARY_LENGTHS:
-        data = bytes(rng.randrange(256) for _ in range(length))
+        data = bytes(rng.randrange(256) for _ in strict_range(length))
         cases.append((1, data))
         cases.append((2, data))
         cases.append((3, data))
     for length in BOUNDARY_LENGTHS_MULMIX:
-        data = bytes(rng.randrange(256) for _ in range(length))
+        data = bytes(rng.randrange(256) for _ in strict_range(length))
         cases.append((4, data))
     for type_, length in ((0, 0), (0, 16), (5, 3), (6, 0), (7, 64)):
-        data = bytes(rng.randrange(256) for _ in range(length))
+        data = bytes(rng.randrange(256) for _ in strict_range(length))
         cases.append((type_, data))
     while len(cases) < count:
         type_ = rng.choice((0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 6, 7))
@@ -1103,7 +1109,7 @@ def generate_cases(count=CASE_COUNT, seed=CASE_SEED):
             length = rng.randrange(0, 129)
         else:
             length = rng.randrange(0, 65)
-        data = bytes(rng.randrange(256) for _ in range(length))
+        data = bytes(rng.randrange(256) for _ in strict_range(length))
         cases.append((type_, data))
     return cases[:count]
 

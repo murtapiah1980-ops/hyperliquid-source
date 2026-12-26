@@ -36,6 +36,10 @@ This tool:
 4. proves that wrong reconstructions, corrupted images and out-of-range inputs are
    rejected.
 """
+
+
+def _strict_zip(*iterables):
+    return zip(*iterables, strict=True)
 import argparse
 import hashlib
 import json
@@ -575,7 +579,7 @@ class Fn:
                 raise Fault(f'{start:#x}+{off:#x} is not the table lea')
             self.tables[name] = (lea_target(ins), n)
         if anchor is not None:
-            same = [a.raw == b.raw for a, b in zip(anchor.insns, self.insns) if a.op not in ('call', 'lea', 'callr')]
+            same = [a.raw == b.raw for a, b in _strict_zip(anchor.insns, self.insns) if a.op not in ('call', 'lea', 'callr')]
             if len(anchor.insns) != len(self.insns) or not all(same):
                 raise Fault(f'{start:#x}: not a layout copy of {anchor.start:#x}')
             if {self.start + va - anchor.start: r for va, r in anchor.role.items()} != self.role:

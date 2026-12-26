@@ -6,6 +6,18 @@ with mode 2 (half-even) and a digit count taken from a constant, an argument, a 
 table or an asset-id table.  Each body is executed for real on the captured bytes
 (scaler and its helpers included) and compared with the Python models below.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
 import argparse
 import hashlib
 import json
@@ -79,7 +91,7 @@ def put(m, addr, value, size=8):
 def zero(m, addr, size):
     if type(addr) is not int or addr < 0 or type(size) is not int or size < 0:
         raise Error('zero requires exact non-negative int addr/size')
-    for j in range(size):
+    for j in strict_range(size):
         m.mem[addr + j] = 0
 
 
@@ -412,9 +424,9 @@ def make_case(kind, seed):
         raise Error('make_case requires exact non-negative int seed')
     rng = lcg(seed)
     case = {}
-    sizes = [next(rng) % 9 for _ in range(ARRAY_LEN)]
-    table = [(next(rng) % 4, next(rng) % 9) for _ in range(TABLE_LEN)]
-    pairs = [(next(rng) % (TABLE_LEN + 2), next(rng) % (TABLE_LEN + 2)) for _ in range(ARRAY_LEN)]
+    sizes = [next(rng) % 9 for _ in strict_range(ARRAY_LEN)]
+    table = [(next(rng) % 4, next(rng) % 9) for _ in strict_range(TABLE_LEN)]
+    pairs = [(next(rng) % (TABLE_LEN + 2), next(rng) % (TABLE_LEN + 2)) for _ in strict_range(ARRAY_LEN)]
     if kind == 'const6':
         digits = 6
     elif kind == 'digits':
@@ -441,7 +453,7 @@ def cases(kind, count, base):
     _exact_kind(kind)
     if type(count) is not int or count < 0 or type(base) is not int or base < 0:
         raise Error('cases requires exact non-negative int count/base')
-    return (make_case(kind, base + i * 7919) for i in range(count))
+    return (make_case(kind, base + i * 7919) for i in strict_range(count))
 
 
 def battery(kind, count=24):
@@ -449,7 +461,7 @@ def battery(kind, count=24):
     _exact_kind(kind)
     if type(count) is not int or count < 0:
         raise Error('battery requires exact non-negative int count')
-    return [make_case(kind, 424242 + 31 * i) for i in range(count)]
+    return [make_case(kind, 424242 + 31 * i) for i in strict_range(count)]
 
 
 # ---- controls -----------------------------------------------------------------------
@@ -477,7 +489,7 @@ def byte_mutants(image):
     def find(entry, pattern, nth=0, span=0x240):
         off = text_offset(image, entry)
         at = -1
-        for _ in range(nth + 1):
+        for _ in strict_range(nth + 1):
             at = d.find(pattern, off if at < 0 else at + 1, off + span)
         if at < 0:
             raise Error('pattern missing at %#x' % entry)
@@ -560,7 +572,7 @@ def run(out_dir):
                 stats['zero'] += 1
         total += n
         classes[name] = n
-        lines.append('\t'.join(map(str, (name, hex(entry), kind, n, stats['ok'], stats['panic'], stats['err'], stats['zero'], stats['max']))))
+        lines.append('\t'.join(map(str, (name, strict_hex(entry), kind, n, stats['ok'], stats['panic'], stats['err'], stats['zero'], stats['max']))))
     # twin bodies must agree with each other case by case
     detected = 0
     controls = 0
@@ -637,7 +649,7 @@ def sample_row(name, n, kind, case, got, steps):
         inputs = 'asset=%d' % case['asset']
     tag, value = (None, None) if got == 'panic' else got
     return '%s\t%d\t%08x:%08x:%08x:%08x\t%s\t%s\t%s\t%d\n' % (
-        name, n, flags, hi, mid, lo, inputs, 'panic' if got == 'panic' else hex(tag),
+        name, n, flags, hi, mid, lo, inputs, 'panic' if got == 'panic' else strict_hex(tag),
         '-' if value is None else value, steps)
 
 

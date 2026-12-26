@@ -4,6 +4,12 @@
 The captured ELF is never executed. The leaf's bytes are decoded by a strict
 table and evaluated by an exact interpreter for exactly that instruction subset.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
 import argparse
 import hashlib
 import json
@@ -316,7 +322,7 @@ def checked_records(data):
     entsize, count, names_index = struct.unpack_from('<HHH', data, 58)
     if entsize != 64 or names_index >= count or shoff + count * entsize > len(data):
         raise ValueError('invalid section table')
-    headers = [struct.unpack_from('<IIQQQQIIQQ', data, shoff + i * entsize) for i in range(count)]
+    headers = [struct.unpack_from('<IIQQQQIIQQ', data, shoff + i * entsize) for i in strict_range(count)]
     names = headers[names_index]
     strings = bytes(data[names[4]:names[4] + names[5]])
     found = {}

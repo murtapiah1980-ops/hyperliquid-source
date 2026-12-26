@@ -8,6 +8,18 @@ specifications, corrupted inputs and killed byte mutants show that the compariso
 and the binary is never executed. Standard library plus the two repository parsers only.
 """
 
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_bin(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_bin() refuses bool packet integers")
+    return bin(value)
+
 import argparse
 import bisect
 import datetime
@@ -126,7 +138,7 @@ class Image:
         rela = self.named[".rela.dyn"]
         if rela["size"] % 24:
             raise EvidenceError("truncated RELA section")
-        for at in range(rela["offset"], rela["offset"] + rela["size"], 24):
+        for at in strict_range(rela["offset"], rela["offset"] + rela["size"], 24):
             slot, info, addend = struct.unpack_from("<QQq", self.blob, at)
             yield slot, info & 0xFFFFFFFF, addend, info >> 32
 
@@ -790,7 +802,7 @@ class Machine:
     def read_code(self, va, count):
         offset = self.image.offset(va)
         data = bytearray(self.image.blob[offset:offset + count])
-        for index in range(count):
+        for index in strict_range(count):
             if va + index in self.patches:
                 data[index] = self.patches[va + index]
         return data
@@ -836,7 +848,7 @@ class Machine:
         self.cf = self.of = False
         self.zf = result & MASK[width] == 0
         self.sf = bool(result & SIGN[width])
-        self.pf = bin(result & 0xFF).count("1") % 2 == 0
+        self.pf = strict_bin(result & 0xFF).count("1") % 2 == 0
 
     def add_sub(self, left, right, carry, width, subtract):
         mask = MASK[width]
@@ -851,7 +863,7 @@ class Machine:
             self.of = bool(~(left ^ right) & (left ^ result) & SIGN[width])
         self.zf = result == 0
         self.sf = bool(result & SIGN[width])
-        self.pf = bin(result & 0xFF).count("1") % 2 == 0
+        self.pf = strict_bin(result & 0xFF).count("1") % 2 == 0
         return result
 
     def push(self, value, width=8):
@@ -1005,7 +1017,7 @@ class Machine:
             # extends into an r64 destination.
             crc = self.get(row.a, 4)
             source = self.get(row.b, row.cc)
-            for index in range(row.cc):
+            for index in strict_range(row.cc):
                 crc ^= source >> (8 * index) & 0xFF
                 for _ in range(8):
                     crc = (crc >> 1) ^ (0x82F63B78 if crc & 1 else 0)
@@ -1126,7 +1138,7 @@ class Machine:
             source = self.get(row.b, width)
             self.cf = self.of = self.sf = self.pf = False
             self.zf = source == 0
-            self.put(row.a, width, bin(source).count("1"))
+            self.put(row.a, width, strict_bin(source).count("1"))
         elif op == "bswap":
             self.put(row.a, width, int.from_bytes(self.get(row.a, width).to_bytes(width, "little"), "big"))
         elif op in ("shld", "shrd"):
@@ -1145,7 +1157,7 @@ class Machine:
                 self.put(row.a, width, value)
                 self.zf = value == 0
                 self.sf = bool(value & SIGN[width])
-                self.pf = bin(value & 0xFF).count("1") % 2 == 0
+                self.pf = strict_bin(value & 0xFF).count("1") % 2 == 0
                 if count == 1:
                     self.of = bool(high & SIGN[width]) != bool(value & SIGN[width])
             else:  # a zero count still clears the upper half of a 32-bit register
@@ -1388,7 +1400,7 @@ class Machine:
                 size = {"punpckhbw": 1, "punpckhwd": 2, "punpckhdq": 4}[op]
                 count = 8 // size
                 lanes = []
-                for index in range(count):
+                for index in strict_range(count):
                     shift = 64 + 8 * size * index
                     lanes.append((left_vec >> shift) & MASK[size])
                     lanes.append((right_vec >> shift) & MASK[size])
@@ -1403,7 +1415,7 @@ class Machine:
                 high = (1 << (8 * dst_size - 1)) - 1 if op != "packuswb" else 255
                 lanes = []
                 for value in (left_vec, right_vec):
-                    for index in range(16 // src_size):
+                    for index in strict_range(16 // src_size):
                         lane = (value >> (8 * src_size * index)) & MASK[src_size]
                         if lane & SIGN[src_size]:
                             lane -= 1 << (8 * src_size)
@@ -1429,7 +1441,7 @@ class Machine:
                          "pcmpgtd": 4}[op]
                 bits = 8 * size
                 lanes = 0
-                for at in range(0, 128, bits):
+                for at in strict_range(0, 128, bits):
                     lv = (left_vec >> at) & MASK[size]
                     rv = (right_vec >> at) & MASK[size]
                     if op == "pcmpeqw":
@@ -1491,7 +1503,7 @@ class Machine:
             size = 1 if op == "pcmpeqb" else 4
             left, right = self.xmm[row.a[1]], self.vector(row.b)
             bits = 8 * size
-            self.xmm[row.a[1]] = sum((MASK[size] if (left >> at) & MASK[size] == (right >> at) & MASK[size] else 0) << at for at in range(0, 128, bits))
+            self.xmm[row.a[1]] = sum((MASK[size] if (left >> at) & MASK[size] == (right >> at) & MASK[size] else 0) << at for at in strict_range(0, 128, bits))
         elif op == "pmovmskb":
             source = self.xmm[row.b[1]]
             self.put(row.a, 4, sum(((source >> (8 * at + 7)) & 1) << at for at in range(16)))
@@ -1858,7 +1870,7 @@ def generated_row(rng, profile):
 
 def generated_cases(count):
     rng = Rng(0x9E3779B97F4A7C15)
-    for index in range(count):
+    for index in strict_range(count):
         profile = index % 4
         year, ordinal = rng.pick(CLOCKS)
         now = time_word(year, ordinal, ordinary(rng, 0, 86400), ordinary(rng, 0, 10 ** 9))
@@ -2018,7 +2030,7 @@ def log_locations(image, rows, relative):
     sites = []
     for at, row in enumerate(rows):
         if row.op == "calli" and row.a[0] == "m" and row.a[1] is None and relative.get(row.a[4]) == OVERFLOW_LOG:
-            for back in range(at - 1, max(at - 8, -1), -1):
+            for back in strict_range(at - 1, max(at - 8, -1), -1):
                 prior = rows[back]
                 if prior.op == "lea" and prior.a == ("r", RSI):
                     path, line, column = image.location(prior.b[4], relative)

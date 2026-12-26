@@ -7,6 +7,30 @@ bytes with a small stdlib x86-64 decoder, runs those bytes on the repository's i
 `Machine` (tools/evm_amount_scale.py) with every external call stubbed, and compares the
 result with an independent Python model on generated cases.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
+
+
+def strict_abs(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_abs() refuses bool packet integers")
+    return abs(value)
+
+
+def strict_chr(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_chr() refuses bool packet integers")
+    return chr(value)
 import argparse
 import hashlib
 import json
@@ -401,7 +425,7 @@ class Machine(eng.Machine):
             dividend = (self.rd(('r', 2, size)) << bits) | self.rd(('r', 0, size))
             if dividend >> (2 * bits - 1):
                 dividend -= 1 << (2 * bits)
-        q = abs(dividend) // abs(divisor)
+        q = strict_abs(dividend) // strict_abs(divisor)
         if (dividend < 0) != (divisor < 0):
             q = -q
         rem = dividend - q * divisor
@@ -706,7 +730,7 @@ def start(m, rdi, rsi, rdx, rcx):
 
 def read_mem(m, addr, n):
     if RAM <= addr < RAM + eng.RAM_SIZE:
-        return bytes(m.load(addr + i, 1) for i in range(n))
+        return bytes(m.load(addr + i, 1) for i in strict_range(n))
     return bytes(m.img.read(addr, n))
 
 
@@ -791,7 +815,7 @@ def arm_for_tag(tag):
 
 def jump_table(binary):
     raw = binary.img.read(JUMP_TABLE, JUMP_ENTRIES * 4)
-    return [JUMP_TABLE + struct.unpack_from('<i', raw, 4 * i)[0] for i in range(JUMP_ENTRIES)]
+    return [JUMP_TABLE + struct.unpack_from('<i', raw, 4 * i)[0] for i in strict_range(JUMP_ENTRIES)]
 
 
 def display_model(binary, tag, fail_at, mut=None):
@@ -928,7 +952,7 @@ def census(binary):
 
 def synthetic_args(nargs, rng=None):
     args = []
-    for i in range(nargs):
+    for i in strict_range(nargs):
         stub = S_ARG + 0x10 * i
         args.append(dict(key=(i,), printer=True, stub=stub, count=stub & 0xffff))
     return args
@@ -940,7 +964,7 @@ def gen_case(rng):
     nprint = rng.randint(1, 5)
     ncount = rng.randint(0, 3)
     args = []
-    for i in range(nprint + ncount):
+    for i in strict_range(nprint + ncount):
         stub = S_ARG + 0x10 * i
         if i < nprint:
             args.append(dict(key=(i,), printer=True, stub=stub, count=stub & 0xffff))
@@ -948,14 +972,14 @@ def gen_case(rng):
             args.append(dict(key=(i,), printer=False, stub=stub, count=rng.randint(0, 0xffff)))
     out = bytearray()
     counter = 0
-    for _ in range(rng.randint(0, 7)):
+    for _ in strict_range(rng.randint(0, 7)):
         t = rng.random()
         if t < 0.3:
             n = rng.randint(1, 0x7f)
-            out += bytes([n]) + bytes(rng.randrange(256) for _ in range(n))
+            out += bytes([n]) + bytes(rng.randrange(256) for _ in strict_range(n))
         elif t < 0.4:
             n = rng.choice([0, 1, 127, 128, 255, 256, rng.randint(0, 600)])
-            out += b'\x80' + struct.pack('<H', n) + bytes(rng.randrange(256) for _ in range(n))
+            out += b'\x80' + struct.pack('<H', n) + bytes(rng.randrange(256) for _ in strict_range(n))
         else:
             if counter >= nprint and rng.random() < 0.7:
                 continue
@@ -1013,7 +1037,7 @@ def check_format(binary, fmt_code, template, args, fail_at, plain=None, mut=None
 
 def random_cases(count, seed=115):
     rng = random.Random(seed)
-    return [gen_case(rng) for _ in range(count)]
+    return [gen_case(rng) for _ in strict_range(count)]
 
 
 def run_random(binary, count):
@@ -1049,7 +1073,7 @@ def run_census(binary, templates):
 def run_display(binary, fails=(None, 1, 2, 3, 4)):
     rows = []
     ok = 0
-    for tag in range(0, MAX_TAG + 1):
+    for tag in strict_range(0, MAX_TAG + 1):
         for fail in fails:
             got = display_emu(binary, binary.fmt_code, binary.disp_code, tag, fail)
             want = display_model(binary, tag, fail)
@@ -1168,7 +1192,7 @@ def model_differs(want_fn, got):
 
 def run_controls(binary):
     cases = control_set(binary)
-    tags = list(range(0, MAX_TAG + 1))
+    tags = list(strict_range(0, MAX_TAG + 1))
     rows = []
     emu = [emu_format(binary, binary.fmt_code, t, a, f) for t, a, f in cases]
     for mut in MODEL_MUTANTS:
@@ -1215,7 +1239,7 @@ def esc(raw):
         elif c == 0x0a:
             out.append('\\n')
         elif 0x20 <= c < 0x7f:
-            out.append(chr(c))
+            out.append(strict_chr(c))
         else:
             out.append('\\x%02x' % c)
     return ''.join(out)
@@ -1304,24 +1328,24 @@ def build(binary, out):
             kinds[key] = kinds.get(key, 0) + 1
     arm_rows = []
     table = jump_table(binary)
-    for tag in range(0, MAX_TAG + 1):
+    for tag in strict_range(0, MAX_TAG + 1):
         idx = arm_for_tag(tag)
         kind, va, ln, fields = ARMS[idx]
         if kind == 'p':
             text = esc(bytes(binary.img.read(va, ln)))
         else:
             text = render_template(parse_template(binary, va)['pieces'])
-        arm_rows.append((hex(tag), idx, hex(table[idx]), kind, hex(va),
-                         ','.join('%s+%s' % (hex(fn), hex(off)) for fn, off in fields) or '-', text))
+        arm_rows.append((strict_hex(tag), idx, strict_hex(table[idx]), kind, strict_hex(va),
+                         ','.join('%s+%s' % (strict_hex(fn), strict_hex(off)) for fn, off in fields) or '-', text))
     records = dict(
         target=dict(binary=BINARY, size=len(binary.data), sha256=SHA256),
-        interpreter=dict(start=hex(FMT_VA), end=hex(binary.fmt_end), instructions=len(binary.fmt_code),
-                         bytes_sha256=function_digest(binary.fmt_bytes()), slot=hex(SLOT_FMT),
-                         slot_addend=hex(binary.slots[SLOT_FMT]), default_flags=hex(DEFAULT_FLAGS)),
-        display=dict(start=hex(DISP_VA), end=hex(binary.disp_end), instructions=len(binary.disp_code),
-                     bytes_sha256=function_digest(binary.disp_bytes()), jump_table=hex(JUMP_TABLE),
-                     jump_entries=JUMP_ENTRIES, tag_base=hex(TAG_BASE), max_tag=hex(MAX_TAG),
-                     printers=[hex(p) for p in PRINTERS]),
+        interpreter=dict(start=strict_hex(FMT_VA), end=strict_hex(binary.fmt_end), instructions=len(binary.fmt_code),
+                         bytes_sha256=function_digest(binary.fmt_bytes()), slot=strict_hex(SLOT_FMT),
+                         slot_addend=strict_hex(binary.slots[SLOT_FMT]), default_flags=strict_hex(DEFAULT_FLAGS)),
+        display=dict(start=strict_hex(DISP_VA), end=strict_hex(binary.disp_end), instructions=len(binary.disp_code),
+                     bytes_sha256=function_digest(binary.disp_bytes()), jump_table=strict_hex(JUMP_TABLE),
+                     jump_entries=JUMP_ENTRIES, tag_base=strict_hex(TAG_BASE), max_tag=strict_hex(MAX_TAG),
+                     printers=[strict_hex(p) for p in PRINTERS]),
         census=dict(call_sites=len(sites), sites_with_template=sum(1 for s in sites if s[3]),
                     functions=len({s[1] for s in sites}), distinct_templates=len(templates),
                     skipped_wide=skipped, piece_kinds=dict(sorted(kinds.items()))),
@@ -1335,14 +1359,14 @@ def build(binary, out):
         'measure.json': json.dumps(measure, indent=2, sort_keys=True) + '\n',
         'display-arms.tsv': lines([('tag', 'arm', 'arm_va', 'kind', 'data_va', 'printers', 'rendered')] + arm_rows),
         'templates.tsv': lines([('template_va', 'bytes', 'nargs', 'sites', 'signature', 'rendered')] + [
-            (hex(va), t['length'], t['nargs'], t['sites'], spec_signature(t['pieces']), render_template(t['pieces']))
+            (strict_hex(va), t['length'], t['nargs'], t['sites'], spec_signature(t['pieces']), render_template(t['pieces']))
             for va, t in sorted(templates.items())]),
         'call-sites.tsv': lines([('call_va', 'function_start', 'function_end', 'template_va')] + [
-            (hex(va), hex(fs), hex(fe), hex(t) if t else '-') for va, fs, fe, t in sites]),
+            (strict_hex(va), strict_hex(fs), strict_hex(fe), strict_hex(t) if t else '-') for va, fs, fe, t in sites]),
         'census-cases.tsv': lines([('template_va', 'nargs', 'fail_at', 'status', 'digest')] + [
-            (hex(a), b, c if c is not None else '-', d, e) for a, b, c, d, e in census_rows]),
+            (strict_hex(a), b, c if c is not None else '-', d, e) for a, b, c, d, e in census_rows]),
         'display-cases.tsv': lines([('tag', 'arm', 'fail_at', 'status', 'digest')] + [
-            (hex(a), b, c if c is not None else '-', d, e) for a, b, c, d, e in display_rows]),
+            (strict_hex(a), b, c if c is not None else '-', d, e) for a, b, c, d, e in display_rows]),
         'printer-cases.tsv': lines([('printer', 'input', 'digest')] + printer_rows[:PRINTER_SAMPLE]),
         'random-cases.tsv': lines([('case', 'template_bytes', 'fail_at', 'status', 'digest')] + [
             (a, b, c if c is not None else '-', d, e) for a, b, c, d, e in random_rows[:RANDOM_SAMPLE]]),
@@ -1513,7 +1537,7 @@ def run_printers(binary, count=2500):
     rng = random.Random(1155)
     rows = []
     ok = 0
-    values = interesting_u64() + [rng.getrandbits(rng.randint(1, 64)) for _ in range(count)]
+    values = interesting_u64() + [rng.getrandbits(rng.randint(1, 64)) for _ in strict_range(count)]
     for v in values:
         got, want = u64_emu(binary, v), u64_model(v)
         if got != want:
@@ -1565,7 +1589,7 @@ def printer_detects(binary, mut, count=40):
     code = bytes(code)
     rng = random.Random(3)
     try:
-        for _ in range(count):
+        for _ in strict_range(count):
             if va == P_U64:
                 for v in interesting_u64():
                     if u64_emu(binary, v, code) != u64_model(v):

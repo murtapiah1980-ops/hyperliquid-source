@@ -15,6 +15,18 @@ the bytes show. Standard library only.
     python3 tools/bole_user_reply115.py --out <dir> [--vectors N] [--no-mutants]
 """
 
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
+
 import argparse
 import hashlib
 import json
@@ -70,7 +82,7 @@ ALLOCS, POOL = HEAP_BASE + 0x2000, HEAP_BASE + 0x3000
 USED = 0x40000
 DATA_WORD = 0x5150
 MARK_DROP = MARK_BASE + 0x99000
-BACKGROUND = bytes(((index * 13) ^ (index >> 8)) & 0xFF or 1 for index in range(USED))
+BACKGROUND = bytes(((index * 13) ^ (index >> 8)) & 0xFF or 1 for index in strict_range(USED))
 ADDR = bytes(range(0x10, 0x24))  # the default 20 byte key
 
 # Token store (S+0x58): B-tree node keys at +0x798, length u16 at +0x7f2, edges at +0x7f8, 0xb0 byte records from +0; ring entries 0xb8.
@@ -153,7 +165,7 @@ def other_rec(key):
 
 def record_bytes(fields):
     _require_fields('TOP', 'T_REC', 'struct')
-    data = bytearray((0x31 + 7 * index) & 0xFF for index in range(T_REC))
+    data = bytearray((0x31 + 7 * index) & 0xFF for index in strict_range(T_REC))
     struct.pack_into("<Q", data, 0x58, fields[0] & TOP)
     struct.pack_into("<Q", data, 0x78, fields[1] & TOP)
     return bytes(data)
@@ -171,7 +183,7 @@ def tree_shape(keys, height, separators):
     if not keys:
         return ([], (tree_shape([], height - 1, separators),))
     rest = len(keys) - count
-    sizes = [rest // (count + 1) + (1 if index < rest % (count + 1) else 0) for index in range(count + 1)]
+    sizes = [rest // (count + 1) + (1 if index < rest % (count + 1) else 0) for index in strict_range(count + 1)]
     own, children, at = [], [], 0
     for index, size in enumerate(sizes):
         children.append(tree_shape(keys[at:at + size], height - 1, separators))
@@ -185,7 +197,7 @@ def tree_shape(keys, height, separators):
 def tree_capacity(height, separators):
     count = max(1, min(separators, 11))
     total = 11
-    for _ in range(height):
+    for _ in strict_range(height):
         total = total * (count + 1) + count
     return total
 
@@ -253,7 +265,7 @@ class Layout:
         for index, key in enumerate(own):
             write_key(at, keys_at, index, key)
             write_value(at, index, key)
-        for index in range(len(own), 11):
+        for index in strict_range(len(own), 11):
             # unused key slots hold zero, so a walk that reads past the length goes on instead of stopping where the length would
             self.blob(at + keys_at + key_size * index, bytes(key_size))
         struct.pack_into("<H", self.data, at + len_at - HEAP_BASE, len(own))
@@ -330,7 +342,7 @@ class Layout:
             capacity, head = form[1], form[2]
             buf = self.take(2 * max(capacity, 1) * M_ENTRY)
             # every slot not holding a key, and the capacity slots past the end, hold a decoy entry, so a wrong slot reads a real entry
-            for slot in range(2 * max(capacity, 1)):
+            for slot in strict_range(2 * max(capacity, 1)):
                 self.put(buf + slot * M_ENTRY, 0xDEC0 + slot)
                 self.blob(buf + slot * M_ENTRY + 8, struct.pack("<4Q", *other_value(0xDEC0 + slot)))
             for index, key in enumerate(keys):
@@ -378,9 +390,9 @@ class Layout:
             capacity, head = form[1], form[2]
             buf = self.take(2 * max(capacity, 1) * U_ENTRY)
             self.user_buf = buf
-            used = {(head + index) % capacity for index in range(len(keys))}
+            used = {(head + index) % capacity for index in strict_range(len(keys))}
             # empty slots and the capacity slots past the end hold decoy keys whose map holds the token, so a wrong slot reads a real value
-            for slot in range(2 * max(capacity, 1)):
+            for slot in strict_range(2 * max(capacity, 1)):
                 if slot not in used:
                     decoy = bytes([0xEE] * 19 + [slot])
                     self.blob(buf + slot * U_ENTRY, decoy)
@@ -1171,12 +1183,12 @@ def vector_cases(count, seed=0x5EED0811):
 def _vector_cases(count, seed):
     stream = lcg(seed)
     prefixes = [bytes((next(stream) >> (8 * k)) & 0xFF for k in range(5)) * 4 for _ in range(3)]
-    for number in range(count):
+    for number in strict_range(count):
         choice = next(stream) % 100
         size = next(stream) % 2100 if choice < 6 else next(stream) % 400
         gas = TOP if choice >= 12 else BASE_GAS + GAS_PER_BYTE * size + next(stream) % (2 * GAS_PER_BYTE * REPLY_SIZE)
         scale = 0x10001 if next(stream) % 4 == 0 else 1
-        tokens = sorted({next(stream) % 5000 * scale for _ in range(1 + next(stream) % 27)})
+        tokens = sorted({next(stream) % 5000 * scale for _ in strict_range(1 + next(stream) % 27)})
         store, tokens = pick_form(stream, tokens)
         token = tokens[next(stream) % len(tokens)] if next(stream) % 10 else next(stream) % 5001 * scale
         fields = dict(input_len=size, gas=gas, parse=("ok", token), keys=tokens, store=store,
@@ -1185,7 +1197,7 @@ def _vector_cases(count, seed):
             tag = next(stream) % 256
             fields["parse"] = ("err", 0x0D if tag == 0x0C else tag)
         users = set()
-        for _ in range(1 + next(stream) % 20):
+        for _ in strict_range(1 + next(stream) % 20):
             base = prefixes[next(stream) % 3] if next(stream) % 2 else bytes(next(stream) & 0xFF for _ in range(20))
             at = next(stream) % 20
             users.add(base[:at] + bytes([next(stream) & 0xFF]) + base[at + 1:])
@@ -1193,7 +1205,7 @@ def _vector_cases(count, seed):
         form, users = pick_form(stream, users)
         addr = users[next(stream) % len(users)] if users and next(stream) % 10 else prefixes[next(stream) % 3][:19] + bytes([next(stream) & 0xFF])
         fields.update(users=form, user_keys=users, addr=addr, cmp=("unit", "diff", "wide")[next(stream) % 3])
-        mkeys = sorted({next(stream) % 5000 * scale for _ in range(next(stream) % 20)} | ({token} if next(stream) % 10 else set()))
+        mkeys = sorted({next(stream) % 5000 * scale for _ in strict_range(next(stream) % 20)} | ({token} if next(stream) % 10 else set()))
         mform, mkeys = pick_form(stream, mkeys)
         if mform[0] == "tree" and token not in mkeys and next(stream) % 2 and len(mkeys) > 0:
             mkeys = sorted(set(mkeys[:-1]) | {token})
@@ -1333,7 +1345,7 @@ def edits_for(image, rows, seen):
             edits.append((row.va, "condition", {row.va + at: data[at] ^ 1}))
             continue
         if row.op in ("cmov", "set"):
-            at = next(index for index in range(row.size) if data[index] == 0x0F) + 1
+            at = next(index for index in strict_range(row.size) if data[index] == 0x0F) + 1
             edits.append((row.va, "condition", {row.va + at: data[at] ^ 1}))
             continue
         if row.imm_at is not None and row.op not in ("call", "jmp"):
@@ -1401,7 +1413,7 @@ def lazy_default_check(image):
     wrote = default_from_bytes(image)
     want = {}
     for offset, size, value in DEFAULT_WRITES:
-        for index in range(size):
+        for index in strict_range(size):
             want[offset + index] = (value >> (8 * index)) & 0xFF
     # bytes the init writes as 0xa5 would be hidden by the mark; none of the listed values contains 0xa5
     if wrote != want:
@@ -1679,7 +1691,7 @@ def analyse(image, vectors=12000, mutate=True):
         result["mutations"] = run_mutants(image, rows_by_function, seen_all, kill)
         unexplained = [row for row in result["mutations"] if row[4] == "UNEXPLAINED"]
         if unexplained:
-            raise EvidenceError("unexplained survivors: %s" % [(row[0], hex(row[1]), row[2]) for row in unexplained])
+            raise EvidenceError("unexplained survivors: %s" % [(row[0], strict_hex(row[1]), row[2]) for row in unexplained])
     return result
 
 

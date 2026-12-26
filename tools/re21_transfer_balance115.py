@@ -17,6 +17,24 @@ programs, the binary is never executed) and compares every case with one pure-Py
 the map hash and the probe.  Negative controls show that wrong reconstructions and corrupted code bytes are
 detected.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
+
+
+def strict_bin(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_bin() refuses bool packet integers")
+    return bin(value)
 import argparse
 import hashlib
 import json
@@ -81,7 +99,7 @@ class Image:
                        if s["type"] != 8 and s["address"] and s["size"]]
         rela = next(s for s in self.secs if s["name"] == ".rela.dyn")
         self.relative, self.imports = {}, {}
-        for pos in range(rela["offset"], rela["offset"] + rela["size"], 24):
+        for pos in strict_range(rela["offset"], rela["offset"] + rela["size"], 24):
             where, info, addend = struct.unpack_from("<QQq", data, pos)
             if info & 0xffffffff == 8:
                 self.relative[where] = addend & M64
@@ -428,7 +446,7 @@ class Machine:
     def flags_logic(self, res, size):
         res &= (1 << size) - 1
         self.zf, self.sf, self.cf, self.of = res == 0, bool(res >> (size - 1)), False, False  # and/or/xor/test clear CF and OF
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
         return res
 
     def flags_add(self, a, b, size):
@@ -438,7 +456,7 @@ class Machine:
         hb = size - 1
         self.of = (a >> hb) == (b >> hb) and (res >> hb) != (a >> hb)
         self.zf, self.sf = res == 0, bool(res >> (size - 1))
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
         return res
 
     def flags_adc(self, a, b, size):
@@ -448,7 +466,7 @@ class Machine:
         hb = size - 1
         self.of = ((a >> hb) & 1) == ((b >> hb) & 1) and (res >> hb) != ((a >> hb) & 1)
         self.zf, self.sf = res == 0, bool(res >> hb)
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
         return res
 
     def flags_sbb(self, a, b, size):
@@ -458,7 +476,7 @@ class Machine:
         hb = size - 1
         self.of = ((a >> hb) & 1) != ((b >> hb) & 1) and (res >> hb) != ((a >> hb) & 1)
         self.zf, self.sf = res == 0, bool(res >> hb)
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
         return res
 
     def flags_sub(self, a, b, size):
@@ -467,7 +485,7 @@ class Machine:
         hb = size - 1
         self.of = (a >> hb) != (b >> hb) and (res >> hb) != (a >> hb)
         self.zf, self.sf = res == 0, bool(res >> (size - 1))
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
         return res
 
     def cond(self, code, va):
@@ -1155,7 +1173,7 @@ def layout(nb, entries, tombs, decoys):
             mem[at + off:at + off + len(data)] = data
     if 0xff not in ctrl:
         fail("table has no EMPTY slot")
-    for i in range(nb):
+    for i in strict_range(nb):
         mem[ctrl_off + i] = ctrl[i]
     for i in range(16):
         mem[ctrl_off + nb + i] = ctrl[i % nb]
@@ -1200,7 +1218,7 @@ def setup(m, c):
     def grow(mc):
         vec = mc.regs[7]
         cap, ptr = mc.load(vec, 8), mc.load(vec + 8, 8)
-        for i in range(0, cap * E_SIZE, 8):
+        for i in strict_range(0, cap * E_SIZE, 8):
             mc.store(JBIG_AT + i, 8, mc.load(ptr + i, 8))
         mc.store(vec, 8, BIGCAP)
         mc.store(vec + 8, 8, JBIG_AT)
@@ -1208,7 +1226,7 @@ def setup(m, c):
             mc.regs[r] = 0xc1c1_c1c1_c1c1_c1c1
 
     def trace(mc):
-        rd = lambda p, n: bytes(mc.load(p + i, 1) for i in range(n))  # noqa: E731
+        rd = lambda p, n: bytes(mc.load(p + i, 1) for i in strict_range(n))  # noqa: E731
         events.append(("trace", rd(mc.regs[6], 20).hex(), rd(mc.regs[2], 20).hex(), rd(mc.regs[1], 32).hex()))
         mc.regs[6] = mc.regs[2] = mc.regs[1] = 0xd2d2_d2d2_d2d2_d2d2
         for r in (0, 7, 8, 9, 10, 11):
@@ -1378,23 +1396,23 @@ def make_case(s, mode):
         del accts[frm]
     if mode in ("missing-to", "zero-missing") and to in accts:
         del accts[to]
-    for _ in range(s.below(4) if mode not in ("table-stress", "self-stress") else s.below(nb // 3)):
+    for _ in strict_range(s.below(4) if mode not in ("table-stress", "self-stress") else s.below(nb // 3)):
         a = s.take(20)
         if a not in accts and a != frm and a != to:
             accts[a] = {"bal": rand_word(s), "flag": s.pick([0, 4])}
     if mode in ("ok-plain", "ok-exact") and s.below(5) == 0:
         accts = {a: v for a, v in accts.items() if a in (frm, to)}
     order = list(accts)
-    for i in range(len(order) - 1, 0, -1):
+    for i in strict_range(len(order) - 1, 0, -1):
         j = s.below(i + 1)
         order[i], order[j] = order[j], order[i]
-    tombs = sorted({s.below(nb) for _ in range(s.below(4))})
+    tombs = sorted({s.below(nb) for _ in strict_range(s.below(4))})
     decoys = []
     probe_for = [frm, to] if mode not in ("missing-to", "zero-missing") else [to]
     if mode in ("near-addr", "table-stress", "missing-to", "missing-from", "zero-missing", "self-missing", "self-stress") or s.below(4) == 0:
         for tgt in probe_for:
             h = addr_hash(tgt, secret, seed)
-            for _ in range(1 + s.below(3)):
+            for _ in strict_range(1 + s.below(3)):
                 i = ((h & (nb - 1)) + s.below(16)) & (nb - 1)
                 if i not in tombs and all(i != j for j, _, _ in decoys) and len(decoys) + len(order) + len(tombs) + 3 < nb:
                     decoys.append((i, h >> 57, flip_bit(s, tgt)))
@@ -1421,7 +1439,7 @@ def make_case(s, mode):
 
 def all_cases():
     s = Stream("re21-transfer-balance-115")
-    for k in range(TOTAL):
+    for k in strict_range(TOTAL):
         yield make_case(s, MODES[k % len(MODES)])
 
 
@@ -1534,7 +1552,7 @@ def trace_run(m, c):
     def vgrow(mc):
         vec = mc.regs[7]
         cap, ptr = mc.load(vec, 8), mc.load(vec + 8, 8)
-        for i in range(0, cap * REC, 8):
+        for i in strict_range(0, cap * REC, 8):
             mc.store(VBIG_AT + i, 8, mc.load(ptr + i, 8))
         mc.store(vec, 8, VBIGCAP)
         mc.store(vec + 8, 8, VBIG_AT)
@@ -1607,7 +1625,7 @@ def make_trace_case(s, mode):
 
 def trace_cases():
     s = Stream("re21-transfer-trace-115")
-    for k in range(TRACE_TOTAL):
+    for k in strict_range(TRACE_TOTAL):
         yield make_trace_case(s, TRACE_MODES[k % len(TRACE_MODES)])
 
 
@@ -1927,7 +1945,7 @@ def generate(out):
             except ToolError as exc:
                 got, ok = {"error": str(exc)}, False
             inp = (f"from={c['from'].hex()[:8]},to={c['to'].hex()[:8]},value={wtag(c['value'])},level={c['level']:#x},"
-                   f"flag={c['flag']:#x},vec={c['vlen']}/{c['vcap']},p2={'-' if c['p2'] is None else hex(c['p2'] - P2_AT)}")
+                   f"flag={c['flag']:#x},vec={c['vlen']}/{c['vcap']},p2={'-' if c['p2'] is None else strict_hex(c['p2'] - P2_AT)}")
             if "error" in got:
                 res = got["error"]
             else:

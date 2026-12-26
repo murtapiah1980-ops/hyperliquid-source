@@ -14,6 +14,10 @@ Standard library only.
     python3 tools/vault_split_body115.py --out <dir>
 """
 
+
+def _strict_zip(*iterables):
+    return zip(*iterables, strict=True)
+
 import argparse
 import collections
 import hashlib
@@ -485,7 +489,7 @@ class Harness:
         self.expect(regs[RDX] == 20, "memcmp length")
         left, right = mem.bytes_at(regs[RDI], 20), mem.bytes_at(regs[RSI], 20)
         result = 0
-        for a, b in zip(left, right):
+        for a, b in _strict_zip(left, right):
             if a != b:
                 result = a - b
                 break

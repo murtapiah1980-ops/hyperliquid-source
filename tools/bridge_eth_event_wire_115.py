@@ -13,6 +13,10 @@ output is parsed and the binary is never executed. Standard library only.
     python3 tools/bridge_eth_event_wire_115.py --out <dir>
 """
 
+
+def _strict_zip(*iterables):
+    return zip(*iterables, strict=True)
+
 import argparse
 import bisect
 import collections
@@ -2411,7 +2415,7 @@ def displacement_at(row, data):
 
 
 def first_failure(harness, cases, wants):
-    for case, want in zip(cases, wants):
+    for case, want in _strict_zip(cases, wants):
         try:
             if run_case(harness, case) != want:
                 return case

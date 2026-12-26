@@ -1,5 +1,21 @@
 #!/usr/bin/env python3
 """Reproduce selected node 115 precompile lookup evidence without executing code."""
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
+
+
+def strict_isinstance_int(value):
+    return isinstance(value, int) and not isinstance(value, bool)
 import argparse
 import csv
 import hashlib
@@ -344,8 +360,8 @@ def check_pin(data, secs, va, expected):
     expected = bytes.fromhex(expected) if isinstance(expected, str) else expected
     actual, off, name = read_va(data, secs, va, len(expected), executable=True)
     if actual != expected:
-        raise ValueError('instruction predicate mismatch at ' + hex(va))
-    return {'va': hex(va), 'file_offset': hex(off), 'section': name, 'bytes': actual.hex()}
+        raise ValueError('instruction predicate mismatch at ' + strict_hex(va))
+    return {'va': strict_hex(va), 'file_offset': strict_hex(off), 'section': name, 'bytes': actual.hex()}
 
 
 def rel32_or_rel8(data, secs, va, prefix):
@@ -360,33 +376,33 @@ def rel32_or_rel8(data, secs, va, prefix):
         raise ValueError('unsupported relative edge')
     raw, off, _ = read_va(data, secs, va, len(op) + n, executable=True)
     if not raw.startswith(op):
-        raise ValueError('unexpected relative opcode at ' + hex(va))
+        raise ValueError('unexpected relative opcode at ' + strict_hex(va))
     delta = int.from_bytes(raw[len(op):], 'little', signed=True)
     target = va + len(raw) + delta
     read_va(data, secs, target, 1, executable=True)
-    return {'site_va': hex(va), 'file_offset': hex(off), 'bytes': raw.hex(),
-            'target_va': hex(target)}
+    return {'site_va': strict_hex(va), 'file_offset': strict_hex(off), 'bytes': raw.hex(),
+            'target_va': strict_hex(target)}
 
 
 def rip_relative(data, secs, va, prefix):
     op = bytes.fromhex(prefix)
     raw, off, _ = read_va(data, secs, va, len(op) + 4, executable=True)
     if not raw.startswith(op):
-        raise ValueError('unexpected RIP opcode at ' + hex(va))
+        raise ValueError('unexpected RIP opcode at ' + strict_hex(va))
     target = va + len(raw) + int.from_bytes(raw[len(op):], 'little', signed=True)
-    return {'site_va': hex(va), 'file_offset': hex(off), 'bytes': raw.hex(),
-            'target_va': hex(target)}
+    return {'site_va': strict_hex(va), 'file_offset': strict_hex(off), 'bytes': raw.hex(),
+            'target_va': strict_hex(target)}
 
 
 def movabs_immediate(data, secs, va, prefix, expected):
     op = bytes.fromhex(prefix)
     raw, off, _ = read_va(data, secs, va, len(op) + 8, executable=True)
     if not raw.startswith(op):
-        raise ValueError('unexpected immediate opcode at ' + hex(va))
+        raise ValueError('unexpected immediate opcode at ' + strict_hex(va))
     value = int.from_bytes(raw[len(op):], 'little')
     if value != expected:
-        raise ValueError('immediate mismatch at ' + hex(va))
-    return {'va': hex(va), 'file_offset': hex(off), 'bytes': raw.hex(), 'value': hex(value)}
+        raise ValueError('immediate mismatch at ' + strict_hex(va))
+    return {'va': strict_hex(va), 'file_offset': strict_hex(off), 'bytes': raw.hex(), 'value': strict_hex(value)}
 
 
 def relocations(data, secs):
@@ -395,7 +411,7 @@ def relocations(data, secs):
         raise ValueError('invalid dynamic RELA section')
     sec = found[0]
     result = {}
-    for off in range(sec['offset'], sec['offset'] + sec['size'], 24):
+    for off in strict_range(sec['offset'], sec['offset'] + sec['size'], 24):
         target, info, addend = struct.unpack_from('<QQq', data, off)
         if target in result:
             raise ValueError('duplicate dynamic relocation')
@@ -405,26 +421,26 @@ def relocations(data, secs):
 
 def relative_reloc(rows, slot, expected=None):
     if slot not in rows:
-        raise ValueError('missing relocation at ' + hex(slot))
+        raise ValueError('missing relocation at ' + strict_hex(slot))
     info, addend, off = rows[slot]
     if info != 8 or addend < 0 or (expected is not None and addend != expected):
-        raise ValueError('unexpected relocation at ' + hex(slot))
-    return {'slot_va': hex(slot), 'type': info, 'addend_va': hex(addend),
-            'entry_file_offset': hex(off)}
+        raise ValueError('unexpected relocation at ' + strict_hex(slot))
+    return {'slot_va': strict_hex(slot), 'type': info, 'addend_va': strict_hex(addend),
+            'entry_file_offset': strict_hex(off)}
 
 
 def conversion_entries(data, secs, base, count, lower, upper):
     if count <= 0 or lower >= upper:
         raise ValueError('invalid conversion table bounds')
     result = []
-    for i in range(count):
+    for i in strict_range(count):
         raw, off, _ = read_va(data, secs, base + 4 * i, 4)
         target = base + struct.unpack('<i', raw)[0]
         if not lower <= target < upper:
             raise ValueError('jump-table entry outside selected FDE')
         case_bytes, _, _ = read_va(data, secs, target, 5, executable=True)
-        result.append({'index': i, 'entry_va': hex(base + 4 * i), 'file_offset': hex(off),
-                       'entry_bytes': raw.hex(), 'target_va': hex(target),
+        result.append({'index': i, 'entry_va': strict_hex(base + 4 * i), 'file_offset': strict_hex(off),
+                       'entry_bytes': raw.hex(), 'target_va': strict_hex(target),
                        'target_prefix': case_bytes.hex()})
     return result
 
@@ -448,12 +464,12 @@ def diagnostic_entry(data, secs, index):
     literal, text_off, _ = read_va(data, secs, text_va, length)
     if any(c < 0x20 or c > 0x7e for c in literal):
         raise ValueError('diagnostic is not printable ASCII')
-    return {'index': index, 'entry_va': hex(base + 4 * index),
-            'entry_file_offset': hex(table_off), 'entry_bytes': raw.hex(),
-            'case_va': hex(target), 'case_file_offset': hex(code_off),
+    return {'index': index, 'entry_va': strict_hex(base + 4 * index),
+            'entry_file_offset': strict_hex(table_off), 'entry_bytes': raw.hex(),
+            'case_va': strict_hex(target), 'case_file_offset': strict_hex(code_off),
             'length_opcode': code.hex(), 'length': length,
-            'pointer_instruction': pointer, 'literal_va': hex(text_va),
-            'literal_file_offset': hex(text_off), 'literal': literal.decode('ascii')}
+            'pointer_instruction': pointer, 'literal_va': strict_hex(text_va),
+            'literal_file_offset': strict_hex(text_off), 'literal': literal.decode('ascii')}
 
 
 def default_selector(data, secs):
@@ -471,8 +487,8 @@ def default_selector(data, secs):
     return {'constructor_store_va': '0x5be792e', 'constructor_store_bytes': init.hex(),
             'copy_va': '0x5be7ce0', 'copy_bytes': copy.hex(),
             'caller_base_va': '0x29a12be', 'caller_load_va': '0x29a12e1',
-            'context_field_offset': hex(field), 'selector_byte': init[4],
-            'mapping_va': hex(0x602d48 + init[4]), 'mapping_file_offset': hex(off),
+            'context_field_offset': strict_hex(field), 'selector_byte': init[4],
+            'mapping_va': strict_hex(0x602d48 + init[4]), 'mapping_file_offset': strict_hex(off),
             'builder_mode': mapped[0],
             'qualification': 'conditional on normal constructor and intervening helper returns and no mutation of the byte'}
 
@@ -491,8 +507,8 @@ def record(data, secs, rows, address):
     callback = relative_reloc(rows, address + 24)
     if tag >> 63 != 1 or raw[52:] != b'\0' * 4:
         raise ValueError('unexpected record layout')
-    return {'record_va': hex(address), 'file_offset': hex(off), 'section': sec,
-            'tag': hex(tag), 'key_hex': key.hex(), 'record_bytes': raw.hex(),
+    return {'record_va': strict_hex(address), 'file_offset': strict_hex(off), 'section': sec,
+            'tag': strict_hex(tag), 'key_hex': key.hex(), 'record_bytes': raw.hex(),
             'callback_slot_va': callback['slot_va'], 'callback_va': callback['addend_va']}
 
 
@@ -519,14 +535,14 @@ def copy_group(data, secs, name, start, end, stack_base, record_base, record_cou
             stores = (bytes.fromhex('f30f7f8424'), bytes.fromhex('660f7f8424'))
             width = 16
         else:
-            raise ValueError('unsupported copy load at ' + hex(pos))
+            raise ValueError('unsupported copy load at ' + strict_hex(pos))
         raw_load, code_off, _ = read_va(data, secs, pos, len(load) + 4, executable=True)
         src = pos + len(raw_load) + int.from_bytes(raw_load[len(load):], 'little', signed=True)
         store_va = pos + len(raw_load)
         store_head, _, _ = read_va(data, secs, store_va, max(map(len, stores)), executable=True)
         chosen = next((s for s in stores if store_head.startswith(s)), None)
         if chosen is None:
-            raise ValueError('unsupported copy store at ' + hex(store_va))
+            raise ValueError('unsupported copy store at ' + strict_hex(store_va))
         raw_store, _, _ = read_va(data, secs, store_va, len(chosen) + 4, executable=True)
         dest = int.from_bytes(raw_store[len(chosen):], 'little')
         index = dest - stack_base
@@ -537,9 +553,9 @@ def copy_group(data, secs, name, start, end, stack_base, record_base, record_cou
         content, source_off, _ = read_va(data, secs, src, width)
         reconstructed[index:index + width] = content
         written[index:index + width] = b'\x01' * width
-        rows.append({'group': name, 'load_va': hex(pos), 'code_file_offset': hex(code_off),
-                     'instruction_bytes': (raw_load + raw_store).hex(), 'source_va': hex(src),
-                     'source_file_offset': hex(source_off), 'stack_offset': hex(dest),
+        rows.append({'group': name, 'load_va': strict_hex(pos), 'code_file_offset': strict_hex(code_off),
+                     'instruction_bytes': (raw_load + raw_store).hex(), 'source_va': strict_hex(src),
+                     'source_file_offset': strict_hex(source_off), 'stack_offset': strict_hex(dest),
                      'width': width, 'content_bytes': content.hex()})
         pos = store_va + len(raw_store)
     if pos != end or not all(written) or reconstructed != source_all:
@@ -595,7 +611,7 @@ def model_lookup(key, direct, controls, buckets, map_seed, process_word, *, entr
     h = key_hash(key, map_seed, process_word)
     pos = h & mask
     step = 0
-    for _ in range(count // 16 + 1):
+    for _ in strict_range(count // 16 + 1):
         indices = [(pos + i) & mask for i in range(16)]
         for i in indices:
             if controls[i] == h >> 57:
@@ -612,7 +628,7 @@ def model_lookup(key, direct, controls, buckets, map_seed, process_word, *, entr
 def input_decision(payload, gas):
     if type(payload) not in (bytes, bytearray) or type(gas) is not int:
         raise ValueError('input_decision requires exact bytes/bytearray payload and exact int gas')
-    if not isinstance(gas, int) or not 0 <= gas <= MASK64:
+    if not strict_isinstance_int(gas) or not 0 <= gas <= MASK64:
         raise ValueError('gas must be an unsigned 64-bit integer')
     if len(payload) != 213:
         return {'result': 'length-error', 'word': hex(0x8000000000000002)}
@@ -643,7 +659,7 @@ def frame_status(decision, gas):
     if type(decision) is not dict or type(gas) is not int:
         raise ValueError('frame_status requires exact dict decision and exact int gas')
     """Model only the four observed adapter results under normal returns."""
-    if not isinstance(gas, int) or not 0 <= gas <= MASK64:
+    if not strict_isinstance_int(gas) or not 0 <= gas <= MASK64:
         raise ValueError('invalid synthetic gas')
     kind = _exact_field(decision, 'result')
     if kind == 'gas-error':
@@ -658,7 +674,7 @@ def frame_status(decision, gas):
 def saturating_decrement(value):
     if type(value) is not int:
         raise ValueError('saturating_decrement requires exact int value')
-    if not isinstance(value, int) or not 0 <= value <= MASK64:
+    if not strict_isinstance_int(value) or not 0 <= value <= MASK64:
         raise ValueError('counter must be an unsigned 64-bit integer')
     return max(0, value - 1)
 
@@ -700,11 +716,11 @@ def synthetic_cases():
     return {'qualification': 'synthetic arithmetic and lookup models; not execution or runtime fixtures',
             'lookup': {'key09_direct_index': direct_index(k9),
                        'key09_result': model_lookup(k9, direct, controls, buckets, seed, secret),
-                       'generic_hash': hex(h), 'generic_result': model_lookup(generic, direct, controls, buckets, seed, secret),
+                       'generic_hash': strict_hex(h), 'generic_result': model_lookup(generic, direct, controls, buckets, seed, secret),
                        'generic_miss': model_lookup(missing, direct, controls, buckets, seed, secret),
-                       'map_seed': hex(seed), 'process_word': hex(secret)},
+                       'map_seed': strict_hex(seed), 'process_word': strict_hex(secret)},
             'input_cases': cases,
-            'counter_cases': [{'before': hex(n), 'after': hex(saturating_decrement(n))}
+            'counter_cases': [{'before': strict_hex(n), 'after': strict_hex(saturating_decrement(n))}
                               for n in (0, 1, 2, MASK64)]}
 
 
@@ -735,9 +751,9 @@ def collect(data):
     for start, role in FUNCTIONS:
         fde = one_fde(fdes, start)
         raw, off, sec = read_va(data, secs, start, fde['end'] - start, executable=True)
-        functions.append({'role': role, 'start_va': hex(start), 'end_va': hex(fde['end']),
-                          'file_offset': hex(off), 'section': sec, 'fde_va': hex(fde['fde']),
-                          'cie_va': hex(fde['cie']), 'lsda_va': hex(fde['lsda']) if fde['lsda'] is not None else None,
+        functions.append({'role': role, 'start_va': strict_hex(start), 'end_va': strict_hex(fde['end']),
+                          'file_offset': strict_hex(off), 'section': sec, 'fde_va': strict_hex(fde['fde']),
+                          'cie_va': strict_hex(fde['cie']), 'lsda_va': strict_hex(fde['lsda']) if fde['lsda'] is not None else None,
                           'length': len(raw), 'sha256': hashlib.sha256(raw).hexdigest(), 'bytes': raw.hex()})
     pins = []
     for name, va, expected in PINS:
@@ -746,13 +762,13 @@ def collect(data):
     for name, va, op, expected in EDGES:
         row = rel32_or_rel8(data, secs, va, op)
         if int(row['target_va'], 16) != expected:
-            raise ValueError('edge target mismatch at ' + hex(va))
+            raise ValueError('edge target mismatch at ' + strict_hex(va))
         edges.append({'name': name, **row})
     refs = []
     for name, va, op, expected in RIP:
         row = rip_relative(data, secs, va, op)
         if int(row['target_va'], 16) != expected:
-            raise ValueError('RIP target mismatch at ' + hex(va))
+            raise ValueError('RIP target mismatch at ' + strict_hex(va))
         refs.append({'name': name, **row})
     immediates = [{'name': name, **movabs_immediate(data, secs, va, op, expected)}
                   for name, va, op, expected in SCALAR_IMMEDIATES]
@@ -766,7 +782,7 @@ def collect(data):
     modes = []
     mode_bytes, map_off, _ = read_va(data, secs, 0x602d48, 15)
     for i, value in enumerate(mode_bytes):
-        modes.append({'input_index': i, 'byte_va': hex(0x602d48 + i), 'file_offset': hex(map_off + i), 'builder_mode': value})
+        modes.append({'input_index': i, 'byte_va': strict_hex(0x602d48 + i), 'file_offset': strict_hex(map_off + i), 'builder_mode': value})
     default_mode = default_selector(data, secs)
     # Relative offsets at this one observed table are 19 signed dwords; bounds are
     # limited by the checked clamp in the selected instruction sequence.
@@ -782,7 +798,7 @@ def collect(data):
     for name, va, size in (('direct-slot-sentinel', 0x9428d0, 16),
                            ('journal-tag11-constant', 0x4585a0, 32)):
         raw, off, sec = read_va(data, secs, va, size)
-        literals.append({'name': name, 'va': hex(va), 'file_offset': hex(off),
+        literals.append({'name': name, 'va': strict_hex(va), 'file_offset': strict_hex(off),
                          'section': sec, 'bytes': raw.hex()})
     if int.from_bytes(bytes.fromhex(literals[0]['bytes'])[:8], 'little') != SENTINEL:
         raise ValueError('direct table sentinel mismatch')
@@ -799,8 +815,8 @@ def collect(data):
         path_bytes, _, _ = read_va(data, secs, path_va, length)
         if not path_bytes.endswith(suffix):
             raise ValueError('source location suffix mismatch')
-        sources.append({'kind': label, 'descriptor_va': hex(desc), 'descriptor_file_offset': hex(off),
-                        'string_va': hex(path_va), 'string_length': length,
+        sources.append({'kind': label, 'descriptor_va': strict_hex(desc), 'descriptor_file_offset': strict_hex(off),
+                        'string_va': strict_hex(path_va), 'string_length': length,
                         'relative_suffix': suffix.decode('ascii'), 'line': line, 'column': column})
     return {'target_sha256': digest, 'functions': functions, 'pins': pins,
             'edges': edges, 'rip_references': refs, 'scalar_immediates': immediates,

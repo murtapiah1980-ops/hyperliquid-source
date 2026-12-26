@@ -1,5 +1,11 @@
 #!/usr/bin/env python3
 """Recover a bounded #115 read-32 leaf using strict instruction encodings."""
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
 import argparse
 import hashlib
 import json
@@ -52,7 +58,7 @@ def decode(body):
         row = {'address': pc, 'bytes': encoded, 'operation': operation}
         if expected[0] in (0x75, 0x77, 0x76):
             target = pc + 2 + struct.unpack('b', actual[1:2])[0]
-            if operation.split()[-1] != hex(target):
+            if operation.split()[-1] != strict_hex(target):
                 raise ValueError('Branch target changed')
             row['target'] = target
         rows.append(row)

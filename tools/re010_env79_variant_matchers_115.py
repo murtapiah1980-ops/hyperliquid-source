@@ -33,6 +33,18 @@ This tool:
 5. proves full instruction coverage, one success store per name, and that
    wrong reconstructions and corrupted images are rejected.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_bin(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_bin() refuses bool packet integers")
+    return bin(value)
 import argparse
 import hashlib
 import json
@@ -113,7 +125,7 @@ class Image:
         self.by_name = {s['name']: s for s in self.secs}
         self.relative = {}
         rd = self.by_name['.rela.dyn']
-        for i in range(rd['size'] // 24):
+        for i in strict_range(rd['size'] // 24):
             off, info, add = struct.unpack_from('<QQq', data, rd['offset'] + i * 24)
             if info & 0xffffffff == 8:
                 self.relative[off] = add
@@ -138,7 +150,7 @@ class Image:
             raise Fault(f'{va:#x} is not a PLT jmp stub')
         slot = va + 6 + struct.unpack('<i', stub[2:])[0]
         rp = self.by_name['.rela.plt']
-        for i in range(rp['size'] // 24):
+        for i in strict_range(rp['size'] // 24):
             off, info, _ = struct.unpack_from('<QQq', self.data, rp['offset'] + i * 24)
             if off == slot and info & 0xffffffff == 7:
                 all_secs = sections(self.data)
@@ -189,7 +201,7 @@ class Image:
     def variants(self, va, count):
         _require_fields(self, "data", "secs", "relative")
         names = []
-        for i in range(count):
+        for i in strict_range(count):
             slot = va + 16 * i
             if slot not in self.relative:
                 raise ValueError(f'VARIANTS slot {slot:#x} has no RELATIVE relocation')
@@ -439,7 +451,7 @@ class Machine:
         self.err_text, self.freed = None, []
         self.unwind, self.unwinding = unwind, False
         pc = self.start
-        for _ in range(STEP_LIMIT):
+        for _ in strict_range(STEP_LIMIT):
             if not self.start <= pc < self.end:
                 raise Fault(f'left function at {pc:#x}')
             ins = self.cache.get(pc)
@@ -520,7 +532,7 @@ class Machine:
         r = res & m
         self.flags['z'] = int(r == 0)
         self.flags['s'] = r >> (w - 1) & 1
-        self.flags['p'] = int(bin(r & 0xFF).count('1') % 2 == 0)
+        self.flags['p'] = int(strict_bin(r & 0xFF).count('1') % 2 == 0)
         if kind == 'logic':
             self.flags['c'] = self.flags['o'] = 0
         elif kind == 'sub':
@@ -783,7 +795,7 @@ def build_cases(names):
     for n in names:
         add('exact', n)
     for n in names:
-        for i in range(len(n)):
+        for i in strict_range(len(n)):
             c = n[i]
             add('byte_plus1', n[:i] + bytes([(c + 1) & 0xff]) + n[i + 1:])
             add('byte_minus1', n[:i] + bytes([(c - 1) & 0xff]) + n[i + 1:])
@@ -831,19 +843,19 @@ def coverage_sweep(img, start, end):
 def jump_tables(img, insns):
     """`lea reg,[rip+T]; movsxd r,[reg+idx*4]; add r,reg; jmp r` -> (lea va, table va, bound, targets)."""
     out = []
-    for k in range(len(insns) - 3):
+    for k in strict_range(len(insns) - 3):
         a, b, c, d = insns[k:k + 4]
         if a.op == 'lea' and a.b[5] and b.op == 'movsxd' and c.op == 'add' and d.op == 'jmpr':
             table = a.va + a.size + a.b[4]
             # the bound is the immediate of the closest preceding `cmp reg, imm` + `ja`
             bound = None
-            for q in range(k - 1, max(-1, k - 5), -1):
+            for q in strict_range(k - 1, max(-1, k - 5), -1):
                 if insns[q].op == 'cmp' and insns[q].b[0] == 'i':
                     bound = insns[q].b[1]
                     break
             if bound is None:
                 raise Fault(f'jump table at {a.va:#x} has no bound')
-            targets = [table + struct.unpack('<i', img.read(table + 4 * i, 4))[0] for i in range(bound + 1)]
+            targets = [table + struct.unpack('<i', img.read(table + 4 * i, 4))[0] for i in strict_range(bound + 1)]
             out.append((a.va, table, bound + 1, targets))
     return out
 
@@ -941,7 +953,7 @@ def generate(out_dir):
             cache = {i.va: i for i in insns}
             # the VARIANTS pair is read from the bytes: lea rcx,[rip+slice] and, within the next
             # three instructions, mov r8d,count
-            pairs = [(insns[k].va + insns[k].size + insns[k].b[4], q.b[1]) for k in range(len(insns) - 1)
+            pairs = [(insns[k].va + insns[k].size + insns[k].b[4], q.b[1]) for k in strict_range(len(insns) - 1)
                      if insns[k].op == 'lea' and insns[k].a == ('r', 1) and insns[k].b[5]
                      for q in insns[k + 1:k + 4] if q.op == 'mov' and q.a == ('r', 8) and q.b[0] == 'i']
             if not pairs or set(pairs) != {(variants_va, count)}:
@@ -993,7 +1005,7 @@ def generate(out_dir):
             # the store sites together cover every variant index (an alias may get its own site)
             store_ok = all(cache[va].b[1] == (vtable[pos][1] << 8) | OK_TAG for va, ps in fstores.items() for pos in ps)
             store_variants = sorted({vtable[ps[0]][1] for ps in fstores.values()})
-            one_to_one = store_ok and len(stores[kind]) == count and store_variants == list(range(variant_count))
+            one_to_one = store_ok and len(stores[kind]) == count and store_variants == list(strict_range(variant_count))
             tables = jump_tables(img, insns)
             for lea_va, table, n, targets in tables:
                 for e, t in enumerate(targets):

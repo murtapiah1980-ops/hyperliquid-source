@@ -51,6 +51,12 @@ byte-identical snapshot whose path is replaced by
 ``<authenticated-node115>`` in retained text.
 """
 
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
 import hashlib
 import json
 import os
@@ -117,7 +123,7 @@ def sections(data):
             or shoff + entsize * count > len(data):
         raise ValueError("Invalid or unsupported ELF section table")
     raw = []
-    for index in range(count):
+    for index in strict_range(count):
         name, typ, flags, addr, off, size = struct.unpack_from(
             "<IIQQQQ", data, shoff + index * entsize)
         if typ != 8 and off + size > len(data):
@@ -147,7 +153,7 @@ def sections(data):
 def relocations(data, secs):
     rela = next(s for s in secs if s["name"] == ".rela.dyn")
     rows = []
-    for i in range(rela["size"] // 24):
+    for i in strict_range(rela["size"] // 24):
         off, info, add = struct.unpack_from(
             "<QQq", data, rela["offset"] + i * 24)
         rows.append((off, info, add))
@@ -197,7 +203,7 @@ def rip_census(data, secs):
             continue
         blob = data[sec["offset"]:sec["offset"] + sec["size"]]
         base = sec["address"]
-        for p in range(len(blob) - 5):
+        for p in strict_range(len(blob) - 5):
             if blob[p] & 0xC7 == 0x05:
                 disp, = struct.unpack_from("<i", blob, p + 1)
                 tgt = base + p + 5 + disp
@@ -236,7 +242,7 @@ def direct_call_census(data, secs, callee):
             continue
         blob = data[sec["offset"]:sec["offset"] + sec["size"]]
         base = sec["address"]
-        for p in range(len(blob) - 5):
+        for p in strict_range(len(blob) - 5):
             if blob[p] == 0xE8:
                 disp, = struct.unpack_from("<i", blob, p + 1)
                 if base + p + 5 + disp == callee:
@@ -453,7 +459,7 @@ def mapped_bits(value, imm, width):
     to the value in its current (shifted, width-capped) state."""
     _kind, _off, shift, mask = value
     bits = []
-    for b in range(width):
+    for b in strict_range(width):
         if imm >> b & 1:
             original = b + shift
             if 0 <= original < 64 and (mask >> original) & 1:
@@ -492,7 +498,7 @@ def build_blocks(insns, fde):
     for bi, block in enumerate(blocks):
         for insn in block:
             block_of[insn.va] = bi
-    edges = {bi: set() for bi in range(len(blocks))}
+    edges = {bi: set() for bi in strict_range(len(blocks))}
     for bi, block in enumerate(blocks):
         last = block[-1]
         fall = bi + 1 if bi + 1 < len(blocks) else None
@@ -704,7 +710,7 @@ class Tracker:
                         for value in get(src[1]):
                             if value[0] in ("W0", "W1", "W2", "A"):
                                 mask = 0
-                                for b in range(src[2]):
+                                for b in strict_range(src[2]):
                                     original = b + value[2]
                                     if 0 <= original < 64 \
                                             and (value[3] >> original) & 1:
@@ -929,7 +935,7 @@ class Tracker:
                 if parsed[0][0] == "reg":
                     reg = parsed[0][1]
                     restored = set()
-                    for i in range(len(pushed) - 1, -1, -1):
+                    for i in strict_range(len(pushed) - 1, -1, -1):
                         if pushed[i][0] == reg:
                             restored = pushed.pop(i)[1]
                             break
@@ -1124,7 +1130,7 @@ def arm_cfg(insns, fde):
         for insn in block:
             block_of[insn.va] = bi
     exit_node = len(blocks)
-    edges = {bi: set() for bi in range(len(blocks) + 1)}
+    edges = {bi: set() for bi in strict_range(len(blocks) + 1)}
     for bi, block in enumerate(blocks):
         last = block[-1]
         fall = bi + 1 if bi + 1 < len(blocks) else exit_node
@@ -1151,7 +1157,7 @@ def arm_cfg(insns, fde):
 
 
 def post_dominators(blocks, edges, exit_node):
-    nodes = list(range(len(blocks) + 1))
+    nodes = list(strict_range(len(blocks) + 1))
     pdom = {b: set(nodes) for b in nodes}
     pdom[exit_node] = {exit_node}
     changed = True

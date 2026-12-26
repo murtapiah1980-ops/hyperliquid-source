@@ -26,6 +26,10 @@ with the rmp writers, value serializers, RawVec::reserve, finish_grow and the pa
 stubs, and compares the ordered calls, every byte appended to the Vec, the final capacity and length, the iterator
 and counter state, the 24-byte result record and the callee-saved registers. The binary is never executed.
 """
+
+
+def _strict_zip(*iterables):
+    return zip(*iterables, strict=True)
 import argparse
 import hashlib
 import json
@@ -1593,7 +1597,7 @@ def run_case(m, c):
     st = m.add_region(ST_AT, ST_SIZE, bytes(c["st"]))
     out = m.add_region(OUT_AT, 0x18, b"\x5a" * 0x18)
     inputs = (bytes(creg), bytes(serreg))
-    for k, v in zip(SAVED_REGS, SAVED):
+    for k, v in _strict_zip(SAVED_REGS, SAVED):
         m.regs[k] = v
     body, kind = c["body"], KIND_OF[c["body"]]
     if kind in ("vec", "ser"):
@@ -1643,7 +1647,7 @@ def compare(c, want, got):
         return "machine"
     if got["st"] != bytes(c["st"]):
         return "inputs"
-    if len(calls) != len(got["calls"]) or not all(match_call(w, g) for w, g in zip(calls, got["calls"])):
+    if len(calls) != len(got["calls"]) or not all(match_call(w, g) for w, g in _strict_zip(calls, got["calls"])):
         return "calls"
     if got["len"] != ln or got["buf"] != c["prefix"] + data or any(got["tail"]):
         return "bytes"

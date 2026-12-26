@@ -77,6 +77,12 @@ system libxxhash 0.8.2 oracle (3,000 random cases, lengths 0..128,
 reference, and the oracle is not an input to the generator.
 """
 
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
 import argparse
 import hashlib
 import json
@@ -424,11 +430,11 @@ def generate_cases():
             elif i % 5 == 1:
                 data = b"\xff" * length
             elif i % 5 == 2:
-                data = bytes((j * 7 + 3) & 0xFF for j in range(length))
+                data = bytes((j * 7 + 3) & 0xFF for j in strict_range(length))
             else:
-                data = bytes(rng.randrange(256) for _ in range(length))
+                data = bytes(rng.randrange(256) for _ in strict_range(length))
         else:
-            data = bytes(rng.randrange(256) for _ in range(length))
+            data = bytes(rng.randrange(256) for _ in strict_range(length))
         if i % 2 == 0:
             low, high = xxh3_128bits(data)
             cases.append({"function": "128bits", "length": length,

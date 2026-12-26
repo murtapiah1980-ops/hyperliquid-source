@@ -22,6 +22,12 @@ lookup / drop / sub-object helpers and the panic entries are stubs (the stubs sc
 case is compared with the pure-Python `model()` including the exact symbolic call trace.  The binary is never executed.
 Role names (prep, lookup, name) are inferences, not proven by any string.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
 import argparse
 import hashlib
 import json
@@ -142,7 +148,7 @@ def make_case(s, idx):
 
 def all_cases(count=CASES):
     s = mat.Stream("re16-state-load-chain-115")
-    for k in range(count):
+    for k in strict_range(count):
         yield make_case(s, k)
 
 

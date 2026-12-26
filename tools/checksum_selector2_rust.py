@@ -1,4 +1,16 @@
 """Static checksum bindings and interpretation of only newly compiled own Rust."""
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
 from pathlib import Path
 import hashlib,json,struct,subprocess,time
 import evm_amount_scale as engine
@@ -104,10 +116,10 @@ class NativeFormula:
         remaining=size-pos
         # Preserve the actual native unrolled three-word limit, including for
         # operative changed-threshold controls that violate the usual <16 tail.
-        for lane in range(min(remaining//4,3)):
+        for lane in strict_range(min(remaining//4,3)):
             value=(rol((value+word(pos+4*lane)*self.word_p3[lane])&MASK32,self.word_rot[lane])*self.word_p4[lane])&MASK32
         pos+=remaining//4*4
-        for lane in range(remaining&3):
+        for lane in strict_range(remaining&3):
             if pos+lane>=len(data):raise ValueError('Native lowering requests an absent byte')
             value=(rol((value+data[pos+lane]*self.byte_p5[lane])&MASK32,self.byte_rot[lane])*self.byte_p1[lane])&MASK32
         return self.finish(value)
@@ -187,8 +199,8 @@ def native_record(data,listing=None):
         start,end=frame['start'],frame['end'];body=im.read(start,end-start);raw_frames={}
         for kind in ('fde','cie'):
             va=frame[kind];length=int.from_bytes(im.read(va,4),'little')+4
-            raw_frames[kind]=dict(va=hex(va),bytes_hex=im.read(va,length).hex())
-        owners.append(dict(start=hex(start),end=hex(end),bytes=end-start,
+            raw_frames[kind]=dict(va=strict_hex(va),bytes_hex=im.read(va,length).hex())
+        owners.append(dict(start=strict_hex(start),end=strict_hex(end),bytes=end-start,
                            sha256=hashlib.sha256(body).hexdigest(),frames=raw_frames))
     if listing is not None:
         from capstone import Cs,CS_ARCH_X86,CS_MODE_64
@@ -230,14 +242,14 @@ def native_record(data,listing=None):
                       avalanche_shape=oracle.shifts==[15,13,16])
     if not all(certificates.values()):raise ValueError('Native algebraic correspondence changed')
     return oracle,dict(target_sha256=SHA256,owners=owners,parameters=parameters,certificates=certificates,selected_raw_tag=2,
-                       selected_tail_site='0x616bcd6',selected_tail_target=hex(oracle.START),selected_seed=0,
+                       selected_tail_site='0x616bcd6',selected_tail_target=strict_hex(oracle.START),selected_seed=0,
                        scope='Complete leaf value contract; wrapper context proves selected tag2 forwarding. Other selectors, source provenance and indirect/caller reachability remain unclosed.')
 
 def fixtures():
     seeds=(0,1,0x9e3779b1,0x80000000,0xffffffff)
     lengths=list(range(66))+[127,128,129,255,256,257,511,512,513,1023,1024,1025,4095,4096,4097]
     for size in lengths:
-        payload=bytes((i*73+19)&255 for i in range(size))
+        payload=bytes((i*73+19)&255 for i in strict_range(size))
         for seed in seeds:
             for alignment in (0,1,3,7):yield 'boundaries',payload,seed,0,alignment
     for value in range(256):
@@ -316,7 +328,7 @@ def verify(rustc,output):
         try:NativeFormula(changed)
         except ValueError:pass
         else:raise ValueError('Changed capture passed the original digest gate')
-        counterexamples.append(dict(control=name,va=hex(va),expected=expected,changed=actual,rejected=True))
+        counterexamples.append(dict(control=name,va=strict_hex(va),expected=expected,changed=actual,rejected=True))
     # Original load helpers, standard library and shared evaluator stay pinned.
     import fde_extents,elf_index
     record=dict(target_sha256=SHA256,native=original,

@@ -14,6 +14,24 @@ The interpreter supports only the opcode forms these two functions use and
 raises on anything else, so a byte change is detected instead of ignored.
 """
 
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
+
+
+def strict_bin(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_bin() refuses bool packet integers")
+    return bin(value)
+
 import argparse
 import hashlib
 import json
@@ -96,7 +114,7 @@ class Image:
     def read(self, va, n):
         _require_fields(self, "chunks", "patches")
         out = bytearray()
-        for i in range(n):
+        for i in strict_range(n):
             if va + i in self.patches:
                 out.append(self.patches[va + i])
                 continue
@@ -111,7 +129,7 @@ class Image:
     def table(self, spec):
         start, end, tab = spec
         rows = []
-        for i in range(TAG_COUNT):
+        for i in strict_range(TAG_COUNT):
             rel = struct.unpack('<i', self.read(tab + 4 * i, 4))[0]
             target = tab + rel
             if not start <= target < end:
@@ -327,7 +345,7 @@ class Emu:
                 v = self.get(loc, size) & r[reg] & ((1 << (8 * size)) - 1)
                 self.zf = 1 if v == 0 else 0
                 self.sf = (v >> (8 * size - 1)) & 1
-                self.pf = 1 if bin(v & 0xFF).count('1') % 2 == 0 else 0
+                self.pf = 1 if strict_bin(v & 0xFF).count('1') % 2 == 0 else 0
                 self.cf = 0
                 self.of = 0
             elif op == 0x01:
@@ -563,12 +581,12 @@ class Rng:
 
 def make_chain(rng, tags, mem):
     """Lay out one object per tag; field +0x20 links to the next, +0x10/+0x18 describe a vector."""
-    addrs = [OBJ_BASE + k * OBJ_SIZE for k in range(len(tags))]
+    addrs = [OBJ_BASE + k * OBJ_SIZE for k in strict_range(len(tags))]
     vec_base = OBJ_BASE + len(tags) * OBJ_SIZE
     count = rng.below(5)
     mem.add(OBJ_BASE, len(tags) * OBJ_SIZE + 0x38 * 4 + 0x40)
     for k, tag in enumerate(tags):
-        for off in range(8, OBJ_SIZE, 8):
+        for off in strict_range(8, OBJ_SIZE, 8):
             mem.w(addrs[k] + off, 8, rng.next() << 7 ^ rng.next())
         mem.w(addrs[k], 8, tag)
         mem.w(addrs[k] + 0x10, 8, vec_base)
@@ -583,10 +601,10 @@ def make_chain(rng, tags, mem):
 
 def case_tags(rng, n):
     """Tag chains: the first tag walks every valid index and the default region in order."""
-    pool = list(range(TAG_BASE, TAG_BASE + TAG_COUNT)) + [0, 1, 0x85, 0x20, 0x7f]
+    pool = list(strict_range(TAG_BASE, TAG_BASE + TAG_COUNT)) + [0, 1, 0x85, 0x20, 0x7f]
     first = TAG_BASE + 52 if n % 7 == 3 else pool[n % len(pool)]
     chain = [first]
-    for _ in range(rng.below(4)):
+    for _ in strict_range(rng.below(4)):
         chain.append(pool[rng.below(len(pool))])
     if chain[-1] == TAG_BASE + 52:
         chain[-1] = TAG_BASE - 1
@@ -713,7 +731,7 @@ def model_classifier(mem, obj, arms=None, k=None):
         if kind == CLS_SLOT:
             return (EXT_RET ^ par, (('slot', par, obj + 8),))
         ptr = mem.u(obj + 0x10, 8)
-        for e in range(mem.u(obj + 0x18, 8)):
+        for e in strict_range(mem.u(obj + 0x18, 8)):
             if mem.u(ptr + k.stride * e + 0x36, 1) == 0:
                 return (0, ())
         return (1, ())
@@ -747,7 +765,7 @@ def run_model(spec, mem, addrs, rdx, arms=None, knobs=None):
 def compare(image, spec, n, seed0, arms=None, knobs=None, stop_at_first=False):
     """Compare model and bytes over n generated cases; returns (cases, mismatches)."""
     bad = 0
-    for c in range(n):
+    for c in strict_range(n):
         rng = Rng(seed0 + 977 * c)
         tags = case_tags(rng, c)
         rdx = rng.next()
@@ -871,7 +889,7 @@ def arm_rows(image):
     for name, tab, arms, dflt in (('selector', sel, SELECTOR_ARMS, None), ('classifier', cls, CLASSIFIER_ARMS, None)):
         for i, target in enumerate(tab):
             kind, par = arms.get(i, ('empty' if name == 'selector' else 'false', None))
-            yield '%s\t%d\t%#x\t%#x\t%s\t%s' % (name, i, TAG_BASE + i, target, kind, '' if par is None else hex(par))
+            yield '%s\t%d\t%#x\t%#x\t%s\t%s' % (name, i, TAG_BASE + i, target, kind, '' if par is None else strict_hex(par))
 
 
 def generate(out, cases_per_function=6000, sample_every=12):
@@ -885,7 +903,7 @@ def generate(out, cases_per_function=6000, sample_every=12):
         fh.write('function\tcase\ttags\trdx\tbytes_result\tmodel_result\tmatch\n')
         for spec, name in ((SELECTOR, 'selector'), (CLASSIFIER, 'classifier')):
             bad = 0
-            for c in range(cases_per_function):
+            for c in strict_range(cases_per_function):
                 rng = Rng(11 + 977 * c)
                 tags = case_tags(rng, c)
                 rdx = rng.next()
@@ -906,8 +924,8 @@ def generate(out, cases_per_function=6000, sample_every=12):
     detected = sum(1 for r in rows if r[2])
     summary = {
         'binary_sha256': DIGEST,
-        'selector': {'start': hex(SELECTOR[0]), 'end': hex(SELECTOR[1]), 'table': hex(SELECTOR[2])},
-        'classifier': {'start': hex(CLASSIFIER[0]), 'end': hex(CLASSIFIER[1]), 'table': hex(CLASSIFIER[2])},
+        'selector': {'start': strict_hex(SELECTOR[0]), 'end': strict_hex(SELECTOR[1]), 'table': strict_hex(SELECTOR[2])},
+        'classifier': {'start': strict_hex(CLASSIFIER[0]), 'end': strict_hex(CLASSIFIER[1]), 'table': strict_hex(CLASSIFIER[2])},
         'table_entries': TAG_COUNT,
         'selector_distinct_arm_targets': len(set(image.table(SELECTOR))),
         'classifier_distinct_arm_targets': len(set(image.table(CLASSIFIER))),

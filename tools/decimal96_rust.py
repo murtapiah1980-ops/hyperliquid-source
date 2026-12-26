@@ -1,5 +1,11 @@
 #!/usr/bin/env python3
 """Build and compare independently authored Rust; no captured code execution."""
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
 import argparse
 import json
 import os
@@ -43,7 +49,7 @@ def controls(data):
             reason = str(error)
         else:
             raise ValueError('lower-layer changed instruction was accepted')
-        results.append({'name': name, 'image_va': hex(va), 'inputs': witness,
+        results.append({'name': name, 'image_va': strict_hex(va), 'inputs': witness,
                         'expected': expected, 'counterfactual': observed,
                         'lower_layer_rejection': reason, 'capture_executed': False})
     return results

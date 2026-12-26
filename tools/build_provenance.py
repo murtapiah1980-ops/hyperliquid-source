@@ -4,6 +4,18 @@
 Each fact is labelled exact (bytes read at a stated section/offset), inferred
 (reasoning stated) or unknown (what evidence would resolve it).
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
 import argparse
 import collections
 import hashlib
@@ -45,7 +57,7 @@ class Facts:
     def exact(self, key, value, offset=None, count=None, note=None):
         ev = {}
         if offset is not None:
-            ev = {'file_offset': hex(offset), 'section': self.where(offset)}
+            ev = {'file_offset': strict_hex(offset), 'section': self.where(offset)}
         if count is not None:
             ev['occurrences'] = count
         if note:
@@ -88,7 +100,7 @@ def program_headers(data):
         return []
     if entsize != 56 or phoff < 64 or phoff + entsize * count > len(data):
         raise ValueError('Invalid or unsupported ELF64 program-header table')
-    return [struct.unpack_from('<IIQQQQQQ', data, phoff + i * entsize) for i in range(count)]
+    return [struct.unpack_from('<IIQQQQQQ', data, phoff + i * entsize) for i in strict_range(count)]
 
 
 def _section_header(data, index):
@@ -146,7 +158,7 @@ def dynamic(data, by_name, secs=()):
     if len(raw) % 16:
         raise ValueError('Incomplete .dynamic entry')
     tags = []
-    for i in range(0, len(raw) - 15, 16):
+    for i in strict_range(0, len(raw) - 15, 16):
         tag = struct.unpack_from('<qQ', raw, i)
         if tag[0] == 0:  # DT_NULL ends the dynamic array; later slots are not entries
             break

@@ -1,6 +1,18 @@
 #!/usr/bin/env python3
 """Extract selected node-115 scheduled-cancel state evidence, without execution."""
 
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
+
 import argparse
 import csv
 import hashlib
@@ -424,7 +436,7 @@ def relative_relocations(data, secs):
     if size % 24 or start + size > len(data):
         raise ValueError('invalid relocation table extent')
     result = {}
-    for off in range(start, start + size, 24):
+    for off in strict_range(start, start + size, 24):
         slot, info, addend = struct.unpack_from('<QQq', data, off)
         result.setdefault(slot, []).append((info & 0xffffffff, info >> 32, addend, off))
     return result
@@ -468,7 +480,7 @@ def imported_symbol(data, secs, relocs, slot, expected_name):
     name = data[name_at:end]
     if name != expected_name:
         raise ValueError('unexpected imported symbol')
-    return [hex(slot), hex(off), kind, sym, hex(symbol_off), section_index,
+    return [strict_hex(slot), strict_hex(off), kind, sym, strict_hex(symbol_off), section_index,
             name.decode('ascii'), data[off:off + 24].hex(), data[symbol_off:symbol_off + 24].hex()]
 
 
@@ -481,8 +493,8 @@ def read_location(data, secs, relocs, va):
     name = read_va(data, secs, path_va, length)
     if not name.endswith(PATH_SUFFIX):
         raise ValueError('unexpected source location suffix')
-    return {'location_va': hex(va), 'file_offset': hex(mapped_offset(data, secs, va, 24)[0]),
-            'relocation_file_offset': hex(reloff), 'source_va': hex(path_va),
+    return {'location_va': strict_hex(va), 'file_offset': strict_hex(mapped_offset(data, secs, va, 24)[0]),
+            'relocation_file_offset': strict_hex(reloff), 'source_va': strict_hex(path_va),
             'source_length': length, 'source_suffix': PATH_SUFFIX.decode('ascii'),
             'line': line, 'column': col}
 
@@ -542,8 +554,8 @@ def selected_functions(data, secs, table, fdes):
         if sec != '.text':
             raise ValueError('selected FDE outside text')
         raw = read_va(data, secs, start, end - start)
-        rows.append([label, hex(start), hex(end), hex(offset), len(raw),
-                     hex(f['fde']), hex(f['cie']), hex(f['lsda']) if f['lsda'] is not None else '',
+        rows.append([label, strict_hex(start), strict_hex(end), strict_hex(offset), len(raw),
+                     strict_hex(f['fde']), strict_hex(f['cie']), strict_hex(f['lsda']) if f['lsda'] is not None else '',
                      idx['index'], hashlib.sha256(raw).hexdigest()])
     return rows
 
@@ -682,13 +694,13 @@ def decode_dispatch(raw, base, first_byte, expected_hash):
     if not 0 <= first_byte or first_byte + 32 > 255:
         raise ValueError('selected JSON table first byte outside byte range')
     rows = []
-    for i in range(len(raw) // 4):
+    for i in strict_range(len(raw) // 4):
         rel = struct.unpack_from('<i', raw, 4 * i)[0]
         target = base + rel
         if not 0x3c741e0 <= target < 0x3c748a2:
             raise ValueError('selected JSON table target outside FDE')
-        rows.append([i, hex(i + first_byte), hex(base + 4 * i),
-                     raw[4 * i:4 * i + 4].hex(), hex(target)])
+        rows.append([i, strict_hex(i + first_byte), strict_hex(base + 4 * i),
+                     raw[4 * i:4 * i + 4].hex(), strict_hex(target)])
     return rows
 
 
@@ -741,7 +753,7 @@ def collect(data):
         raw = read_va(data, secs, va, len(want))
         exact_window(raw, want)
         scope = evidence_scope(va, len(raw))
-        window_rows.append([label, scope, hex(va), hex(mapped_offset(data, secs, va, len(raw))[0]),
+        window_rows.append([label, scope, strict_hex(va), strict_hex(mapped_offset(data, secs, va, len(raw))[0]),
                             len(raw), raw.hex()])
 
     def transfers(spec):
@@ -751,8 +763,8 @@ def collect(data):
             raw = read_va(data, secs, va, len(want))
             validate_transfer(va, raw, want, target)
             scope = evidence_scope(va, len(raw))
-            rows.append([label, scope, hex(va), hex(mapped_offset(data, secs, va, len(raw))[0]),
-                         raw.hex(), hex(decode_transfer(va, raw))])
+            rows.append([label, scope, strict_hex(va), strict_hex(mapped_offset(data, secs, va, len(raw))[0]),
+                         raw.hex(), strict_hex(decode_transfer(va, raw))])
         return rows
 
     edge_rows, branch_rows = transfers(EDGES), transfers(BRANCHES)
@@ -769,7 +781,7 @@ def collect(data):
         scope = ('prior-boundary' if label in ('root_field_visit', 'root_field_create', 'growth_slot',
                                                'allocation_slot', 'allocation_error_slot', 'release_slot')
                  else 'new-link')
-        relocation_rows.append([label, scope, hex(slot), hex(off), typ, sym, hex(addend),
+        relocation_rows.append([label, scope, strict_hex(slot), strict_hex(off), typ, sym, strict_hex(addend),
                                 data[off:off + 24].hex()])
     imports = [
         ['prior-boundary'] + imported_symbol(data, secs, relocs, 0x64dfb50, b'memcmp'),
@@ -789,7 +801,7 @@ def collect(data):
     for label, va, expected in literal_spec:
         raw = read_va(data, secs, va, len(expected))
         exact_window(raw, expected)
-        literals.append([label, hex(va), hex(mapped_offset(data, secs, va, len(raw))[0]),
+        literals.append([label, strict_hex(va), strict_hex(mapped_offset(data, secs, va, len(raw))[0]),
                          len(raw), raw.hex(), raw.decode('ascii')])
 
     # This table is 33 signed PC-independent offsets from one base, entered
@@ -884,26 +896,26 @@ def collect(data):
         raise ValueError('selected field handoff offset mismatch')
     if binary_outer_offset != materialize_input_offset:
         raise ValueError('selected binary field handoff offset mismatch')
-    layout = {'state_snapshot_offset': hex(map_offset), 'state_root_capture_offset': hex(capture_offset),
-              'json_visitor_result_field_offset': hex(json_result_offset),
-              'binary_visitor_result_field_offset': hex(binary_result_offset),
-              'binary_first_staging_field_offset': hex(binary_stage1_field),
-              'binary_second_staging_field_offset': hex(binary_stage2_field),
-              'binary_parent_result_field_offset': hex(binary_outer_offset),
+    layout = {'state_snapshot_offset': strict_hex(map_offset), 'state_root_capture_offset': strict_hex(capture_offset),
+              'json_visitor_result_field_offset': strict_hex(json_result_offset),
+              'binary_visitor_result_field_offset': strict_hex(binary_result_offset),
+              'binary_first_staging_field_offset': strict_hex(binary_stage1_field),
+              'binary_second_staging_field_offset': strict_hex(binary_stage2_field),
+              'binary_parent_result_field_offset': strict_hex(binary_outer_offset),
               'json_outer_payload_header_bytes': json_header,
               'json_nested_output_payload_offset': nested_output_payload,
               'json_nested_copy_bytes': nested_copy_length,
               'json_outer_copy_bytes': outer_copy_length,
-              'json_exchange_payload_field_offset': hex(json_outer_offset),
-              'materialize_input_field_offset': hex(materialize_input_offset),
-              'materialize_output_field_offset': hex(materialize_output_offset),
-              'clone_input_field_offset': hex(clone_input_offset),
-              'clone_output_field_offset': hex(clone_output_offset),
-              'expanded_staging_field_offset': hex(expand_field_stack),
-              'expanded_staging_base': hex(expand_output_stack),
+              'json_exchange_payload_field_offset': strict_hex(json_outer_offset),
+              'materialize_input_field_offset': strict_hex(materialize_input_offset),
+              'materialize_output_field_offset': strict_hex(materialize_output_offset),
+              'clone_input_field_offset': strict_hex(clone_input_offset),
+              'clone_output_field_offset': strict_hex(clone_output_offset),
+              'expanded_staging_field_offset': strict_hex(expand_field_stack),
+              'expanded_staging_base': strict_hex(expand_output_stack),
               'expanded_output_size': expand_output_size,
               'clone_element_stride': clone_stride, 'clone_count_max': clone_limit,
-              'clone_tree_marker': hex(clone_marker),
+              'clone_tree_marker': strict_hex(clone_marker),
               'tree_node_insert_limit': tree_limit,
               'pair_stride_bytes': root_stride, 'pair_key_offset': 0, 'pair_value_offset': root_value_offset,
               'value_count_offset': 0, 'value_option_offset': option_offset,
@@ -917,7 +929,7 @@ def collect(data):
     marker_rows = []
     for marker in range(256):
         kind, count = marker_kind(marker, map_min, array_min, other_min, marker_mask)
-        marker_rows.append([hex(marker), kind, '' if count is None else count])
+        marker_rows.append([strict_hex(marker), kind, '' if count is None else count])
     model_rows = []
     for n in (0, 1, 2, 20, 21, 64, 65):
         for duplicate in ((False, True) if n >= 2 else (False,)):
@@ -942,7 +954,7 @@ def collect(data):
     for word, length, pointer in ((0, 0, 0), (0, 1, 0), (clone_marker, 0, 0),
                                   (clone_marker, 0, 8), (clone_marker, 1, 0),
                                   (clone_marker, 1, 8), (clone_marker + 1, 1, 0)):
-        mode_rows.append([hex(word), length, pointer, clone_representation(word, length, pointer, clone_marker)])
+        mode_rows.append([strict_hex(word), length, pointer, clone_representation(word, length, pointer, clone_marker)])
     node_rows = [[n, node_insert_case(n, tree_limit)] for n in (0, tree_limit - 1, tree_limit, (1 << 16) - 1)]
 
     summary = {'target_release': 'node 115', 'binary_sha256': digest,
@@ -1011,9 +1023,9 @@ def compare_historical(old, current):
             'current_writer_va': '0x4d93401', 'window_length': len(old_bytes),
             'raw_window_hex': old_bytes.hex(), 'raw_equal': True,
             'historical_json_insert_site': '0x363f1e9',
-            'historical_json_insert_target': hex(decode_transfer(0x363f1e9, old_insert)),
+            'historical_json_insert_target': strict_hex(decode_transfer(0x363f1e9, old_insert)),
             'historical_insert_result_bytes': old_result.hex(),
-            'historical_zero_result_target': hex(decode_transfer(0x363f1f3, old_result[5:])),
+            'historical_zero_result_target': strict_hex(decode_transfer(0x363f1f3, old_result[5:])),
             'historical_location_reference': '0x3273856',
             'limits': 'Selected windows only; no whole-function or cross-release behavioral equivalence.'}
 

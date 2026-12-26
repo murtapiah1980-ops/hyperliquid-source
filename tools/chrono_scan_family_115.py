@@ -11,6 +11,24 @@ parsed and the binary is never executed. Standard library only.
     python3 tools/chrono_scan_family_115.py --out <dir>
 """
 
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_abs(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_abs() refuses bool packet integers")
+    return abs(value)
+
+
+def strict_chr(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_chr() refuses bool packet integers")
+    return chr(value)
+
 import argparse
 import hashlib
 import json
@@ -52,7 +70,7 @@ STR = cpu.HEAP_BASE + 0x1000
 OUT = cpu.HEAP_BASE + 0x200
 OUT_SIZE = 0x20
 USED = 0x2000
-FILL = bytes((0x60 + index) & 0xFF for index in range(OUT_SIZE))
+FILL = bytes((0x60 + index) & 0xFF for index in strict_range(OUT_SIZE))
 OUT_OF_RANGE, INVALID, TOO_SHORT = 0, 3, 4
 I64_MAX = (1 << 63) - 1
 
@@ -154,7 +172,7 @@ class Spec:
         if size < digits:
             return self.err(TOO_SHORT)
         value = 0
-        for index in range(digits):
+        for index in strict_range(digits):
             byte = data[index]
             if not 0x30 <= byte <= 0x39:
                 return self.err(INVALID)
@@ -542,7 +560,7 @@ class Machine(cpu.Machine):
                 total = 0
                 for lane in range(8):
                     shift = 64 * half + 8 * lane
-                    total += abs(((left >> shift) & 0xFF) - ((right >> shift) & 0xFF))
+                    total += strict_abs(((left >> shift) & 0xFF) - ((right >> shift) & 0xFF))
                 result |= total << (64 * half)
             self.xmm[row.a[1]] = result
             return row.next
@@ -654,7 +672,7 @@ def digits_case(stream, kind):
     """Digit-heavy inputs: run of digits of length 0..24, optional terminator, optional multi-byte tail or a raw continuation byte."""
     _require_fields('Case', 'NANO', 'NUMBER', 'pick')
     count = next(stream) % 25
-    body = bytes(0x30 + next(stream) % 10 if next(stream) % 4 else 0x39 for _ in range(count))
+    body = bytes(0x30 + next(stream) % 10 if next(stream) % 4 else 0x39 for _ in strict_range(count))
     tail = pick(stream, (b"", b"", b"a", b" ", b":", "é".encode(), " ".encode(), b"\x80", b"\xa5\x41", "€".encode(), b"-", b".", b"/", b"\xbf", b"\xc0", b"\x7f", b"@"))
     head = pick(stream, (b"", b"", b"", b"+", b" ", b"\xbf"))
     data = head + body + tail
@@ -673,7 +691,7 @@ def mangle(stream, word):
     _require_fields('pick')
     data = bytearray(word.encode())
     mode = next(stream) % 6
-    for index in range(len(data)):
+    for index in strict_range(len(data)):
         if next(stream) % 3 == 0:
             data[index] ^= 0x20
     if mode == 0 and data:
@@ -701,7 +719,7 @@ def trim_cases(kind):
     sweep = [c for c in range(0, 0x3100) if not 0xD800 <= c < 0xE000]
     sweep += [c for c in range(0x3100, 0x110000, 0x533) if not 0xD800 <= c < 0xE000] + [0x10FFFF, 0xFEFF, 0x180E, 0x200B, 0xE0020]
     for code in sweep:
-        char = chr(code).encode("utf-8")
+        char = strict_chr(code).encode("utf-8")
         yield Case(kind, char + b"x")
         if code % 5 == 0:
             yield Case(kind, char + char + b" " + char)
@@ -709,20 +727,20 @@ def trim_cases(kind):
         for white in sorted(WHITESPACE):
             code = plane << 16 | white
             if code < 0x110000:
-                yield Case(kind, chr(code).encode("utf-8") + b"x")
+                yield Case(kind, strict_chr(code).encode("utf-8") + b"x")
     pool = [b" ", b"\t", b"\n", b"\r\n", " ".encode(), "　".encode(), " ".encode(), "\u0085".encode(), b":", b"::", b"a", b"(", "é".encode(), "​".encode(), b"\x0b", b"\x0c"]
     for _ in range(2400):
         count = next(stream) % 8
-        yield Case(kind, b"".join(pick(stream, pool) for _ in range(count)))
+        yield Case(kind, b"".join(pick(stream, pool) for _ in strict_range(count)))
 
 
 def comment_cases(count):
     _require_fields('COMMENT', 'Case', 'lcg', 'pick')
     stream = lcg(0x2822)
     pool = (b"(", b"(", b")", b")", b"\\", b"a", b" ", b"\t", "é".encode(), b"\\(", b"\\)", b"\\\\", " ".encode(), " ".encode(), b"((", b"))", b":", b")\x80", b")\xbf", b")\xc0", "\U00010000".encode())
-    for _ in range(count):
+    for _ in strict_range(count):
         head = pick(stream, (b"", b"", b" ", b"\t \n", " ".encode(), "　(".encode(), b"(", b"(", b"(", b"x(", b":("))
-        parts = [pick(stream, pool) for _ in range(next(stream) % 14)]
+        parts = [pick(stream, pool) for _ in strict_range(next(stream) % 14)]
         yield Case(COMMENT, head + b"".join(parts))
 
 
@@ -734,7 +752,7 @@ def name_family(kind, words, offset):
     _require_fields('CRITICAL', 'Case')
     for word in words:
         text = word.encode()
-        for position in range(offset, len(text)):
+        for position in strict_range(offset, len(text)):
             for value in range(256):
                 data = bytearray(text)
                 data[position] = value
@@ -752,15 +770,15 @@ def family_cases():
 def all_cases(scale=1):
     _require_fields('COLON', 'LONG_MONTH', 'MONTH', 'NANO', 'NUMBER', 'TRIM', 'WEEKDAY', 'comment_cases', 'digits_case', 'family_cases', 'lcg', 'month_case', 'trim_cases')
     stream = lcg(0x115)
-    for _ in range(6000 * scale):
+    for _ in strict_range(6000 * scale):
         yield digits_case(stream, NUMBER)
-    for _ in range(4000 * scale):
+    for _ in strict_range(4000 * scale):
         yield digits_case(stream, NANO)
-    for _ in range(4000 * scale):
+    for _ in strict_range(4000 * scale):
         yield month_case(stream, MONTH)
-    for _ in range(3000 * scale):
+    for _ in strict_range(3000 * scale):
         yield month_case(stream, WEEKDAY)
-    for _ in range(4000 * scale):
+    for _ in strict_range(4000 * scale):
         yield month_case(stream, LONG_MONTH)
     yield from family_cases()
     yield from comment_cases(6000 * scale)

@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
 """Bind the #115 four-limb subtraction leaf by static ELF inspection."""
+
+
+def _strict_zip(*iterables):
+    return zip(*iterables, strict=True)
 import argparse
 import hashlib
 import json
@@ -109,7 +113,7 @@ def model(a, b):
     a = [x & ((1 << 64) - 1) for x in a]
     b = [x & ((1 << 64) - 1) for x in b]
     out, borrow = [], 0
-    for x, y in zip(a, b):
+    for x, y in _strict_zip(a, b):
         value = x - y - borrow
         out.append(value % (1 << 64))
         borrow = int(value < 0)

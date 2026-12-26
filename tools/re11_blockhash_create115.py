@@ -34,6 +34,10 @@ callees are contract stubs that check or record their arguments).  It compares e
 the pure-Python reconstructions, and negative controls show that wrong reconstructions and
 corrupted code bytes are detected.
 """
+
+
+def _strict_zip(*iterables):
+    return zip(*iterables, strict=True)
 import argparse
 import hashlib
 import json
@@ -1318,7 +1322,7 @@ def bh_run_case(m, c):
     before = bytes(next(buf for lo, hi, buf in m.regions if lo == BH_INTERP_AT))
     stk_before = bytes(next(buf for lo, hi, buf in m.regions if lo == BH_STK_AT))
     cache_before = bytes(next(buf for lo, hi, buf in m.regions if lo == BH_CACHE_AT))
-    for k, v in zip((3, 12, 13, 14, 15, 5), BH_SAVED):
+    for k, v in _strict_zip((3, 12, 13, 14, 15, 5), BH_SAVED):
         m.regs[k] = v
     m.regs[7], m.regs[6] = BH_INTERP_AT, BH_HOST_AT
     got = {"events": events}
@@ -2189,7 +2193,7 @@ def cr_run_case(m, c):
     lo, hi, frame = m.regions[0]
     frame[:] = c["frame_fill"]
     fixed = [bytes(r) for r in (host, par, mem, ob, stk)]
-    for k, v in zip(CR_SAVED_REGS, CR_SAVED):
+    for k, v in _strict_zip(CR_SAVED_REGS, CR_SAVED):
         m.regs[k] = v
     m.regs[7], m.regs[6] = CR_INTERP_AT, CR_HOST_AT
     try:
@@ -2526,7 +2530,7 @@ def cr_generate(out):
     reached = {}
     for op in CR_OPS:
         labels = cr_reach(image, insns[op], seen)
-        for (va, f), r in zip(insns[op], labels):
+        for (va, f), r in _strict_zip(insns[op], labels):
             total += 1
             hit += r == "yes"
             reached[r] = reached.get(r, 0) + 1
@@ -2652,10 +2656,10 @@ def generate(out, full=False, workers=2):
     summary = {"binary_sha256": SHA256, "shared_opcode_tables": shared, "parts": {}, "full_listings": {},
                "listing_sample": "full" if full else f"header + every {SAMPLE_EVERY}th row"}
     totals = [0, 0, 0, 0]
-    for (slug, _), part in zip(PARTS, results):
+    for (slug, _), part in _strict_zip(PARTS, results):
         (out / f"{slug}-summary.json").unlink()
         row = part_totals(part)
-        totals = [a + b for a, b in zip(totals, row)]
+        totals = [a + b for a, b in _strict_zip(totals, row)]
         summary["parts"][slug] = dict(part, **{"mismatches": row[1],
                                                "negative_controls": {"total": row[2], "detected": row[3]}})
         summary["parts"][slug].pop("matches", None)

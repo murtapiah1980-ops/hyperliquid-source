@@ -12,6 +12,30 @@ Standard library only.
 """
 
 
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
+
+
+def strict_bin(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_bin() refuses bool packet integers")
+    return bin(value)
+
+
+def strict_abs(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_abs() refuses bool packet integers")
+    return abs(value)
+
+
 import argparse
 import bisect
 import collections
@@ -110,7 +134,7 @@ class Image:
         rela = self.named[".rela.dyn"]
         if rela["size"] % 24:
             raise EvidenceError("truncated RELA section")
-        for at in range(rela["offset"], rela["offset"] + rela["size"], 24):
+        for at in strict_range(rela["offset"], rela["offset"] + rela["size"], 24):
             slot, info, addend = struct.unpack_from("<QQq", self.blob, at)
             yield slot, info & 0xFFFFFFFF, addend, info >> 32
 
@@ -714,7 +738,7 @@ class Machine:
     def read_code(self, va, count):
         offset = self.image.offset(va)
         data = bytearray(self.image.blob[offset:offset + count])
-        for index in range(count):
+        for index in strict_range(count):
             if va + index in self.patches:
                 data[index] = self.patches[va + index]
         return data
@@ -760,7 +784,7 @@ class Machine:
         self.cf = self.of = False
         self.zf = result & MASK[width] == 0
         self.sf = bool(result & SIGN[width])
-        self.pf = bin(result & 0xFF).count("1") % 2 == 0
+        self.pf = strict_bin(result & 0xFF).count("1") % 2 == 0
 
     def add_sub(self, left, right, carry, width, subtract):
         mask = MASK[width]
@@ -775,7 +799,7 @@ class Machine:
             self.of = bool(~(left ^ right) & (left ^ result) & SIGN[width])
         self.zf = result == 0
         self.sf = bool(result & SIGN[width])
-        self.pf = bin(result & 0xFF).count("1") % 2 == 0
+        self.pf = strict_bin(result & 0xFF).count("1") % 2 == 0
         return result
 
     def push(self, value):
@@ -924,10 +948,10 @@ class Machine:
             left, right = self.xmm[row.a[1]], self.vector(row.b)
             if op == "paddw":
                 self.xmm[row.a[1]] = sum(((((left >> shift) & MASK[size]) + ((right >> shift) & MASK[size])) & MASK[size]) << shift
-                                         for shift in range(0, 128, 8 * size))
+                                         for shift in strict_range(0, 128, 8 * size))
             else:
                 self.xmm[row.a[1]] = sum(((((left >> shift) & MASK[size]) - ((right >> shift) & MASK[size])) & MASK[size]) << shift
-                                         for shift in range(0, 128, 8 * size))
+                                         for shift in strict_range(0, 128, 8 * size))
         elif op == "movzx":
             self.put(row.a, width, self.get(row.b, row.cc))
         elif op == "set":
@@ -1093,7 +1117,7 @@ class Machine:
                 self.put(row.a, width, value)
                 self.zf = value == 0
                 self.sf = bool(value & SIGN[width])
-                self.pf = bin(value & 0xFF).count("1") % 2 == 0
+                self.pf = strict_bin(value & 0xFF).count("1") % 2 == 0
                 if count == 1:
                     self.of = bool(high & SIGN[width]) != bool(value & SIGN[width])
             else:  # a zero count still clears the upper half of a 32-bit register
@@ -1159,7 +1183,7 @@ class Machine:
             else:
                 dividend = (self.regs[RDX] & MASK[width]) << bits | (self.regs[RAX] & MASK[width])
                 dividend -= (dividend >> (2 * bits - 1)) << (2 * bits)
-            quotient = abs(dividend) // abs(divisor)
+            quotient = strict_abs(dividend) // strict_abs(divisor)
             if (dividend < 0) != (divisor < 0):
                 quotient = -quotient
             remainder = dividend - quotient * divisor
@@ -1395,7 +1419,7 @@ class Machine:
                 size = {"punpckhbw": 1, "punpckhwd": 2, "punpckhdq": 4}[op]
                 count = 8 // size
                 lanes = []
-                for index in range(count):
+                for index in strict_range(count):
                     shift = 64 + 8 * size * index
                     lanes.append((left_vec >> shift) & MASK[size])
                     lanes.append((right_vec >> shift) & MASK[size])
@@ -1410,7 +1434,7 @@ class Machine:
                 high = (1 << (8 * dst_size - 1)) - 1 if op != "packuswb" else 255
                 lanes = []
                 for value in (left_vec, right_vec):
-                    for index in range(16 // src_size):
+                    for index in strict_range(16 // src_size):
                         lane = (value >> (8 * src_size * index)) & MASK[src_size]
                         if lane & SIGN[src_size]:
                             lane -= 1 << (8 * src_size)
@@ -1436,7 +1460,7 @@ class Machine:
                          "pcmpgtd": 4}[op]
                 bits = 8 * size
                 lanes = 0
-                for at in range(0, 128, bits):
+                for at in strict_range(0, 128, bits):
                     lv = (left_vec >> at) & MASK[size]
                     rv = (right_vec >> at) & MASK[size]
                     if op == "pcmpeqw":
@@ -1482,7 +1506,7 @@ class Machine:
         elif op in ("pcmpeqb", "pcmpeqd"):
             size = 1 if op == "pcmpeqb" else 4
             left, right = self.xmm[row.a[1]].to_bytes(16, "little"), self.vector(row.b).to_bytes(16, "little")
-            lanes = (b"\xff" * size if left[at:at + size] == right[at:at + size] else bytes(size) for at in range(0, 16, size))
+            lanes = (b"\xff" * size if left[at:at + size] == right[at:at + size] else bytes(size) for at in strict_range(0, 16, size))
             self.xmm[row.a[1]] = int.from_bytes(b"".join(lanes), "little")
         elif op == "pmovmskb":
             data = self.xmm[row.b[1]].to_bytes(16, "little")
@@ -1627,7 +1651,7 @@ BUFS = HEAP_BASE + 0x5000        # ring buffers, 0x800 bytes per entry
 TREEMEM = HEAP_BASE + 0x7000
 USED = 0x12000
 ARG_SLOT = STACK_TOP - 0x100
-OUT_INIT = bytes((0x60 + index) & 0xFF for index in range(OUT_SIZE))
+OUT_INIT = bytes((0x60 + index) & 0xFF for index in strict_range(OUT_SIZE))
 ENTRY_SIZE = 0x98
 
 
@@ -1720,7 +1744,7 @@ def put_tree(memory, entries, base, forced=None):
     def node(items, internal, parent, parent_index):
         at = base + 0x400 * allocated[0]
         allocated[0] += 1
-        memory.put_bytes(at, bytes((0x90 + index) & 0xFF for index in range(0x388 if internal else 0x328)))
+        memory.put_bytes(at, bytes((0x90 + index) & 0xFF for index in strict_range(0x388 if internal else 0x328)))
         for slot, (key, item) in enumerate(items):
             memory.put_bytes(at + slot * 64, rec_bytes(item))
             memory.write(at + 0x2C8 + slot * 8, 8, key)
@@ -1737,7 +1761,7 @@ def put_tree(memory, entries, base, forced=None):
             return node(items, False, parent, parent_index)
         children = min(12, max(2, -(-(len(items) + 1) // (tree_capacity(level - 1) + 1))))
         share = len(items) - (children - 1)
-        sizes = [share // children + (1 if slot < share % children else 0) for slot in range(children)]
+        sizes = [share // children + (1 if slot < share % children else 0) for slot in strict_range(children)]
         at = node([], True, parent, parent_index)
         picked, edges, cursor = [], [], 0
         for slot, size in enumerate(sizes):
@@ -1872,7 +1896,7 @@ def siphash13(k0, k1, data):
 
     def rounds(count):
         v0, v1, v2, v3 = state
-        for _ in range(count):
+        for _ in strict_range(count):
             v0 = (v0 + v1) & TOP
             v1 = ((v1 << 13) | (v1 >> 51)) & TOP
             v1 ^= v0
@@ -1890,7 +1914,7 @@ def siphash13(k0, k1, data):
         state[:] = [v0, v1, v2, v3]
 
     length = len(data)
-    for at in range(0, length - length % 8, 8):
+    for at in strict_range(0, length - length % 8, 8):
         word = int.from_bytes(data[at:at + 8], "little")
         state[3] ^= word
         rounds(1)
@@ -1976,16 +2000,16 @@ def draw_records(stream, count, mode, big=True):
         size = draw_signed(stream)
         if size == 0 and word & 3:
             size = 1 + word >> 8 & 255
-        out.append((key, rec(tag=draw_tag(stream), c=draw_signed(stream, big), v=size, b=abs(draw_signed(stream)), d=next(stream), div=draw_div(stream),
+        out.append((key, rec(tag=draw_tag(stream), c=draw_signed(stream, big), v=size, b=strict_abs(draw_signed(stream)), d=next(stream), div=draw_div(stream),
                              pad=next(stream).to_bytes(8, "little") * 3)))
     return out
 
 
 def draw_rows(stream, count, plain=False):
     rows = []
-    for _ in range(count):
+    for _ in strict_range(count):
         word = next(stream)
-        rows.append(abs(draw_signed(stream)) if word >> 4 & 7 else draw_signed(stream, True) & TOP)
+        rows.append(strict_abs(draw_signed(stream)) if word >> 4 & 7 else draw_signed(stream, True) & TOP)
     return rows
 
 
@@ -2015,7 +2039,7 @@ class CheckCase:
     def __init__(self, name, arg, key, dex, meta, rows, map=(), qkey=None, once=0, emit=None, probe_bad=0, k0=0x0123456789ABCDEF, k1=0x0FEDCBA987654321):
         self.name, self.arg, self.key, self.dex, self.meta, self.rows = name, arg, key, dex, meta, rows
         self.map, self.qkey, self.once, self.probe_bad, self.k0, self.k1 = list(map), qkey if qkey is not None else key20(1), once, probe_bad, k0, k1
-        self.emit = emit if emit is not None else bytes((0x11 * index + 5) & 0xFF for index in range(OUT_SIZE))
+        self.emit = emit if emit is not None else bytes((0x11 * index + 5) & 0xFF for index in strict_range(OUT_SIZE))
 
 
 class TestCase:
@@ -2122,7 +2146,7 @@ def put_table(memory, case):
     key = query_key(case)
     wanted = siphash13(case.k0, case.k1, key) >> 57
     other = next(i for i, (name, _) in enumerate(case.map) if name != key)
-    for number in range(case.filler):
+    for number in strict_range(case.filler):
         h = next(stream)
         if number < case.collide:
             h = wanted << 57 | h & ((1 << 57) - 1)
@@ -2134,7 +2158,7 @@ def put_table(memory, case):
         slot = find(h)
         set_ctrl(slot, h >> 57)
         cells[slot] = count + case.probe_bad - 1 if name == key and case.probe_bad else index
-    for _ in range(case.tombs):
+    for _ in strict_range(case.tombs):
         slot = next(stream) % buckets
         if ctrl[slot] == 0xFF:
             set_ctrl(slot, 0x80)
@@ -2187,7 +2211,7 @@ def spec_fold(case, sites, m=frozenset()):
         product = x * item["v"]
         if not MIN64 <= product <= MAX64:
             return ("panic", sites.fold_size, tuple(log))
-        magnitude = abs(product)
+        magnitude = strict_abs(product)
         if item["div"] == 0:
             return ("fault", "divide", tuple(log))
         divisor = item["div"] + (1 if "divisor_plus_one" in m else 0)
@@ -2233,7 +2257,7 @@ def spec_fold(case, sites, m=frozenset()):
                 total = sat(total)
             acc = total
     if "ret_abs" in m:
-        value = abs(acc) if acc != MIN64 else MAX64
+        value = strict_abs(acc) if acc != MIN64 else MAX64
     elif "ret_negative_ok" in m:
         value = (-acc) & TOP if acc != MIN64 else MAX64
     elif "ret_min_wraps" in m:
@@ -2294,7 +2318,7 @@ def spec_check(case, sites, m=frozenset()):
     if not MIN64 <= total <= MAX64:
         log.append(("sat", 0, sites.check_sat))
         total = sat(total) if "no_add_sat" not in m else signed(total)
-    magnitude = abs(product)
+    magnitude = strict_abs(product)
     if magnitude >> 63:
         return ("fmt", sites.check_fmt, tuple(log))
     scaled = float(magnitude) * (consts["one"] / value) if "ratio_inverted" not in m else float(magnitude) * (value / consts["one"])
@@ -2482,7 +2506,7 @@ def tree(recs, acc=0):
 
 
 def seq(count, fn):
-    return [(index + 1, fn(index)) for index in range(count)]
+    return [(index + 1, fn(index)) for index in strict_range(count)]
 
 
 def fold_named():
@@ -2567,8 +2591,8 @@ def fold_vector(stream, index):
         # make most positions addressable so the loop is exercised past its first item
         recs = [(key % 40 + 1 + 10000 * (key >> 20 & 1), item) for key, item in recs]
         recs = sorted({key: item for key, item in recs}.items())
-        rows = [abs(signed(value)) % (1 << 24) for value in rows] + [abs(signed(next(stream))) % (1 << 24) for _ in range(45)]
-        recs = [(key, dict(item, v=signed(item["v"]) >> 36 if abs(item["v"]) > (1 << 40) else item["v"])) for key, item in recs]
+        rows = [strict_abs(signed(value)) % (1 << 24) for value in rows] + [strict_abs(signed(next(stream))) % (1 << 24) for _ in range(45)]
+        recs = [(key, dict(item, v=signed(item["v"]) >> 36 if strict_abs(item["v"]) > (1 << 40) else item["v"])) for key, item in recs]
     if word & 0x1C == 0x1C:
         recs = [(key, dict(item, div=item["div"] or 1)) for key, item in recs]
     cap = len(recs) + (next(stream) >> 30) % 6 + (1 if recs else 0)
@@ -2646,9 +2670,9 @@ def check_named():
     add("scaled value just below", rows=[0, 0, 0, 1], arg=f64(0.5), map=[(here, ring([(3, rec(tag=1, c=-5, v=(1 << 62) - 1000))], 4, 2))])
     add("nan fraction yields zero", arg=0x7FF8000000000000, map=[(here, ring([(3, rec(tag=1, c=-5, v=5))], 4, 2))])
     add("nan fraction negative sum", arg=0x7FF8000000000000, rows=[0, 0, 0, 1], map=[(here, ring([(3, rec(tag=1, c=-50, v=5))], 4, 2))])
-    add("emit reports no change", emit=b"\xa2\x01" + bytes(range(2, OUT_SIZE)), map=[(here, ring([(3, rec(tag=1, c=-1000, v=5))], 4, 2))])
-    add("emit tag one a one", emit=b"\xa1\x01" + bytes(range(2, OUT_SIZE)), map=[(here, ring([(3, rec(tag=1, c=-1000, v=5))], 4, 2))])
-    add("emit tag low byte only", emit=b"\xa2\x02" + bytes(range(2, OUT_SIZE)), map=[(here, ring([(3, rec(tag=1, c=-1000, v=5))], 4, 2))])
+    add("emit reports no change", emit=b"\xa2\x01" + bytes(strict_range(2, OUT_SIZE)), map=[(here, ring([(3, rec(tag=1, c=-1000, v=5))], 4, 2))])
+    add("emit tag one a one", emit=b"\xa1\x01" + bytes(strict_range(2, OUT_SIZE)), map=[(here, ring([(3, rec(tag=1, c=-1000, v=5))], 4, 2))])
+    add("emit tag low byte only", emit=b"\xa2\x02" + bytes(strict_range(2, OUT_SIZE)), map=[(here, ring([(3, rec(tag=1, c=-1000, v=5))], 4, 2))])
     add("wrapped ring hit", map=[(here, ring([(1, rec(tag=0)), (2, rec(tag=0)), (3, rec(tag=1, c=-9, v=4)), (4, rec(tag=0))], 4, 3))], rows=[0, 0, 0, 90])
     add("tree two levels", map=[(here, tree(seq(30, lambda i: rec(tag=1, c=-9, v=4))))], key=17, meta=[2] * 20, rows=[0] * 17 + [80])
     add("tree absent", map=[(here, tree(seq(30, lambda i: rec(tag=1, c=-9, v=4))))], key=0, meta=[2] * 20, rows=[80])
@@ -2666,14 +2690,14 @@ def shape_table(case, stream):
 
 
 def key_pool(stream, count):
-    return [key20(next(stream) % 11) for _ in range(count)]
+    return [key20(next(stream) % 11) for _ in strict_range(count)]
 
 
 def make_map(stream, n, qkey, want, items):
     """n map entries; the query key is entry `want` if it is a valid index. `items` are the (key, record) lists to give out."""
     entries = []
-    pool = [key20(100 + slot) for slot in range(n)]
-    for slot in range(n):
+    pool = [key20(100 + slot) for slot in strict_range(n)]
+    for slot in strict_range(n):
         key = qkey if slot == want else pool[slot]
         recs = items[slot % len(items)]
         word = next(stream)
@@ -2697,7 +2721,7 @@ def check_vector(stream, index):
             key = dex * 10000 + nasset + (next(stream) >> 30) % 3
     meta = [2] * nasset
     word = next(stream)
-    for slot in range(nasset):
+    for slot in strict_range(nasset):
         if (word >> slot) & 3 == 0 and slot != asset:
             meta[slot] = [0, 1, 3, 0xFF][word >> 20 & 3]
     if stage == 2:
@@ -2709,7 +2733,7 @@ def check_vector(stream, index):
         pick = next(stream) >> 30 & 7
         arg = f64([0.5, 1.0, 0.75, 0.5 + (next(stream) >> 11) / (1 << 54), 0.9999, 0.51, 0.6, 0.99][pick]) if pick != 6 else 0x7FF8000000000000 if next(stream) & 1 else f64(0.6)
     recs = draw_records(stream, (next(stream) >> 30) % 5, "ring")
-    me = (key, rec(tag=draw_tag(stream) if stage != 8 else 1, c=draw_signed(stream, True) if stage != 9 else -abs(draw_signed(stream)), v=draw_signed(stream),
+    me = (key, rec(tag=draw_tag(stream) if stage != 8 else 1, c=draw_signed(stream, True) if stage != 9 else -strict_abs(draw_signed(stream)), v=draw_signed(stream),
                    div=1, d=next(stream)))
     if stage == 10:
         me[1]["v"] = MAX64 - (next(stream) >> 40 & 3)
@@ -2727,11 +2751,11 @@ def check_vector(stream, index):
     nrows = 1 + (next(stream) >> 30) % 12
     if stage == 5:
         nrows = asset
-    rows = [abs(signed(next(stream))) % 5000 for _ in range(nrows)]
+    rows = [strict_abs(signed(next(stream))) % 5000 for _ in strict_range(nrows)]
     word = next(stream)
     if asset < nrows:
         rows[asset] = [0, 1, 7, 100, 1 << 40, MAX64, (MIN64 & TOP) if stage == 6 else 3, 12345][word >> 20 & 7]
-    emit = bytes(next(stream) >> 24 & 0xFF for _ in range(OUT_SIZE))
+    emit = bytes(next(stream) >> 24 & 0xFF for _ in strict_range(OUT_SIZE))
     if (next(stream) >> 20) & 3 == 0:
         emit = b"\xa2\x01" + emit[2:]
     once = (3 if next(stream) & 1 else 0)
@@ -2812,11 +2836,11 @@ def test_vector(stream, index):
     qkey = keys[1] if side else keys[0]
     want = (next(stream) >> 30) % n if n and (next(stream) & 3) else -1
     entries = make_map(stream, n, qkey, want, [[], []])
-    route = (draw_signed(stream, True), abs(draw_signed(stream, True)) if next(stream) & 7 else draw_signed(stream, True))
+    route = (draw_signed(stream, True), strict_abs(draw_signed(stream, True)) if next(stream) & 7 else draw_signed(stream, True))
     tag = [0, 1, 2, 3, 256, 257, 0x100000001, M32][next(stream) >> 24 & 7]
     step = (tag, draw_signed(stream, True), draw_signed(stream, True), draw_signed(stream, True))
-    p18 = abs(draw_signed(stream, True)) if next(stream) & 15 else draw_signed(stream, True)
-    p28 = draw_signed(stream, True) if next(stream) & 3 else abs(draw_signed(stream)) % 1000
+    p18 = strict_abs(draw_signed(stream, True)) if next(stream) & 15 else draw_signed(stream, True)
+    p28 = draw_signed(stream, True) if next(stream) & 3 else strict_abs(draw_signed(stream)) % 1000
     if next(stream) & 3 == 0:
         route = ((next(stream) >> 40) % 1000, (next(stream) >> 40) % 300)
         step = (tag, (next(stream) >> 40) % 400 - 200, (next(stream) >> 40) % 6, (next(stream) >> 40) % 400 - 200)
@@ -2832,7 +2856,7 @@ def map_cases():
     out = []
     keys = [key20(40 + slot) for slot in range(5)]
     for count in range(0, 5):
-        entries = [(keys[slot], ring([], 1, 0, slot)) for slot in range(count)]
+        entries = [(keys[slot], ring([], 1, 0, slot)) for slot in strict_range(count)]
         for probe in list(keys[:count]) + [key20(77)]:
             out.append(MapCase("m%d-%s" % (count, probe[:1].hex()), entries, probe))
         if count >= 2:
@@ -2858,7 +2882,7 @@ def map_vector(stream, index):
         key = key20(200 + (next(stream) >> 30) % 40)
         if key not in pool:
             pool.append(key)
-    entries = [(pool[slot], ring([], 1, 0, slot)) for slot in range(n)]
+    entries = [(pool[slot], ring([], 1, 0, slot)) for slot in strict_range(n)]
     q = pool[(next(stream) >> 30) % n] if n and next(stream) & 3 else key20(300 + (next(stream) >> 30) % 9)
     case = MapCase("mv%d" % index, entries, q, probe_bad=(1 + (next(stream) >> 30) % 3) if (next(stream) & 15) == 0 else 0, k0=next(stream), k1=next(stream))
     shape_table(case, stream)
@@ -2869,7 +2893,7 @@ def map_vector(stream, index):
 
 def hash_named():
     out = []
-    keys = [bytes(20), b"\xff" * 20, bytes(range(20)), bytes(range(20, 0, -1)), b"\x80" + bytes(19), bytes(19) + b"\x01", key20(1), key20(2)]
+    keys = [bytes(20), b"\xff" * 20, bytes(range(20)), bytes(strict_range(20, 0, -1)), b"\x80" + bytes(19), bytes(19) + b"\x01", key20(1), key20(2)]
     pairs = [(0, 0), (TOP, TOP), (0x0706050403020100, 0x0F0E0D0C0B0A0908), (1, 0), (0, 1), (0x736F6D6570736575, 0x646F72616E646F6D), (1 << 63, 1 << 63)]
     for index, key in enumerate(keys):
         for pair, (k0, k1) in enumerate(pairs):
@@ -2902,7 +2926,7 @@ VARIANTS = {
 def vector_stream(family, count=None, seed=0x1234ABCD):
     make, default = VECTORS[family]
     stream = lcg(seed)
-    for index in range(default if count is None else count):
+    for index in strict_range(default if count is None else count):
         yield make(stream, index)
 
 
@@ -2945,7 +2969,7 @@ def edits_for(image, rows, seen):
             edits.append((row.va, "condition", {row.va + at: data[at] ^ 1}))
             continue
         if row.op in ("cmov", "set"):
-            at = next(i for i in range(row.size) if data[i] == 0x0F) + 1
+            at = next(i for i in strict_range(row.size) if data[i] == 0x0F) + 1
             edits.append((row.va, "condition", {row.va + at: data[at] ^ 1}))
             continue
         if row.imm_at is not None and row.op not in ("call", "jmp"):
@@ -3022,7 +3046,7 @@ def run_mutants(image, table, seen, samples, sites):
             results.append((va, kind, "killed" if failure is not None else "survived", NAMES[target], failure.name if failure is not None else EXPECTED_SURVIVORS.get((va, kind), "UNEXPLAINED")))
     unexplained = [row for row in results if row[4] == "UNEXPLAINED"]
     if unexplained:
-        raise EvidenceError("unexplained survivors: %s" % [(hex(row[0]), row[1]) for row in unexplained])
+        raise EvidenceError("unexplained survivors: %s" % [(strict_hex(row[0]), row[1]) for row in unexplained])
     return results
 
 

@@ -11,6 +11,10 @@ controls. No objdump or readelf output is parsed and the binary is never execute
     python3 tools/bole_reserve_reply115.py --out <dir>
 """
 
+
+def _strict_zip(*iterables):
+    return zip(*iterables, strict=True)
+
 import argparse
 import hashlib
 import json
@@ -331,7 +335,7 @@ def spec(case, layout, m=frozenset()):
             return message(0xF1, first)
         at = layout.where[token]
     fields = struct.unpack_from("<4Q", layout.data, at - HEAP_BASE)
-    rec = dict(zip(("a", "ia", "b", "ib", "mn", "mx", "kr", "k"), (struct.unpack_from("<Q", layout.data, at - HEAP_BASE + offset)[0]
+    rec = dict(_strict_zip(("a", "ia", "b", "ib", "mn", "mx", "kr", "k"), (struct.unpack_from("<Q", layout.data, at - HEAP_BASE + offset)[0]
                                                                   for offset in (0x40, 0x58, 0x60, 0x78, 0x80, 0x88, 0x90, 0x98))))
     borrowed_product, supplied_product = rec["a"] * rec["ia"], rec["b"] * rec["ib"]
     borrowed = div(borrowed_product, E14)

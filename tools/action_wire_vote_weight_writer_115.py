@@ -23,6 +23,10 @@ through the same comparison and must be caught.
 Only the standard library and the repository's shared ELF/unwind parsers are
 used.  The capture is never executed; no external program is invoked.
 """
+
+
+def _strict_zip(*iterables):
+    return zip(*iterables, strict=True)
 import argparse
 import hashlib
 import json
@@ -1127,7 +1131,7 @@ def build(data):
     functions, insn_rows, callee_rows = [], [], []
     bodies = {}
     for fi, fam in enumerate(FAMILIES):
-        for role, va in zip(ROLES, (fam[0], fam[1], fam[2])):
+        for role, va in _strict_zip(ROLES, (fam[0], fam[1], fam[2])):
             require_start(by_start, va)
             rec = by_start[va]
             rows = linear_rows(image, va, rec['end'])

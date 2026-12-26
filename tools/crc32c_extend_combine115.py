@@ -45,6 +45,12 @@ No binary is executed; the models below are checked against each other
 and against the published CRC-32C check value.
 """
 
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
 import hashlib
 import json
 import struct
@@ -136,7 +142,7 @@ def _step(state):
 def advance_raw(state, n_bits):
     """Advance the raw (pre/post-inversion-free) CRC state by n_bits."""
     state = _dword(state, "crc state")
-    for _ in range(_count(n_bits, "bit count")):
+    for _ in strict_range(_count(n_bits, "bit count")):
         state = _step(state)
     return state & MASK32
 

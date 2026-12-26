@@ -37,6 +37,12 @@ be caught.
 Only the standard library and the repository's shared ELF/unwind parsers are
 used.  The capture is never executed; no external program is invoked.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
 import argparse
 import hashlib
 import json
@@ -113,7 +119,7 @@ class Image:
         _require_fields(self, "data", "rela")
         out = {}
         base, size = self.rela['offset'], self.rela['size']
-        for pos in range(base, base + size - size % 24, 24):
+        for pos in strict_range(base, base + size - size % 24, 24):
             r_off, r_info, r_add = struct.unpack_from('<QQq', self.data, pos)
             if r_off in wanted and (r_info & 0xffffffff) == 8:
                 if r_off in out:
@@ -399,7 +405,7 @@ class Machine:
         if n == 8 and addr in self.image.reloc:
             return self.image.reloc[addr]
         out = bytearray()
-        for k in range(n):
+        for k in strict_range(n):
             a = addr + k
             if a in self.mem:
                 out.append(self.mem[a])
@@ -457,7 +463,7 @@ class Machine:
         self.regs[4] -= 8
         self.store(self.regs[4], RETURN_SENTINEL, 8)
         pc = entry
-        for _ in range(limit):
+        for _ in strict_range(limit):
             ins = decode(self.image, pc)
             self.steps += 1
             nxt = pc + ins.length
@@ -804,10 +810,10 @@ def record_args(m, role, args):
         if not on_stack(p):
             raise Reject('%s argument is not a stack reference' % role)
         if deref[0] == 'words':
-            out.append(tuple(m.load(p + 8 * k, 8) for k in range(deref[1])))
+            out.append(tuple(m.load(p + 8 * k, 8) for k in strict_range(deref[1])))
         else:
             x = p
-            for _ in range(deref[1]):
+            for _ in strict_range(deref[1]):
                 if not on_stack(x):
                     raise Reject('%s reference chain leaves the stack' % role)
                 x = m.load(x, 8)
@@ -1113,8 +1119,8 @@ BIG = (0x7fff_ffff_ffff_ffff, NICHE - 1, NICHE + 1, MASK)
 def ring_words():
     rows = []
     for cap in RING_CAPS:
-        for head in range(0, 2 * cap + 2):
-            for length in range(0, cap + 2):
+        for head in strict_range(0, 2 * cap + 2):
+            for length in strict_range(0, cap + 2):
                 rows.append((cap, BUF, head, length))
     for big in BIG:
         rows += [(big, BUF, big - 1, 2), (big, BUF, 1, big), (4, BUF, big, 3), (big, BUF, 0, 0)]
@@ -1216,7 +1222,7 @@ def run_helper(image, helper, stubs, inp):
     if m.regs[0] != OUT_BASE and kind not in ('oi_map', 'sub_deployers', 'users_cap', 'users_cap_keyed'):
         raise Reject('helper 0x%x does not return its output pointer' % helper['entry'])
     end = m.load(VEC_BASE + 16, 8)
-    data = bytes(m.load(DATA_BASE + k, 1) for k in range(inp['len'], end))
+    data = bytes(m.load(DATA_BASE + k, 1) for k in strict_range(inp['len'], end))
     result = tuple(m.load(OUT_BASE + 8 * k, 8) for k in range(3))
     return data, m.log, end, result
 

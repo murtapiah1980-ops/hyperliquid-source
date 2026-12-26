@@ -8,6 +8,10 @@ status drop. No disassembler output is parsed and the binary is never executed. 
 
     python3 tools/staking_snapshot_members115.py --out <dir>
 """
+
+
+def _strict_zip(*iterables):
+    return zip(*iterables, strict=True)
 import argparse
 import bisect
 import collections
@@ -1809,7 +1813,7 @@ class Lookup:
         else:
             elements = [k + v for k, v in values]
             cap, buf, head, length = self.build_ring(elements, RING_ELEMENT, world["head"], world["spare"])
-            for offset, value in zip((0, 8, 0x10, 0x18), (cap, buf, head, length)):
+            for offset, value in _strict_zip((0, 8, 0x10, 0x18), (cap, buf, head, length)):
                 self.write(S_AT + offset, value)
         self.write(S_AT + 0x58, world["epoch"])
         self.put(SIGNER_AT, world["signer"])
@@ -1940,7 +1944,7 @@ def memcmp_stub(machine):
     left = machine.memory.bytes_at(machine.regs[RDI], machine.regs[RDX])
     right = machine.memory.bytes_at(machine.regs[RSI], machine.regs[RDX])
     result = 0
-    for a, b in zip(left, right):
+    for a, b in _strict_zip(left, right):
         if a != b:
             result = a - b
             break
@@ -2021,7 +2025,7 @@ class Members(Lookup):
         cap, buf, head, length = self.build_ring(elements, VEC_ELEMENT, world["head"], world["spare"])
         if cap == 0:
             cap = world["spare"]
-        for offset, value in zip((0, 8, 0x10, 0x18), (cap, buf, head, length)):
+        for offset, value in _strict_zip((0, 8, 0x10, 0x18), (cap, buf, head, length)):
             self.write(S_AT + offset, value)
         self.put(KEY_AT, world["key"])
         got = machine.run(KEY_SEARCH, {RDI: S_AT, RSI: KEY_AT})

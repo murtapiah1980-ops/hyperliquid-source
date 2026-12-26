@@ -11,6 +11,10 @@ independently written Python reconstructions. Every conditional jump is flipped 
 caught, and deliberately wrong reconstructions are negative controls. The target is read,
 never executed. Every number in the output comes from ELF bytes or from these runs.
 """
+
+
+def _strict_zip(*iterables):
+    return zip(*iterables, strict=True)
 import argparse
 import copy
 import hashlib
@@ -220,7 +224,7 @@ class Machine(cpu.Machine):
                 src = None if lo is None or hi is None else struct.pack("<QQ", lo, hi)
             dest = self.xmm[reg]
             self.xmm[reg] = None if dest is None or src is None else bytes(
-                (a - b) & 0xFF for a, b in zip(dest, src))
+                (a - b) & 0xFF for a, b in _strict_zip(dest, src))
             return
         return super().two_byte(insn, key, bits, rexr, here)
 
@@ -247,7 +251,7 @@ class Machine(cpu.Machine):
         if None in left or None in right:
             cpu.fail("memcmp of unknown bytes")
         self.log.append(("cmp", a[1]))
-        for x, y in zip(left, right):
+        for x, y in _strict_zip(left, right):
             if x != y:
                 return {cpu.RAX: (x - y) & U64}
         return {cpu.RAX: 0}

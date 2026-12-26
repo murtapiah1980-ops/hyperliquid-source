@@ -17,6 +17,18 @@ The interpreter below (ELF/FDE views, decoder, Memory, Machine) only reads ELF b
     python3 tools/re004_action_dispatch_115.py --out research/work-items/RE-004-action-dispatch-115
 """
 
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_bin(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_bin() refuses bool packet integers")
+    return bin(value)
+
 import bisect
 import hashlib
 import math
@@ -107,7 +119,7 @@ class Image:
     def relocations(self):
         """Yield (slot, type, addend, symbol index) for .rela.dyn."""
         rela = self.named[".rela.dyn"]
-        for at in range(rela["offset"], rela["offset"] + rela["size"], 24):
+        for at in strict_range(rela["offset"], rela["offset"] + rela["size"], 24):
             slot, info, addend = struct.unpack_from("<QQq", self.blob, at)
             yield slot, info & 0xFFFFFFFF, addend, info >> 32
 
@@ -815,7 +827,7 @@ class Machine:
     def read_code(self, va, count):
         offset = self.image.offset(va)
         data = bytearray(self.image.blob[offset:offset + count])
-        for index in range(count):
+        for index in strict_range(count):
             if va + index in self.patches:
                 data[index] = self.patches[va + index]
         return data
@@ -864,7 +876,7 @@ class Machine:
         self.cf = self.of = False
         self.zf = result & MASK[width] == 0
         self.sf = bool(result & SIGN[width])
-        self.pf = bin(result & 0xFF).count("1") % 2 == 0
+        self.pf = strict_bin(result & 0xFF).count("1") % 2 == 0
 
     def add_sub(self, left, right, carry, width, subtract):
         mask = MASK[width]
@@ -879,7 +891,7 @@ class Machine:
             self.of = bool(~(left ^ right) & (left ^ result) & SIGN[width])
         self.zf = result == 0
         self.sf = bool(result & SIGN[width])
-        self.pf = bin(result & 0xFF).count("1") % 2 == 0
+        self.pf = strict_bin(result & 0xFF).count("1") % 2 == 0
         return result
 
     def push(self, value, width=8):
@@ -1222,7 +1234,7 @@ class Machine:
                 self.put(row.a, width, value)
                 self.zf = value == 0
                 self.sf = bool(value & SIGN[width])
-                self.pf = bin(value & 0xFF).count("1") % 2 == 0
+                self.pf = strict_bin(value & 0xFF).count("1") % 2 == 0
                 if count == 1:
                     self.of = bool(high & SIGN[width]) != bool(value & SIGN[width])
             else:  # a zero count still clears the upper half of a 32-bit register
@@ -1390,7 +1402,7 @@ class Machine:
                 size = {"punpckhbw": 1, "punpckhwd": 2, "punpckhdq": 4}[op]
                 count = 8 // size
                 lanes = []
-                for index in range(count):
+                for index in strict_range(count):
                     shift = 64 + 8 * size * index
                     lanes.append((left_vec >> shift) & MASK[size])
                     lanes.append((right_vec >> shift) & MASK[size])
@@ -1405,7 +1417,7 @@ class Machine:
                 high = (1 << (8 * dst_size - 1)) - 1 if op != "packuswb" else 255
                 lanes = []
                 for value in (left_vec, right_vec):
-                    for index in range(16 // src_size):
+                    for index in strict_range(16 // src_size):
                         lane = (value >> (8 * src_size * index)) & MASK[src_size]
                         if lane & SIGN[src_size]:
                             lane -= 1 << (8 * src_size)
@@ -1431,7 +1443,7 @@ class Machine:
                          "pcmpgtd": 4}[op]
                 bits = 8 * size
                 lanes = 0
-                for at in range(0, 128, bits):
+                for at in strict_range(0, 128, bits):
                     lv = (left_vec >> at) & MASK[size]
                     rv = (right_vec >> at) & MASK[size]
                     if op == "pcmpeqw":
@@ -1477,7 +1489,7 @@ class Machine:
         elif op in ("pcmpeqb", "pcmpeqd"):
             size = 1 if op == "pcmpeqb" else 4
             left, right = self.xmm[row.a[1]].to_bytes(16, "little"), self.vector(row.b).to_bytes(16, "little")
-            lanes = (b"\xff" * size if left[at:at + size] == right[at:at + size] else bytes(size) for at in range(0, 16, size))
+            lanes = (b"\xff" * size if left[at:at + size] == right[at:at + size] else bytes(size) for at in strict_range(0, 16, size))
             self.xmm[row.a[1]] = int.from_bytes(b"".join(lanes), "little")
         elif op == "pmovmskb":
             data = self.xmm[row.b[1]].to_bytes(16, "little")
@@ -1497,7 +1509,7 @@ class Machine:
             source = self.get(row.b, row.width)
             self.cf = self.of = self.sf = self.pf = self.af = False
             self.zf = source == 0
-            self.put(row.a, row.width, bin(source).count("1"))
+            self.put(row.a, row.width, strict_bin(source).count("1"))
         elif op == "movhps":
             self.xmm[row.a[1]] = (self.xmm[row.a[1]] & MASK[8]) | self.get(row.b, 8) << 64
         elif op == "movlhps":
@@ -1707,7 +1719,7 @@ class Lcg:
         return items[self.below(len(items))]
 
     def data(self, n):
-        return bytes(self.next() & 255 for _ in range(n))
+        return bytes(self.next() & 255 for _ in strict_range(n))
 
     def word(self):
         mode = self.below(6)
@@ -1822,7 +1834,7 @@ def vec_model(mem, w, rec, start, end):
             w.panic("handle_error", (8, size))
     items = []
     factor = mem.u(rec + 0x50, 8)
-    for i in range(n):
+    for i in strict_range(n):
         scaled = 10000 * factor
         if scaled > U64:
             w.panic("mul_ovf", (0x64AA638,))
@@ -1860,7 +1872,7 @@ def find_dex(mem, w, uni, ptr, ln):
             w.panic("unwrap_failed", (0x2B, 0x156))
         w.call("drop_err", (0x156,))
         return real_res(OK, base)
-    for i in range(count):
+    for i in strict_range(count):
         rec = base + DEX_STRIDE * i
         if mem.u(rec + 0x378, 8) == NICHE:
             continue
@@ -2125,7 +2137,7 @@ def make_real_case(arm, n):
     case["script"]["real"] = True
     count = rng.pick((0, 1, 2, 3, 4, 5, 5))
     uni = []
-    for i in range(count):
+    for i in strict_range(count):
         rec = bytearray(rng.data(DEX_STRIDE))
         rec[0x378:0x380] = (NICHE if rng.below(100) < 25 else rng.next() & (NICHE - 1)).to_bytes(8, "little")
         rec[0x10:0x18] = rng.pick((0, 1, 2, 3, 6)).to_bytes(8, "little")
@@ -2371,7 +2383,7 @@ def vec_run(m, holder, case):
     except Panicked as exc:
         return "panic:" + str(exc), None, world.log
     cap, ptr, ln = (m.memory.read(VOUT + 8 * i, 8) for i in range(3))
-    items = tuple(m.memory.read(ptr + 8 * i, 8) for i in range(ln)) if ptr >= ARENA else ()
+    items = tuple(m.memory.read(ptr + 8 * i, 8) for i in strict_range(ln)) if ptr >= ARENA else ()
     return "ok", (cap, ptr, ln, items), world.log
 
 
@@ -2506,12 +2518,12 @@ def mutants_of(rows, region):
 def battery_cases():
     cases = edge_cases()
     for arm in range(7):
-        cases.extend(make_case(arm, 5000 + n) for n in range(BATTERY_PER_ARM))
+        cases.extend(make_case(arm, 5000 + n) for n in strict_range(BATTERY_PER_ARM))
     return cases
 
 
 def real_battery_cases():
-    return [make_real_case(arm, 6000 + n) for arm in (0, 3, 4) for n in range(REAL_BATTERY)]
+    return [make_real_case(arm, 6000 + n) for arm in (0, 3, 4) for n in strict_range(REAL_BATTERY)]
 
 
 def run_battery(image, patches, groups, vec_cases):
@@ -2563,9 +2575,9 @@ def generate(out):
     case_rows = []
     cases = [(m, holder, c, "") for c in edge_cases()]
     for arm in range(7):
-        cases.extend((m, holder, make_case(arm, n), "") for n in range(CASES_PER_ARM))
+        cases.extend((m, holder, make_case(arm, n), "") for n in strict_range(CASES_PER_ARM))
     for arm in (0, 3, 4):
-        cases.extend((rm, rholder, make_real_case(arm, n), "r") for n in range(REAL_CASES))
+        cases.extend((rm, rholder, make_real_case(arm, n), "r") for n in strict_range(REAL_CASES))
     for i, (mach, hold, case, prefix) in enumerate(cases):
         mine = run_model(case)
         theirs = run_machine(mach, hold, case)
@@ -2579,7 +2591,7 @@ def generate(out):
                               shape[0], shape[1], "+".join(shape[2]) or "-", digest_of(theirs)))
     vec_rows_out = []
     vm, vholder = build_machine(image)
-    for n in range(VEC_CASES):
+    for n in strict_range(VEC_CASES):
         case = vec_case(n)
         want, got = vec_expected(case), vec_run(vm, vholder, case)
         total += 1
@@ -2607,7 +2619,7 @@ def generate(out):
                 uncovered.append((region, "%#x" % r.va, r.op, r.data.hex(), where))
     # negative controls
     bat, rbat = battery_cases(), real_battery_cases()
-    vbat = [vec_case(10000 + n) for n in range(VEC_BATTERY)]
+    vbat = [vec_case(10000 + n) for n in strict_range(VEC_BATTERY)]
     controls, equivalent = [], []
     detected = 0
     index = 0

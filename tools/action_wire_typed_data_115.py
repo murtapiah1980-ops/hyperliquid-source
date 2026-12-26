@@ -28,6 +28,18 @@ reconstructions and corrupted code bytes must be caught.
 Only the standard library and the shared ELF/unwind parsers are used.  The capture is
 never executed.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_bin(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_bin() refuses bool packet integers")
+    return bin(value)
 import argparse
 import bisect
 import hashlib
@@ -145,8 +157,8 @@ def keccak256(data):
         msg.append(0)
     msg[-1] |= 0x80
     a = [[0] * 5 for _ in range(5)]
-    for off in range(0, len(msg), rate):
-        for i in range(rate // 8):
+    for off in strict_range(0, len(msg), rate):
+        for i in strict_range(rate // 8):
             a[i % 5][i // 5] ^= struct.unpack_from('<Q', msg, off + 8 * i)[0]
         _keccak_f(a)
     out = b''
@@ -181,7 +193,7 @@ class Image:
     def read(self, va, n):
         _require_fields(self, "data", "secs", "patch")
         out = bytearray()
-        for i in range(n):
+        for i in strict_range(n):
             a = va + i
             if a in self.patch:
                 out.append(self.patch[a])
@@ -235,7 +247,7 @@ class Machine:
     # memory ------------------------------------------------------------
     def read(self, addr, n):
         out = bytearray()
-        for i in range(n):
+        for i in strict_range(n):
             a = addr + i
             if a in self.mem:
                 out.append(self.mem[a])
@@ -251,7 +263,7 @@ class Machine:
         return bytes(out)
 
     def write(self, addr, n, value):
-        for i in range(n):
+        for i in strict_range(n):
             self.mem[addr + i] = (value >> (8 * i)) & 0xff
 
     def read_int(self, addr, n):
@@ -331,7 +343,7 @@ class Machine:
         self.zf = int(result == 0)
         self.sf = result >> (bits - 1)
         self.cf = carry
-        self.pf = 1 - bin(result & 0xFF).count('1') % 2  # PF: even parity of low byte
+        self.pf = 1 - strict_bin(result & 0xFF).count('1') % 2  # PF: even parity of low byte
 
     def alu(self, op, a, b, size):
         bits = 8 * size
@@ -635,7 +647,7 @@ class Machine:
             tname = self.read(sptr, slen)
             count = a[1]
             fields = []
-            for i in range(count):
+            for i in strict_range(count):
                 rec = a[2] + 48 * i
                 cap, ptr, ln = self.read_int(rec, 8), self.read_int(rec + 8, 8), self.read_int(rec + 16, 8)
                 tag, payload = self.read_int(rec + 24, 8), self.read_int(rec + 32, 8)
@@ -667,7 +679,7 @@ def find_functions(data):
     rows = fde_extents.fde_extents(data)[1]
     starts = [r['start'] for r in rows]
     found = {}
-    for i in range(len(t) - 7):
+    for i in strict_range(len(t) - 7):
         if t[i] in (0x48, 0x4c) and t[i + 1] == 0x8d and (t[i + 2] & 0xc7) == 5:
             tgt = text['address'] + i + 7 + struct.unpack_from('<i', t, i + 3)[0]
             if tgt in PIECES_SLOTS:
@@ -979,7 +991,7 @@ def build(data):
     for spec in specs:
         seen = set()
         for variant in VARIANTS:
-            for seed in range(SEEDS):
+            for seed in strict_range(SEEDS):
                 ok, m = agree(image, spec, seed, variant)
                 total += 1
                 matched += int(ok)

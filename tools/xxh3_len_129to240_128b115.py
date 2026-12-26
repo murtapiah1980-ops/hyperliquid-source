@@ -59,6 +59,12 @@ neither the native execution nor the oracle is an input to the
 generator.
 """
 
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
 import argparse
 import hashlib
 import json
@@ -283,13 +289,13 @@ def generate_cases():
             elif i % 5 == 1:
                 data = b"\xff" * length
             elif i % 5 == 2:
-                data = bytes((j * 7 + 3) & 0xFF for j in range(length))
+                data = bytes((j * 7 + 3) & 0xFF for j in strict_range(length))
             elif i % 5 == 3:
-                data = bytes(j & 0xFF for j in range(length))
+                data = bytes(j & 0xFF for j in strict_range(length))
             else:
-                data = bytes(rng.randrange(256) for _ in range(length))
+                data = bytes(rng.randrange(256) for _ in strict_range(length))
         else:
-            data = bytes(rng.randrange(256) for _ in range(length))
+            data = bytes(rng.randrange(256) for _ in strict_range(length))
         seed = seeds[i % len(seeds)]
         low, high = xxh3_len_129to240(data, seed)
         cases.append({"function": "len_129to240_128b", "length": length,

@@ -1,5 +1,11 @@
 #!/usr/bin/env python3
 """Verify the two node-115 ABCI task owner capture origins without running it."""
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
 import argparse
 import hashlib
 import json
@@ -129,8 +135,8 @@ def analyze(data):
             decoded[insn.address] = insn
             cursor += insn.size
         require(cursor == end, f'{label}: incomplete FDE decode')
-        fde_rows.append({'label': label, 'start': hex(start), 'end_exclusive': hex(end),
-                         'file_offset': hex(off), 'size': end - start,
+        fde_rows.append({'label': label, 'start': strict_hex(start), 'end_exclusive': strict_hex(end),
+                         'file_offset': strict_hex(off), 'size': end - start,
                          'sha256': hashlib.sha256(body).hexdigest()})
 
     # These anchors pin the allocation-size request, copy, and storage of the
@@ -180,7 +186,7 @@ def analyze(data):
         insn = decoded.get(va)
         require(insn is not None and insn.bytes == raw,
                 f'anchor is not an instruction at {va:#x}')
-        anchors.append({'va': hex(va), 'file_offset': hex(file_offset), 'bytes': raw.hex()})
+        anchors.append({'va': strict_hex(va), 'file_offset': strict_hex(file_offset), 'bytes': raw.hex()})
 
     # The parent loads the existing owner into RSI, then the separately
     # allocated owner into RDX. Neither argument register is overwritten before
@@ -282,8 +288,8 @@ def analyze(data):
         'coordinates': 'ELF link-time virtual addresses before rebasing',
         'fdes': fde_rows,
         'anchors': anchors,
-        'constructor_call': {'site': hex(call.address), 'got_slot': hex(slot),
-                             'relative_relocation_addend': hex(relocation)},
+        'constructor_call': {'site': strict_hex(call.address), 'got_slot': strict_hex(slot),
+                             'relative_relocation_addend': strict_hex(relocation)},
         'owner_origins': {
             'root_apply_owner': {
                 'parent_slot': '0x840', 'constructor_argument': 'rsi',
@@ -296,12 +302,12 @@ def analyze(data):
                 'copy_site': '0x2cb8687', 'save_site': '0x2cb868d'},
         },
         'allocator': {
-            'call_site': hex(allocation_call.address), 'got_slot': hex(alloc_slot),
-            'relative_relocation_addend': hex(alloc_target),
+            'call_site': strict_hex(allocation_call.address), 'got_slot': strict_hex(alloc_slot),
+            'relative_relocation_addend': strict_hex(alloc_target),
             'fast_path': 'size-class cursor selects a pointer and advances the cursor',
-            'slow_refill_target': hex(slow_target),
+            'slow_refill_target': strict_hex(slow_target),
         },
-        'copy_helper': {'call_site': hex(copy_call.address), 'got_slot': hex(copy_slot),
+        'copy_helper': {'call_site': strict_hex(copy_call.address), 'got_slot': strict_hex(copy_slot),
                         'relocation_type': 'R_X86_64_GLOB_DAT', 'symbol': copy_symbol,
                         'dynamic_symbol_index': symbol_index},
         'conclusion': (

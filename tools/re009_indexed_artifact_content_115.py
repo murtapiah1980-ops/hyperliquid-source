@@ -29,6 +29,10 @@ wrong reconstructions run through the same comparison and must be caught.
 Only the standard library and the repository's shared ELF/unwind parsers are
 used.  The capture is never executed; no external program is invoked.
 """
+
+
+def _strict_zip(*iterables):
+    return zip(*iterables, strict=True)
 import argparse
 import hashlib
 import json
@@ -1757,7 +1761,7 @@ def build(data):
         'enum_cases': len(enum_rows), 'entry_cases': len(entry_rows),
         'mismatches': len(mismatches),
         'negative_controls': len(negatives), 'negatives_caught': sum(1 for r in negatives if r[-1] == 'caught'),
-        'arm_shapes': [dict(zip(('variant', 'shape', 'tag', 'dst', 'src', 'len'), (NAMES[k].decode(),) + s))
+        'arm_shapes': [dict(_strict_zip(('variant', 'shape', 'tag', 'dst', 'src', 'len'), (NAMES[k].decode(),) + s))
                        for k, s in enumerate(ARM_SHAPE)],
     })
     return dict(summary=summary, functions=functions, instructions=instructions, pools=pools, tables=tables,
@@ -1991,7 +1995,7 @@ def _summary(value):
     if type(shapes) is not list or len(shapes) != 5:
         raise Reject('summary arm shapes do not name five arms')
     for k, row in enumerate(shapes):
-        want = dict(zip(('variant', 'shape', 'tag', 'dst', 'src', 'len'),
+        want = dict(_strict_zip(('variant', 'shape', 'tag', 'dst', 'src', 'len'),
                         (NAMES[k].decode(),) + ARM_SHAPE[k]))
         if row != want:
             raise Reject('summary arm shape %d differs from the table' % k)

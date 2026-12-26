@@ -3,6 +3,18 @@
 
 Static only: GNU objdump decodes bytes of the authenticated captured binary; nothing is executed.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
 import argparse
 import bisect
 import collections
@@ -353,7 +365,7 @@ def relocation_references(data, secs, islands):
             continue
         if section['size'] % 24:
             raise ValueError(f'{section["name"]} size is not a multiple of 24')
-        for pos in range(section['offset'], section['offset'] + section['size'], 24):
+        for pos in strict_range(section['offset'], section['offset'] + section['size'], 24):
             slot, info, addend = struct.unpack_from('<QQq', data, pos)
             kind = RELOCATION_KINDS.get(info & 0xffffffff)
             if kind is None:
@@ -487,15 +499,15 @@ def island_row(island, refs):
     else:
         kind = 'unreferenced'
     reached = set(entries) | {r['target'] for r in mine if r['role'] == 'internal_call'}
-    return {'start_va': hex(island['start']), 'end_va': hex(island['end']), 'gap_va': hex(island['gap_start']),
+    return {'start_va': strict_hex(island['start']), 'end_va': strict_hex(island['end']), 'gap_va': strict_hex(island['gap_start']),
             'bytes': island['end'] - island['start'], 'class': kind, 'sha256': island['sha256'],
             'instructions': island['instructions'], 'invalid_encodings': island['invalid_encodings'],
             'endbr64': len(island['endbr64']),
             'endbr64_not_entered': len([v for v in island['endbr64'] if v not in reached]),
-            'entrypoints': [hex(v) for v in entries],
-            'entrypoints_with_slot_reader': [hex(v) for v in sorted({r['target'] for r in mine
+            'entrypoints': [strict_hex(v) for v in entries],
+            'entrypoints_with_slot_reader': [strict_hex(v) for v in sorted({r['target'] for r in mine
                                                                      if r['role'] == 'slot_reader'})],
-            'pointer_targets_without_landing_pad': [hex(v) for v in pointers],
+            'pointer_targets_without_landing_pad': [strict_hex(v) for v in pointers],
             'roles': dict(sorted(collections.Counter(r['role'] for r in mine).items()))}
 
 
@@ -522,7 +534,7 @@ def write(prefix, summary, classes, refs):
         writer.writerow(['gap_start_va', 'gap_end_va', 'size', 'class', 'islands', 'leading_fill_bytes',
                          'fill_instruction_bytes', 'byte_matcher_agrees', 'decode_ends_at_gap_end'])
         for c in classes:
-            writer.writerow([hex(c['start']), hex(c['end']), c['end'] - c['start'], c['class'], c['islands'],
+            writer.writerow([strict_hex(c['start']), strict_hex(c['end']), c['end'] - c['start'], c['class'], c['islands'],
                              c['leading_fill_bytes'], c['fill_instruction_bytes'],
                              str(c['byte_matcher_agrees']).lower(), str(c['decode_ends_at_gap_end']).lower()])
     with prefix.with_name(prefix.name + '-gap-xrefs.tsv').open('w', newline='') as handle:
@@ -533,7 +545,7 @@ def write(prefix, summary, classes, refs):
             if r['role'] in UNLISTED_ROLES:
                 continue  # Internal jumps and pointer operands are counted per island, not listed.
             text = re.sub(r' <[^>]*>', '', r['text'])  # Nearest-symbol annotations are not evidence.
-            writer.writerow([hex(r['target']), hex(r['island']), r['kind'], r['role'], hex(r['source']),
+            writer.writerow([strict_hex(r['target']), strict_hex(r['island']), r['kind'], r['role'], strict_hex(r['source']),
                              r['container'], *(str(r[k]).lower() for k in
                                                ('validated', 'target_is_instruction_start', 'target_is_endbr64')),
                              text])

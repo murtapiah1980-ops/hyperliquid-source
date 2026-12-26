@@ -21,6 +21,18 @@ limit each read is charged against are established upstream of
 these functions and only read here, by the inline charge blocks
 (amounts 1 and 0x800) and by the helper.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
 import argparse
 import hashlib
 import json
@@ -96,7 +108,7 @@ def require(condition, message):
 def relocations(data):
     sec = next(s for s in sections(data) if s['name'] == '.rela.dyn')
     by_offset = {}
-    for off in range(sec['offset'], sec['offset'] + sec['size'], 24):
+    for off in strict_range(sec['offset'], sec['offset'] + sec['size'], 24):
         r_offset, r_info, r_addend = struct.unpack_from('<QQq', data, off)
         by_offset.setdefault(r_offset, []).append(
          (r_info & 0xffffffff, r_info >> 32, r_addend))
@@ -214,17 +226,17 @@ def twin_semantics(data, role, base, u32_target, f15_target, string_va):
     disp = struct.unpack_from('<i', body, 0x40)[0]
     require(base + 0x3d + 7 + disp == TWIN_STRING_B,
             f'{role} shared string reference changed')
-    return {'u32_call': {'site': hex(base + 0x15),
-                         'target': hex(u32_target),
+    return {'u32_call': {'site': strict_hex(base + 0x15),
+                         'target': strict_hex(u32_target),
                          'state': 'entry rsi, not yet reloaded',
                          'result': 'rsp+0x18'},
-            'field1_5_call': {'site': hex(base + 0x12f),
-                              'target': hex(f15_target),
+            'field1_5_call': {'site': strict_hex(base + 0x12f),
+                              'target': strict_hex(f15_target),
                               'state': 'r14 (the saved entry rsi)',
                               'result': 'rsp+0x18'},
-            'named_string': {'va': hex(string_va), 'length': 6,
+            'named_string': {'va': strict_hex(string_va), 'length': 6,
                              'bytes': TWIN_STRING.decode()},
-            'shared_string': hex(TWIN_STRING_B)}
+            'shared_string': strict_hex(TWIN_STRING_B)}
 
 
 def bulk_a_semantics(data):
@@ -282,11 +294,11 @@ def bulk_a_semantics(data):
     slot = base + 0x119 + 6 + struct.unpack_from('<i', body, 0x11b)[0]
     require(slot == MEMCPY_SLOT, 'bulk_a memcpy slot changed')
     return {'field1_5_calls': [
-             {'site': hex(base + 0x16), 'target': hex(F15_A),
+             {'site': strict_hex(base + 0x16), 'target': strict_hex(F15_A),
               'state': 'entry rsi, not yet reloaded', 'result': 'rsp+0x8'},
-             {'site': hex(base + 0x31), 'target': hex(F15_A),
+             {'site': strict_hex(base + 0x31), 'target': strict_hex(F15_A),
               'state': 'r14 (the saved entry rsi)', 'result': 'rsp+0x8'}],
-            'memcpy_slot': hex(MEMCPY_SLOT),
+            'memcpy_slot': strict_hex(MEMCPY_SLOT),
             'payload_copy_length': '0x7e9',
             'record_header_bytes': '0x17 bytes copied field by field '
                                    'from the cursor before the payload '
@@ -339,15 +351,15 @@ def bulk_b_semantics(data):
         pin(body, rel, bytes.fromhex('ffd5'),
             'bulk_b staged memcpy call through the loaded pointer')
     return {'field1_5_calls': [
-             {'site': hex(base + 0x32), 'target': hex(F15_B),
+             {'site': strict_hex(base + 0x32), 'target': strict_hex(F15_B),
               'state': 'entry rsi, not yet reloaded', 'result': 'rsp'},
-             {'site': hex(base + 0x4a), 'target': hex(F15_B),
+             {'site': strict_hex(base + 0x4a), 'target': strict_hex(F15_B),
               'state': 'r14 (the saved entry rsi)', 'result': 'rsp'}],
-            'helper_call': {'site': hex(base + 0x62),
-                            'target': hex(HELPER[0]),
+            'helper_call': {'site': strict_hex(base + 0x62),
+                            'target': strict_hex(HELPER[0]),
                             'state': 'r14 (the saved entry rsi)',
                             'result': 'rsp'},
-            'memcpy_slot': hex(MEMCPY_SLOT),
+            'memcpy_slot': strict_hex(MEMCPY_SLOT),
             'bulk_copy_length': '0x800',
             'bulk_copies': 'four staged copies of 0x800 bytes: '
                            'result +0x1 to rsp+0x1808 to rsp+0x1008 '
@@ -617,17 +629,17 @@ def census(data):
         if t in targets:
             c = containing(va)
             calls[targets[t]].append(
-             {'site': hex(va),
+             {'site': strict_hex(va),
               'containing_fde': (f'{c[0]:#x}..{c[1]:#x}' if c else None)})
         i = body.find(b'\xe8', i + 1)
-    lea_refs = {hex(OWNERS[r][0]): [] for r in ('twin_a', 'twin_b')}
+    lea_refs = {strict_hex(OWNERS[r][0]): [] for r in ('twin_a', 'twin_b')}
     for pat in (b'\x48\x8d', b'\x4c\x8d'):
         j = body.find(pat)
         while j != -1:
             if j + 7 <= size:
                 tgt = base + j + 7 + struct.unpack_from('<i', body, j + 3)[0]
-                if hex(tgt) in lea_refs:
-                    lea_refs[hex(tgt)].append(hex(base + j))
+                if strict_hex(tgt) in lea_refs:
+                    lea_refs[strict_hex(tgt)].append(strict_hex(base + j))
             j = body.find(pat, j + 1)
     return calls, {k: sorted(v) for k, v in lea_refs.items()}, containing
 
@@ -722,13 +734,13 @@ def analyze(data):
         for kind in ('fde', 'cie'):
             va = fdes[(a, b)][kind]
             n = struct.unpack('<I', read(data, va, 4)[1])[0] + 4
-            records[kind] = {'va': hex(va),
+            records[kind] = {'va': strict_hex(va),
                              'bytes_hex': read(data, va, n)[1].hex()}
         require(records == FRAMES[role], f'{role} frame records changed')
         frame_records[role] = records
         if role in OWNERS:
-            owners.append({'role': role, 'start': hex(a), 'end': hex(b),
-                           'file_offset': hex(offset), 'bytes': b - a,
+            owners.append({'role': role, 'start': strict_hex(a), 'end': strict_hex(b),
+                           'file_offset': strict_hex(offset), 'bytes': b - a,
                            'sha256': sha, 'frames': records})
     helper['frames'] = frame_records['bulk_helper']
     return {
@@ -838,7 +850,7 @@ def analyze(data):
       'twin_helpers': 'the helpers at 0x232cd90 and 0x58251a0 that '
        'receive the twin addresses are not traced; whether they '
        'forward a state unchanged is outside this packet'},
-     'relocations': {hex(MEMCPY_SLOT): {'type': 6, 'symbol': 'memcpy',
+     'relocations': {strict_hex(MEMCPY_SLOT): {'type': 6, 'symbol': 'memcpy',
                                         'addend': 0}},
      'captured_code_executed': False,
      'limits': LIMITS}

@@ -58,6 +58,12 @@ cross-check is the Python reference, and neither the native
 execution nor the oracle is an input to the generator.
 """
 
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
 import argparse
 import hashlib
 import json
@@ -191,7 +197,7 @@ def len_129to240_64b(data, secret=KSECRET, seed=0):
     tail = _mix16b(data, n - 16, secret, 119, seed)
     # Middle windows, one per round i = 8 .. nbRounds-1.
     nb = n // 16
-    for i in range(8, nb):
+    for i in strict_range(8, nb):
         tail = (tail + _mix16b(data, 16 * i, secret, 16 * (i - 8) + 3,
                                seed)) & M64
     acc = (acc + tail) & M64
@@ -221,7 +227,7 @@ def _ref_len_129to240_64b(data, secret, seed):
     acc = _xxh3_avalanche(acc)
     # Reference order: middle windows first, trailing last (the
     # disassembly does the opposite; the sum is the same either way).
-    for i in range(8, n // 16):
+    for i in strict_range(8, n // 16):
         acc = (acc + _ref_mix16b(data, 16 * i, secret, 16 * (i - 8) + 3,
                                  seed)) & M64
     acc = (acc + _ref_mix16b(data, n - 16, secret, 119, seed)) & M64
@@ -285,13 +291,13 @@ def generate_cases():
             elif i % 5 == 1:
                 data = b"\xff" * length
             elif i % 5 == 2:
-                data = bytes((j * 7 + 3) & 0xFF for j in range(length))
+                data = bytes((j * 7 + 3) & 0xFF for j in strict_range(length))
             elif i % 5 == 3:
-                data = bytes(j & 0xFF for j in range(length))
+                data = bytes(j & 0xFF for j in strict_range(length))
             else:
-                data = bytes(rng.randrange(256) for _ in range(length))
+                data = bytes(rng.randrange(256) for _ in strict_range(length))
         else:
-            data = bytes(rng.randrange(256) for _ in range(length))
+            data = bytes(rng.randrange(256) for _ in strict_range(length))
         seed = seeds[i % len(seeds)]
         value = xxh3_len_129to240(data, seed)
         cases.append({"function": "len_129to240_64b", "length": length,

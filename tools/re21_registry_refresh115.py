@@ -7,6 +7,18 @@ instruction decoder. No target code or external program is executed.
 """
 from __future__ import annotations
 
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
+
 import argparse
 import csv
 import hashlib
@@ -176,7 +188,7 @@ class Image:
                 fail('bad relocation section')
             sec = found[0]
             result = {}
-            for off in range(sec['offset'], sec['offset'] + sec['size'], 24):
+            for off in strict_range(sec['offset'], sec['offset'] + sec['size'], 24):
                 raw = bytes(self.data[off:off + 24])
                 slot, info, addend = struct.unpack('<QQq', raw)
                 result.setdefault(slot, []).append((info, addend, off, raw))
@@ -223,7 +235,7 @@ class Image:
 def hx(n):
     if type(n) is not int:
         raise ValueError('hx requires exact int n')
-    return hex(n)
+    return strict_hex(n)
 
 
 def signed_byte(n):
@@ -412,7 +424,7 @@ def probe20(controls, keys, value, key):
     pos = value & mask
     tag = value >> 57
     step = 0
-    for _ in range(count // 16):
+    for _ in strict_range(count // 16):
         group = [(pos + i) & mask for i in range(16)]
         for index in group:
             if controls[index] == tag and keys[index] == key:

@@ -62,6 +62,12 @@ one-shot reference over the concatenated input) on 2400 deterministic
 cases, each fed in a different chunking. The node binary is never
 executed.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
 import argparse
 import hashlib
 import json
@@ -577,7 +583,7 @@ def _split_lengths(rng, length, style):
         b = 2 * length // 3
         return (a, b - a, length - b)
     if style == 'bytes':
-        return tuple(1 for _ in range(length))
+        return tuple(1 for _ in strict_range(length))
     if style == 'at32':
         cuts = [c for c in (32, 64) if 0 < c < length]
         out, prev = [], 0
@@ -589,7 +595,7 @@ def _split_lengths(rng, length, style):
     # 'random': 0..8 random split points (a 1-byte input has none).
     if length <= 1:
         return (length,)
-    points = sorted(rng.randrange(1, length) for _ in range(rng.randrange(9)))
+    points = sorted(rng.randrange(1, length) for _ in strict_range(rng.randrange(9)))
     out, prev = [], 0
     for point in points:
         out.append(point - prev)
@@ -610,7 +616,7 @@ def generate_cases(count=CASE_COUNT, seed=CASE_SEED):
     cases = []
     for idx, length in enumerate(BOUNDARY_LENGTHS):
         for s in BOUNDARY_SEEDS:
-            data = bytes(rng.randrange(256) for _ in range(length))
+            data = bytes(rng.randrange(256) for _ in strict_range(length))
             style = CHUNK_STYLES[idx % len(CHUNK_STYLES)]
             cases.append((s, data, _split_lengths(rng, length, style)))
     for pattern in (b'\x00', b'\xab', b'\xff'):
@@ -618,13 +624,13 @@ def generate_cases(count=CASE_COUNT, seed=CASE_SEED):
             cases.append((0, pattern * length,
                           _split_lengths(rng, length, 'halves')))
     for length in (0, 1, 31, 32, 33, 64, 65, 128, 1024):
-        cases.append((0, bytes((i & 0xFF) for i in range(length)),
+        cases.append((0, bytes((i & 0xFF) for i in strict_range(length)),
                       _split_lengths(rng, length, 'at32')))
     while len(cases) < count:
         s = rng.getrandbits(64)
         length = rng.choice((rng.randrange(0, 33), rng.randrange(0, 129),
                              rng.randrange(0, 1025)))
-        data = bytes(rng.randrange(256) for _ in range(length))
+        data = bytes(rng.randrange(256) for _ in strict_range(length))
         style = rng.choice(CHUNK_STYLES)
         cases.append((s, data, _split_lengths(rng, length, style)))
     return cases[:count]

@@ -57,6 +57,18 @@ neighbouring 5,696-byte body at 0x4744b60 with its four pad shims
 makes no call to any family body or family slot -- it is a different
 map's business and stays outside.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
 import ctypes
 import hashlib
 import json
@@ -468,7 +480,7 @@ def _reader(secs, data):
 def _relocations(secs, data):
     rela = secs['.rela.dyn']
     out = {}
-    for offset in range(rela['offset'], rela['offset'] + rela['size'], 24):
+    for offset in strict_range(rela['offset'], rela['offset'] + rela['size'], 24):
         r_offset, r_info, r_addend = struct.unpack_from('<QQq', data, offset)
         out[r_offset] = (r_info & 0xffffffff, r_addend, r_info >> 32)
     return out
@@ -488,7 +500,7 @@ def _dynsym_names(secs, data):
     dynstr = all_secs[sh_link]
     str_end = dynstr['offset'] + dynstr['size']
     names = []
-    for index in range(dynsym['size'] // 24):
+    for index in strict_range(dynsym['size'] // 24):
         st_name, _info, _other, _shndx, _value, _size = \
             struct.unpack_from('<IBBHQQ', data,
                                dynsym['offset'] + index * 24)
@@ -524,7 +536,7 @@ def _branch_scan(body, start, targets):
     found by a raw byte scan (same method and caveat as the grow-panic
     packet: every returned site is pinned by its full encoding)."""
     found = {}
-    for i in range(len(body) - 1):
+    for i in strict_range(len(body) - 1):
         va = start + i
         opcode = body[i]
         target = None
@@ -598,18 +610,18 @@ def _decode_lsda(read, lsda_va, fde_start):
         raise ValueError('LSDA call-site table overruns its length')
     raw = blob[:(tt_base - lsda_va) if tt_base else end]
     return {
-        'lsda': hex(lsda_va),
+        'lsda': strict_hex(lsda_va),
         'lpstart_encoding': lp_enc,
         'ttype_encoding': tt_enc,
-        'ttype_base': hex(tt_base) if tt_base else None,
+        'ttype_base': strict_hex(tt_base) if tt_base else None,
         'call_site_encoding': cs_enc,
         'call_site_table_bytes': cs_len,
-        'action_table': hex(lsda_va + end),
+        'action_table': strict_hex(lsda_va + end),
         'action_table_head_hex': blob[end:end + 2].hex(),
         'raw_bytes_hex': raw.hex(),
         'sha256': hashlib.sha256(raw).hexdigest(),
-        'entries': [{'start': hex(s), 'length': ln,
-                     'landing_pad': hex(p) if p else None,
+        'entries': [{'start': strict_hex(s), 'length': ln,
+                     'landing_pad': strict_hex(p) if p else None,
                      'action': a} for s, ln, p, a in entries],
     }, entries
 
@@ -692,9 +704,9 @@ def analyze(data=None):
                 f'{role} body bytes changed')
         record = frames[start]
         require(record['end'] == end, f'{role} FDE extent changed')
-        bodies[role] = {'start': hex(start), 'end': hex(end),
-                        'sha256': digest, 'cie': hex(record['cie']),
-                        'lsda': hex(record['lsda']) if record.get('lsda')
+        bodies[role] = {'start': strict_hex(start), 'end': strict_hex(end),
+                        'sha256': digest, 'cie': strict_hex(record['cie']),
+                        'lsda': strict_hex(record['lsda']) if record.get('lsda')
                         else None}
     # Frame kinds the verdict relies on.
     for role in OWNERS:
@@ -727,13 +739,13 @@ def analyze(data=None):
         require(relocations[slot][0] == 8 and
                 relocations[slot][1] == target,
                 f'slot {slot:#x} binding changed')
-        slot_bindings[hex(slot)] = hex(target)
+        slot_bindings[strict_hex(slot)] = strict_hex(target)
     glob_slots = {}
     for slot, name in GLOB_SLOTS.items():
         require(relocations[slot][0] == 6 and
                 dynsyms[relocations[slot][2]] == name,
                 f'slot {slot:#x} must bind {name}')
-        glob_slots[hex(slot)] = name
+        glob_slots[strict_hex(slot)] = name
 
     # Byte pins.
     for site, want, _label in PINS:
@@ -803,7 +815,7 @@ def analyze(data=None):
     for va, want in (SIPHASH_CONST_A, SIPHASH_CONST_B):
         _off, got = read(va, 16)
         require(got.hex() == want, 'a SipHash constant block changed')
-        constants[hex(va)] = want
+        constants[strict_hex(va)] = want
 
     # Binary-wide call censuses.
     direct = _direct_calls(text_bytes, text_va, set(DIRECT_CALL_CENSUS))
@@ -831,31 +843,31 @@ def analyze(data=None):
                         section['size']]
             pos = blob.find(needle)
             while pos != -1:
-                hits.append([name, hex(section['address'] + pos)])
+                hits.append([name, strict_hex(section['address'] + pos)])
                 pos = blob.find(needle, pos + 1)
-        address_census[hex(va)] = hits
+        address_census[strict_hex(va)] = hits
         count, pos = 0, text_bytes.find(needle)
         while pos != -1:
             count += 1
             pos = text_bytes.find(needle, pos + 1)
-        imm64_census[hex(va)] = count
+        imm64_census[strict_hex(va)] = count
     for role in ('map_grow', 'variant_grow', 'sibling_grow'):
         start = specs[role][0]
         slot = slot_of[start]
         # The addend field of the body's own .rela.dyn record is the
         # only legal qword occurrence of the body address.
         rela = secs['.rela.dyn']
-        index = (slot and [i for i in range(rela['size'] // 24)
+        index = (slot and [i for i in strict_range(rela['size'] // 24)
                            if struct.unpack_from(
                                '<Q', data, rela['offset'] + i * 24)[0]
                            == slot])
         require(len(index) == 1, 'home relocation not unique')
-        expect = [['.rela.dyn', hex(rela['address'] + index[0] * 24 + 16)]]
-        require(address_census[hex(start)] == expect,
+        expect = [['.rela.dyn', strict_hex(rela['address'] + index[0] * 24 + 16)]]
+        require(address_census[strict_hex(start)] == expect,
                 f'{role} address occurs outside its relocation record')
     for va in (0x4744330, 0x4744490, 0x4744600, 0x4744980, 0x47425c0,
                0x4742680, PANIC_MESSAGE_VA):
-        require(address_census[hex(va)] == [],
+        require(address_census[strict_hex(va)] == [],
                 f'address {va:#x} is taken somewhere unexpected')
     require(all(count == 0 for count in imm64_census.values()),
             'a movabs immediate names a family body or the message')
@@ -875,7 +887,7 @@ def analyze(data=None):
         for site, pad in sites.items():
             got = _covered(decoded[role], site)
             require(got == pad, f'{role} coverage changed at {site:#x}')
-            coverage[role][hex(site)] = hex(pad) if pad else None
+            coverage[role][strict_hex(site)] = strict_hex(pad) if pad else None
 
     # The cluster-wide LSDA sweep: no pad anywhere in the band leaves
     # its own body.
@@ -902,15 +914,15 @@ def analyze(data=None):
     neighbour = {}
     for start, end in (NEIGHBOUR, (0x4743ff0, 0x4744180)):
         _off, blob = read(start, end - start)
-        calls = [hex(s) for s in _iter_pattern(blob, start, 0xe8)
+        calls = [strict_hex(s) for s in _iter_pattern(blob, start, 0xe8)
                  if start <= s and
                  s + 5 + struct.unpack_from('<i', blob, s - start + 1)[0]
                  in FAMILY_BODIES]
-        slots = [hex(s) for s, t in
+        slots = [strict_hex(s) for s, t in
                  _rip_refs(blob, start, set(HOME_SLOTS)).items()]
         require(calls == [] and slots == [],
                 f'body at {start:#x} touches the family')
-        neighbour[hex(start)] = {'direct_calls_to_family': calls,
+        neighbour[strict_hex(start)] = {'direct_calls_to_family': calls,
                                  'family_slot_calls': slots}
 
     return {
@@ -919,21 +931,21 @@ def analyze(data=None):
         'bodies': bodies,
         'slot_bindings': slot_bindings,
         'glob_slots': glob_slots,
-        'variant_failure_branches': {hex(s): hex(t) for s, t in
+        'variant_failure_branches': {strict_hex(s): strict_hex(t) for s, t in
                                      sorted(branches.items())},
-        'variant_slot_calls': {hex(s): {'slot': hex(slot), 'role': role}
+        'variant_slot_calls': {strict_hex(s): {'slot': strict_hex(slot), 'role': role}
                                for s, (slot, role) in
                                sorted(V_SLOT_CALLS.items())},
-        'variant_direct_calls': {hex(s): hex(t) for s, t in
+        'variant_direct_calls': {strict_hex(s): strict_hex(t) for s, t in
                                  sorted(v_direct.items())},
-        'panic_message': {'va': hex(PANIC_MESSAGE_VA),
-                          'cluster_lea_sites': [hex(s) for s in
+        'panic_message': {'va': strict_hex(PANIC_MESSAGE_VA),
+                          'cluster_lea_sites': [strict_hex(s) for s in
                                                 cluster_sites]},
         'siphash_constants': constants,
-        'direct_call_census': {hex(t): [hex(s) for s in sites]
+        'direct_call_census': {strict_hex(t): [strict_hex(s) for s in sites]
                                for t, sites in
                                sorted(DIRECT_CALL_CENSUS.items())},
-        'home_slot_call_census': {hex(slot): [hex(s) for s in sites]
+        'home_slot_call_census': {strict_hex(slot): [strict_hex(s) for s in sites]
                                   for slot, sites in
                                   sorted(HOME_SLOTS.items())},
         'address_census': address_census,
@@ -942,7 +954,7 @@ def analyze(data=None):
         'coverage': coverage,
         'cluster_lsda_sweep': sweep,
         'neighbour_contact': neighbour,
-        'personality': {'slot': hex(PERSONALITY_SLOT),
+        'personality': {'slot': strict_hex(PERSONALITY_SLOT),
                         'target': hex(0x5cad7b0)},
     }
 
@@ -981,7 +993,7 @@ def behavioral(data=None):
 
     rng = random.Random(BEHAVIOR_STREAM_SEED)
     cases = []
-    for index in range(BEHAVIOR_CASES):
+    for index in strict_range(BEHAVIOR_CASES):
         length = rng.randrange(0, 289)
         cases.append((index % len(BEHAVIOR_SEEDS),
                       rng.randbytes(length)))
@@ -1043,7 +1055,7 @@ def behavioral(data=None):
         'stream_seed': BEHAVIOR_STREAM_SEED,
         'seed_set': BEHAVIOR_SEEDS,
         'key_lengths': '0..288 from the frozen stream',
-        'span': [hex(span_lo), hex(span_hi)],
+        'span': [strict_hex(span_lo), strict_hex(span_hi)],
         'outputs_sha256': digests,
         'streams_equal': True,
     }
@@ -1051,8 +1063,8 @@ def behavioral(data=None):
 
 def _objdump(start, end):
     return subprocess.run(
-        ['objdump', '-d', '--start-address', hex(start),
-         '--stop-address', hex(end), str(TARGET)],
+        ['objdump', '-d', '--start-address', strict_hex(start),
+         '--stop-address', strict_hex(end), str(TARGET)],
         check=True, capture_output=True, text=True).stdout
 
 
@@ -1064,29 +1076,29 @@ def _classify(start, end, data):
     for va, raw in sorted(ins.items()):
         if raw[0] == 0xe8:
             disp = struct.unpack_from('<i', raw, 1)[0]
-            calls[hex(va)] = {'kind': 'direct',
-                              'target': hex(va + 5 + disp)}
+            calls[strict_hex(va)] = {'kind': 'direct',
+                              'target': strict_hex(va + 5 + disp)}
         elif raw[:2] == b'\xff\x15':
             disp = struct.unpack_from('<i', raw, 2)[0]
-            calls[hex(va)] = {'kind': 'slot', 'slot': hex(va + 6 + disp)}
+            calls[strict_hex(va)] = {'kind': 'slot', 'slot': strict_hex(va + 6 + disp)}
         elif raw[0] in (0x70, 0x71, 0x72, 0x73, 0x74, 0x75, 0x76, 0x77,
                         0x78, 0x79, 0x7a, 0x7b, 0x7c, 0x7d, 0x7e, 0x7f,
                         0xeb):
             disp = struct.unpack_from('<b', raw, 1)[0]
             if not (start <= va + 2 + disp < end):
-                branches_outside.append(hex(va))
+                branches_outside.append(strict_hex(va))
         elif raw[0] == 0x0f and 0x80 <= raw[1] <= 0x8f:
             disp = struct.unpack_from('<i', raw, 2)[0]
             if not (start <= va + 6 + disp < end):
-                branches_outside.append(hex(va))
+                branches_outside.append(strict_hex(va))
         elif raw[0] == 0xe9:
             disp = struct.unpack_from('<i', raw, 1)[0]
             if not (start <= va + 5 + disp < end):
-                branches_outside.append(hex(va))
+                branches_outside.append(strict_hex(va))
         if raw[0] in (0xf6, 0xf7) and (raw[1] >> 3) & 7 in (6, 7):
-            divisions.append(hex(va))
+            divisions.append(strict_hex(va))
         if raw[0] == 0xcc or raw[:2] == b'\x0f\x0b' or raw[0] == 0xcd:
-            traps.append(hex(va))
+            traps.append(strict_hex(va))
     return {'instructions': len(ins), 'calls': calls,
             'branches_outside': branches_outside,
             'divisions': divisions, 'traps': traps}

@@ -1,5 +1,11 @@
 #!/usr/bin/env python3
 """Verify the #115 Action serializer-tag to method-dispatch crosswalk."""
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
 from pathlib import Path
 import csv
 import hashlib
@@ -187,7 +193,7 @@ def check_image(image, variants=None):
             "target_prefix_12_bytes_hex": prefix,
         })
 
-    if sorted(indices) != list(range(ENTRY_COUNT)):
+    if sorted(indices) != list(strict_range(ENTRY_COUNT)):
         raise EvidenceError("serializer indices are not a complete 0..91 set")
     if len(set(targets)) != ENTRY_COUNT:
         raise EvidenceError("dispatcher targets are not unique across the 92 entries")

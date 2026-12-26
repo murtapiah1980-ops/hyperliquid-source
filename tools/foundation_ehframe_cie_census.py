@@ -21,6 +21,12 @@ Exit 0 means every recorded value matched the target bytes. A mismatch, a
 missing packet or a corrupted input exits 1 with a reason on stderr.
 '''
 
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
 import hashlib
 import json
 import struct
@@ -217,7 +223,7 @@ def elf_sections(data):
     if not 0 < shstrndx < shnum:
         raise CheckError('section name table index out of range')
     headers = []
-    for index in range(shnum):
+    for index in strict_range(shnum):
         fields = raw_entry(index)
         headers.append({'index': index, 'name_offset': fields[0],
                         'type': fields[1], 'flags': fields[2],

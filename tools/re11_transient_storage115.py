@@ -19,6 +19,10 @@ executed) and compares every case with one pure-Python reconstruction, including
 and both probes.  Negative controls show that wrong reconstructions and corrupted code bytes are
 detected.
 """
+
+
+def _strict_zip(*iterables):
+    return zip(*iterables, strict=True)
 import argparse
 import hashlib
 import json
@@ -1178,7 +1182,7 @@ def run_case(m, c):
     keep = {lo: bytes(buf) for lo, hi, buf in m.regions if lo not in (INTERP_AT, STK_AT, STACK_TOP - 0x10000)}
     before = bytes(next(buf for lo, hi, buf in m.regions if lo == INTERP_AT))
     stk_before = bytes(next(buf for lo, hi, buf in m.regions if lo == STK_AT))
-    for k, v in zip((3, 12, 13, 14, 15, 5), SAVED):
+    for k, v in _strict_zip((3, 12, 13, 14, 15, 5), SAVED):
         m.regs[k] = v
     m.regs[7], m.regs[6] = INTERP_AT, HOST_AT
     got = {"events": events}

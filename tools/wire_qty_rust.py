@@ -4,6 +4,10 @@
 Only newly authored Rust is executed. Target expectations use the accepted
 split-limb equations and authenticated instruction operands, not target calls.
 """
+
+
+def _strict_zip(*iterables):
+    return zip(*iterables, strict=True)
 import argparse
 import hashlib
 import json
@@ -184,7 +188,7 @@ def build(binary, rustc, output, controls=False):
              'own API refusal differs')
         return {'name': name, 'opt_level': opt, 'library_sha256': digest(library.read_bytes()),
                 'actual_sha256': digest(actual), 'matches': actual == expected['fixture'],
-                'mismatches': sum(a != b for a, b in zip(actual.splitlines(), expected['fixture'].splitlines())),
+                'mismatches': sum(a != b for a, b in _strict_zip(actual.splitlines(), expected['fixture'].splitlines())),
                 'output_lines': len(actual.splitlines())}, flags, folder
 
     profiles = []

@@ -11,6 +11,10 @@ bytes to show that the comparison can fail. No disassembler or ELF dump text is 
 never executed. Standard library only.
 """
 
+
+def _strict_zip(*iterables):
+    return zip(*iterables, strict=True)
+
 import argparse
 import bisect
 import fractions
@@ -2208,7 +2212,7 @@ def copy_differences(image):
         sb, eb, rb = copy_rows(image, second)
         if len(ra) != len(rb):
             out.append((first, second, -1, 0, 0, "instruction count", len(ra), len(rb)))
-        for index, (x, y) in enumerate(zip(ra, rb)):
+        for index, (x, y) in enumerate(_strict_zip(ra, rb)):
             if shape(x, sa) != shape(y, sb):
                 out.append((first, second, index, x.va, y.va, x.op, shape(x, sa)[1:], shape(y, sb)[1:]))
             elif x.op == "call" and x.target != y.target:

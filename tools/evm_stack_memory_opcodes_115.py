@@ -22,6 +22,12 @@ tools/re11_transient_storage115.py (extended here with bt, por, movmskps, pmulud
 every case with one pure-Python reconstruction.  Negative controls show that wrong
 reconstructions, corrupted code bytes and wrong handler addresses are detected.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
 import argparse
 import hashlib
 import json
@@ -727,7 +733,7 @@ def make_case(rng, op, addr, table):
         if n >= 1 and n <= 0x400:
             r = rng.randrange(8)
             if r < 3:
-                valid = [d for d in range(0, c["ana_len"]) if (c["bitmap"][d >> 3] >> (d & 7)) & 1]
+                valid = [d for d in strict_range(0, c["ana_len"]) if (c["bitmap"][d >> 3] >> (d & 7)) & 1]
                 dest = pick(rng, valid) if valid else 0
             elif r == 3:
                 dest = c["ana_len"] + pick(rng, [0, 1])

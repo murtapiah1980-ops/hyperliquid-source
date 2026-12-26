@@ -1,5 +1,11 @@
 #!/usr/bin/env python3
 """RE-009 db-hub byte-key lookup evidence; static parsing only."""
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
 import argparse
 import hashlib
 import json
@@ -109,7 +115,7 @@ def analyze(data):
     insns = list(md.disasm(body, START))
     cursor = START
     result = {'target_sha256': SHA, 'source_base': '8fd8db680ec4bfef40996e5616bce3d5156d0b86',
-              'start': hex(START), 'end': hex(END), 'file_offset': offset,
+              'start': strict_hex(START), 'end': strict_hex(END), 'file_offset': offset,
               'bytes': len(body), 'sha256': hashlib.sha256(body).hexdigest(),
               'instructions': len(insns), 'fde': selected[0], 'parameters': parameters(data),
               'calls': [], 'branches': [], 'rip_bindings': [], 'source_locations': []}
@@ -118,23 +124,23 @@ def analyze(data):
             raise ValueError('noncontiguous decode')
         cursor += insn.size
         if insn.mnemonic == 'call' or insn.mnemonic.startswith('j'):
-            row = {'pc': hex(insn.address), 'bytes': insn.bytes.hex(), 'mnemonic': insn.mnemonic,
+            row = {'pc': strict_hex(insn.address), 'bytes': insn.bytes.hex(), 'mnemonic': insn.mnemonic,
                    'operand': insn.op_str}
             if insn.operands[0].type == X86_OP_IMM:
-                row['destination'] = hex(insn.operands[0].imm)
+                row['destination'] = strict_hex(insn.operands[0].imm)
             result['calls' if insn.mnemonic == 'call' else 'branches'].append(row)
         for operand in insn.operands:
             if operand.type == X86_OP_MEM and operand.mem.base == X86_REG_RIP:
                 a = insn.address + insn.size + operand.mem.disp
-                row = {'pc': hex(insn.address), 'bytes': insn.bytes.hex(), 'address': hex(a)}
+                row = {'pc': strict_hex(insn.address), 'bytes': insn.bytes.hex(), 'address': strict_hex(a)}
                 if a in relocs:
                     info, addend = relocs[a]
-                    row['relocation'] = {'info': info, 'addend': hex(addend)}
+                    row['relocation'] = {'info': info, 'addend': strict_hex(addend)}
                     if info == 8:
                         try:
                             if read(addend, 16)[1] == b'db/src/db_hub.rs':
                                 length, line, column = struct.unpack('<QII', read(a + 8, 16)[1])
-                                result['source_locations'].append({'pc': hex(insn.address), 'slot': hex(a),
+                                result['source_locations'].append({'pc': strict_hex(insn.address), 'slot': strict_hex(a),
                                                                    'length': length, 'line': line, 'column': column})
                         except ValueError:
                             pass

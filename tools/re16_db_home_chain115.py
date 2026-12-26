@@ -13,6 +13,18 @@ a chosen outcome).  Each case is compared with the pure-Python reconstruction `m
 symbolic call trace; negative controls show that wrong reconstructions and corrupted code bytes are caught.  Role
 names are inferences, not proven by any string.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_bin(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_bin() refuses bool packet integers")
+    return bin(value)
 import argparse
 import hashlib
 import json
@@ -79,7 +91,7 @@ class Image:
                        if s["type"] != 8 and s["address"] and s["size"]]
         rela = next(s for s in self.secs if s["name"] == ".rela.dyn")
         self.relative, self.imports = {}, {}
-        for pos in range(rela["offset"], rela["offset"] + rela["size"], 24):
+        for pos in strict_range(rela["offset"], rela["offset"] + rela["size"], 24):
             where, info, addend = struct.unpack_from("<QQq", data, pos)
             if info & 0xffffffff == 8:
                 self.relative[where] = addend & M64
@@ -427,7 +439,7 @@ class Machine:
     def flags_logic(self, res, size):
         res &= (1 << size) - 1
         self.zf, self.sf, self.cf, self.of = res == 0, bool(res >> (size - 1)), False, False
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
         return res
 
     def flags_add(self, a, b, size):
@@ -437,7 +449,7 @@ class Machine:
         hb = size - 1
         self.of = (a >> hb) == (b >> hb) and (res >> hb) != (a >> hb)
         self.zf, self.sf = res == 0, bool(res >> (size - 1))
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
         return res
 
     def flags_adc(self, a, b, size):
@@ -447,7 +459,7 @@ class Machine:
         hb = size - 1
         self.of = ((a >> hb) & 1) == ((b >> hb) & 1) and (res >> hb) != ((a >> hb) & 1)
         self.zf, self.sf = res == 0, bool(res >> hb)
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
         return res
 
     def flags_sbb(self, a, b, size):
@@ -457,7 +469,7 @@ class Machine:
         hb = size - 1
         self.of = ((a >> hb) & 1) != ((b >> hb) & 1) and (res >> hb) != ((a >> hb) & 1)
         self.zf, self.sf = res == 0, bool(res >> hb)
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
         return res
 
     def flags_sub(self, a, b, size):
@@ -466,7 +478,7 @@ class Machine:
         hb = size - 1
         self.of = (a >> hb) != (b >> hb) and (res >> hb) != (a >> hb)
         self.zf, self.sf = res == 0, bool(res >> (size - 1))
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
         return res
 
     def cond(self, code, va):
@@ -1528,7 +1540,7 @@ class Env:
             if n is None:
                 fail(f"unknown format pieces {p:#x}")
             out = []
-            for k in range(n):
+            for k in strict_range(n):
                 ptr, fn = u(m.load_bytes(args_at + 16 * k, 16), 0, 8), u(m.load_bytes(args_at + 16 * k, 16), 8, 8)
                 width = {0x37be6f0: 24, 0x43cd590: 24, 0x1699c10: 16, K.kind_fn: 1, 0x1696d50: 8}.get(fn, 8)
                 out.append((self.s(ptr), fn, peek(ptr, width)))
@@ -1569,7 +1581,7 @@ class Env:
         def query(name, queue, nargs):
             def stub(mm):
                 r = mm.regs
-                args = [self.s(r[7]) if k == 0 else r[(6, 2, 1)[k - 1]] for k in range(nargs)]
+                args = [self.s(r[7]) if k == 0 else r[(6, 2, 1)[k - 1]] for k in strict_range(nargs)]
                 self.rec.append((name, args[0]) + tuple(args[1:]))
                 clobber(mm, 1 if self.q[queue].pop(0) else 0)
             return stub
@@ -1861,7 +1873,7 @@ def make_case(s, which, idx):
         if which == "d":
             c["a"], c["b"], c["a_word"] = D_A_AT, int.from_bytes(s.take(8), "little"), int.from_bytes(s.take(8), "little")
             ents = []
-            for _ in range(s.below(6) if s.below(8) == 0 else 1 + s.below(5)):
+            for _ in strict_range(s.below(6) if s.below(8) == 0 else 1 + s.below(5)):
                 cap = [0, int.from_bytes(s.take(8), "little") % 4096 + 1, int.from_bytes(s.take(8), "little") % 4096 + 1,
                        int.from_bytes(s.take(8), "little") % 4096 + 1, SENT][s.below(5)]
                 ents.append((cap, int.from_bytes(s.take(8), "little") % (1 << 46) | 0x1000, s.below(300),
@@ -1893,7 +1905,7 @@ def make_case(s, which, idx):
 
 def all_cases(which):
     s = Stream(f"re16-db-home-{which}-115")
-    return [make_case(s, which, k) for k in range(CASES_PER_FUNCTION)]
+    return [make_case(s, which, k) for k in strict_range(CASES_PER_FUNCTION)]
 
 
 MODELS = {"a": model_a, "b": model_b, "c": model_c, "d": model_d}

@@ -12,6 +12,18 @@ program is invoked.
     python3 tools/action_timed_router_115.py --out research/work-items/action-dispatch-timed-router-115
 """
 
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_bin(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_bin() refuses bool packet integers")
+    return bin(value)
+
 import argparse
 import json
 import bisect
@@ -104,7 +116,7 @@ class Image:
     def relocations(self):
         """Yield (slot, type, addend, symbol index) for .rela.dyn."""
         rela = self.named[".rela.dyn"]
-        for at in range(rela["offset"], rela["offset"] + rela["size"], 24):
+        for at in strict_range(rela["offset"], rela["offset"] + rela["size"], 24):
             slot, info, addend = struct.unpack_from("<QQq", self.blob, at)
             yield slot, info & 0xFFFFFFFF, addend, info >> 32
 
@@ -817,7 +829,7 @@ class Machine:
     def read_code(self, va, count):
         offset = self.image.offset(va)
         data = bytearray(self.image.blob[offset:offset + count])
-        for index in range(count):
+        for index in strict_range(count):
             if va + index in self.patches:
                 data[index] = self.patches[va + index]
         return data
@@ -866,7 +878,7 @@ class Machine:
         self.cf = self.of = False
         self.zf = result & MASK[width] == 0
         self.sf = bool(result & SIGN[width])
-        self.pf = bin(result & 0xFF).count("1") % 2 == 0
+        self.pf = strict_bin(result & 0xFF).count("1") % 2 == 0
 
     def add_sub(self, left, right, carry, width, subtract):
         mask = MASK[width]
@@ -881,7 +893,7 @@ class Machine:
             self.of = bool(~(left ^ right) & (left ^ result) & SIGN[width])
         self.zf = result == 0
         self.sf = bool(result & SIGN[width])
-        self.pf = bin(result & 0xFF).count("1") % 2 == 0
+        self.pf = strict_bin(result & 0xFF).count("1") % 2 == 0
         return result
 
     def push(self, value, width=8):
@@ -1063,7 +1075,7 @@ class Machine:
             # extends into an r64 destination.
             crc = self.get(row.a, 4)
             source = self.get(row.b, row.cc)
-            for index in range(row.cc):
+            for index in strict_range(row.cc):
                 crc ^= source >> (8 * index) & 0xFF
                 for _ in range(8):
                     crc = (crc >> 1) ^ (0x82F63B78 if crc & 1 else 0)
@@ -1208,7 +1220,7 @@ class Machine:
                 self.put(row.a, width, value)
                 self.zf = value == 0
                 self.sf = bool(value & SIGN[width])
-                self.pf = bin(value & 0xFF).count("1") % 2 == 0
+                self.pf = strict_bin(value & 0xFF).count("1") % 2 == 0
                 if count == 1:
                     self.of = bool(high & SIGN[width]) != bool(value & SIGN[width])
             else:  # a zero count still clears the upper half of a 32-bit register
@@ -1379,7 +1391,7 @@ class Machine:
                 size = {"punpckhbw": 1, "punpckhwd": 2, "punpckhdq": 4}[op]
                 count = 8 // size
                 lanes = []
-                for index in range(count):
+                for index in strict_range(count):
                     shift = 64 + 8 * size * index
                     lanes.append((left_vec >> shift) & MASK[size])
                     lanes.append((right_vec >> shift) & MASK[size])
@@ -1394,7 +1406,7 @@ class Machine:
                 high = (1 << (8 * dst_size - 1)) - 1 if op != "packuswb" else 255
                 lanes = []
                 for value in (left_vec, right_vec):
-                    for index in range(16 // src_size):
+                    for index in strict_range(16 // src_size):
                         lane = (value >> (8 * src_size * index)) & MASK[src_size]
                         if lane & SIGN[src_size]:
                             lane -= 1 << (8 * src_size)
@@ -1420,7 +1432,7 @@ class Machine:
                          "pcmpgtd": 4}[op]
                 bits = 8 * size
                 lanes = 0
-                for at in range(0, 128, bits):
+                for at in strict_range(0, 128, bits):
                     lv = (left_vec >> at) & MASK[size]
                     rv = (right_vec >> at) & MASK[size]
                     if op == "pcmpeqw":
@@ -1466,7 +1478,7 @@ class Machine:
         elif op in ("pcmpeqb", "pcmpeqd"):
             size = 1 if op == "pcmpeqb" else 4
             left, right = self.xmm[row.a[1]].to_bytes(16, "little"), self.vector(row.b).to_bytes(16, "little")
-            lanes = (b"\xff" * size if left[at:at + size] == right[at:at + size] else bytes(size) for at in range(0, 16, size))
+            lanes = (b"\xff" * size if left[at:at + size] == right[at:at + size] else bytes(size) for at in strict_range(0, 16, size))
             self.xmm[row.a[1]] = int.from_bytes(b"".join(lanes), "little")
         elif op == "pmovmskb":
             data = self.xmm[row.b[1]].to_bytes(16, "little")
@@ -1486,7 +1498,7 @@ class Machine:
             source = self.get(row.b, row.width)
             self.cf = self.of = self.sf = self.pf = self.af = False
             self.zf = source == 0
-            self.put(row.a, row.width, bin(source).count("1"))
+            self.put(row.a, row.width, strict_bin(source).count("1"))
         elif op == "movhps":
             self.xmm[row.a[1]] = (self.xmm[row.a[1]] & MASK[8]) | self.get(row.b, 8) << 64
         elif op == "movlhps":
@@ -1692,7 +1704,7 @@ def read_code_bytes(image):
 def arm_table(image):
     """Decode every jump-table target and group the arms by the skeleton of their first basic block."""
     rd = read_code_bytes(image)
-    targets = [TABLE + struct.unpack_from("<i", image.blob, image.offset(TABLE) + 4 * i)[0] for i in range(COUNT)]
+    targets = [TABLE + struct.unpack_from("<i", image.blob, image.offset(TABLE) + 4 * i)[0] for i in strict_range(COUNT)]
     skeleton = {}
     arms = []
     for index, start in enumerate(targets):
@@ -1778,7 +1790,7 @@ def fill_bytes(target, seed, callno, count, one_a2):
     if (type(target) is not int or type(seed) is not int or type(callno) is not int
             or type(count) is not int or type(one_a2) is not bool):
         raise ValueError('exact int target/seed/callno/count and bool one_a2 required')
-    data = bytearray((target * 7 + seed * 13 + callno * 29 + i * 31) & 0xFF for i in range(count))
+    data = bytearray((target * 7 + seed * 13 + callno * 29 + i * 31) & 0xFF for i in strict_range(count))
     if one_a2:
         data[0], data[1] = 0xA2, 0x01
     elif data[0] == 0xA2 and data[1] == 0x01:
@@ -2064,9 +2076,9 @@ def recursion_names(trace):
 
 def make_cases(per_arm=110, extra=140):
     """Yield the deterministic case list: per_arm cases for every arm, then `extra` for tags below the base."""
-    plain_tags = [0x86 + i for i in range(COUNT) if i != 52]
+    plain_tags = [0x86 + i for i in strict_range(COUNT) if i != 52]
     pointer_edges = [0, 1, 0xCCCCCCCCCCCCCCB, 0xCCCCCCCCCCCCCCC, 0xCCCCCCCCCCCCCCD, 0xFFFFFFFFFFFFFFFF]
-    for n in range(COUNT * per_arm + extra):
+    for n in strict_range(COUNT * per_arm + extra):
         rng = Lcg(0x115A55F99B0 + n * 0x9E3779B97F4A7C15)
         if n < COUNT * per_arm:
             arm = n % COUNT

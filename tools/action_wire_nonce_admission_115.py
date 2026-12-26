@@ -10,6 +10,28 @@ which carries the insertion position. The binary is never run: a concrete x86-64
 the original bytes of the body and of its four callees (ring search, evict fold, 24-byte ring search,
 B-tree search), and an independent model predicts the record for every case.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_bin(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_bin() refuses bool packet integers")
+    return bin(value)
+
+
+def strict_chr(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_chr() refuses bool packet integers")
+    return chr(value)
+
+
+def strict_isinstance_int(value):
+    return isinstance(value, int) and not isinstance(value, bool)
 import bisect
 import hashlib
 import math
@@ -98,7 +120,7 @@ class Image:
     def relocations(self):
         """Yield (slot, type, addend, symbol index) for .rela.dyn."""
         rela = self.named[".rela.dyn"]
-        for at in range(rela["offset"], rela["offset"] + rela["size"], 24):
+        for at in strict_range(rela["offset"], rela["offset"] + rela["size"], 24):
             slot, info, addend = struct.unpack_from("<QQq", self.blob, at)
             yield slot, info & 0xFFFFFFFF, addend, info >> 32
 
@@ -807,7 +829,7 @@ class Machine:
     def read_code(self, va, count):
         offset = self.image.offset(va)
         data = bytearray(self.image.blob[offset:offset + count])
-        for index in range(count):
+        for index in strict_range(count):
             if va + index in self.patches:
                 data[index] = self.patches[va + index]
         return data
@@ -856,7 +878,7 @@ class Machine:
         self.cf = self.of = False
         self.zf = result & MASK[width] == 0
         self.sf = bool(result & SIGN[width])
-        self.pf = bin(result & 0xFF).count("1") % 2 == 0
+        self.pf = strict_bin(result & 0xFF).count("1") % 2 == 0
 
     def add_sub(self, left, right, carry, width, subtract):
         mask = MASK[width]
@@ -871,7 +893,7 @@ class Machine:
             self.of = bool(~(left ^ right) & (left ^ result) & SIGN[width])
         self.zf = result == 0
         self.sf = bool(result & SIGN[width])
-        self.pf = bin(result & 0xFF).count("1") % 2 == 0
+        self.pf = strict_bin(result & 0xFF).count("1") % 2 == 0
         return result
 
     def push(self, value, width=8):
@@ -1074,7 +1096,7 @@ class Machine:
             # extends into an r64 destination.
             crc = self.get(row.a, 4)
             source = self.get(row.b, row.cc)
-            for index in range(row.cc):
+            for index in strict_range(row.cc):
                 crc ^= source >> (8 * index) & 0xFF
                 for _ in range(8):
                     crc = (crc >> 1) ^ (0x82F63B78 if crc & 1 else 0)
@@ -1220,7 +1242,7 @@ class Machine:
                 self.put(row.a, width, value)
                 self.zf = value == 0
                 self.sf = bool(value & SIGN[width])
-                self.pf = bin(value & 0xFF).count("1") % 2 == 0
+                self.pf = strict_bin(value & 0xFF).count("1") % 2 == 0
                 if count == 1:
                     self.of = bool(high & SIGN[width]) != bool(value & SIGN[width])
             else:  # a zero count still clears the upper half of a 32-bit register
@@ -1391,7 +1413,7 @@ class Machine:
                 size = {"punpckhbw": 1, "punpckhwd": 2, "punpckhdq": 4}[op]
                 count = 8 // size
                 lanes = []
-                for index in range(count):
+                for index in strict_range(count):
                     shift = 64 + 8 * size * index
                     lanes.append((left_vec >> shift) & MASK[size])
                     lanes.append((right_vec >> shift) & MASK[size])
@@ -1406,7 +1428,7 @@ class Machine:
                 high = (1 << (8 * dst_size - 1)) - 1 if op != "packuswb" else 255
                 lanes = []
                 for value in (left_vec, right_vec):
-                    for index in range(16 // src_size):
+                    for index in strict_range(16 // src_size):
                         lane = (value >> (8 * src_size * index)) & MASK[src_size]
                         if lane & SIGN[src_size]:
                             lane -= 1 << (8 * src_size)
@@ -1432,7 +1454,7 @@ class Machine:
                          "pcmpgtd": 4}[op]
                 bits = 8 * size
                 lanes = 0
-                for at in range(0, 128, bits):
+                for at in strict_range(0, 128, bits):
                     lv = (left_vec >> at) & MASK[size]
                     rv = (right_vec >> at) & MASK[size]
                     if op == "pcmpeqw":
@@ -1478,7 +1500,7 @@ class Machine:
         elif op in ("pcmpeqb", "pcmpeqd"):
             size = 1 if op == "pcmpeqb" else 4
             left, right = self.xmm[row.a[1]].to_bytes(16, "little"), self.vector(row.b).to_bytes(16, "little")
-            lanes = (b"\xff" * size if left[at:at + size] == right[at:at + size] else bytes(size) for at in range(0, 16, size))
+            lanes = (b"\xff" * size if left[at:at + size] == right[at:at + size] else bytes(size) for at in strict_range(0, 16, size))
             self.xmm[row.a[1]] = int.from_bytes(b"".join(lanes), "little")
         elif op == "pcmpgtb":
             left, right = self.xmm[row.a[1]].to_bytes(16, "little"), self.vector(row.b).to_bytes(16, "little")
@@ -1502,7 +1524,7 @@ class Machine:
             source = self.get(row.b, row.width)
             self.cf = self.of = self.sf = self.pf = self.af = False
             self.zf = source == 0
-            self.put(row.a, row.width, bin(source).count("1"))
+            self.put(row.a, row.width, strict_bin(source).count("1"))
         elif op == "movhps":
             self.xmm[row.a[1]] = (self.xmm[row.a[1]] & MASK[8]) | self.get(row.b, 8) << 64
         elif op == "movlhps":
@@ -1868,7 +1890,7 @@ def siphash13(k0, k1, data, o=LK_DEFAULT):
 
     def rounds(count):
         nonlocal v0, v1, v2, v3
-        for _ in range(count):
+        for _ in strict_range(count):
             v0 = (v0 + v1) & M64X
             v1 = rol64(v1, 13) ^ v0
             v0 = rol64(v0, 32)
@@ -1880,7 +1902,7 @@ def siphash13(k0, k1, data, o=LK_DEFAULT):
             v1 = rol64(v1, 17) ^ v2
             v2 = rol64(v2, 32)
 
-    for at in range(0, len(data) - len(data) % 8, 8):
+    for at in strict_range(0, len(data) - len(data) % 8, 8):
         word = int.from_bytes(data[at:at + 8], "little")
         v3 ^= word
         rounds(o['rounds_c'])
@@ -1955,7 +1977,7 @@ class Table:
         if o['halve_buckets']:
             buckets //= 2
         new = Table(buckets, o)
-        order = range(self.mask, -1, -1) if o['reverse_reinsert'] else range(self.mask + 1)
+        order = strict_range(self.mask, -1, -1) if o['reverse_reinsert'] else strict_range(self.mask + 1)
         for i in order:
             if self.ctrl[i] < 0x80:
                 hash_ = entries[self.bucket[i]][1]
@@ -1970,8 +1992,8 @@ class Table:
 
     def rehash_in_place(self, entries):
         o = self.o
-        for i in range(0, self.mask + 1, 16):
-            for j in range(i, min(i + 16, len(self.ctrl))):
+        for i in strict_range(0, self.mask + 1, 16):
+            for j in strict_range(i, min(i + 16, len(self.ctrl))):
                 self.ctrl[j] = DELETED if self.ctrl[j] < 0x80 else EMPTY
         if self.mask + 1 < 16:
             self.ctrl[16:16 + self.mask + 1] = self.ctrl[0:self.mask + 1]
@@ -1979,7 +2001,7 @@ class Table:
             self.ctrl[self.mask + 1:self.mask + 17] = self.ctrl[0:16]
         if o['in_place_keep_full']:
             return
-        for i in range(self.mask + 1):
+        for i in strict_range(self.mask + 1):
             if self.ctrl[i] != DELETED:
                 continue
             while True:
@@ -2032,7 +2054,7 @@ def lookup_model(state, key, o=LK_DEFAULT):
 
 def lookup_cases(count, seed):
     rnd = random.Random(seed)
-    for n in range(count):
+    for n in strict_range(count):
         packed = rnd.random() < 0.12
         buckets = rnd.choice([64, 128]) if packed else rnd.choice([4, 8, 16, 16, 32, 32, 64, 64, 128])
         k0, k1 = rnd.getrandbits(64), rnd.getrandbits(64)
@@ -2060,17 +2082,17 @@ def lookup_cases(count, seed):
         # tombstones: turn some full slots into DELETED without touching the entry list
         rate = rnd.choice([0.55, 0.7, 0.85])
         if packed:
-            live = [slot for slot in range(buckets) if table.ctrl[slot] < 0x80]
+            live = [slot for slot in strict_range(buckets) if table.ctrl[slot] < 0x80]
             for slot in rnd.sample(live, len(live) - (table.capacity() // 2 - 1 - rnd.randrange(3))):
                 table.set_ctrl(slot, DELETED)
             table.items = sum(1 for byte in table.ctrl[:buckets] if byte < 0x80)
         elif grow and rnd.random() < 0.6:
-            for slot in range(buckets):
+            for slot in strict_range(buckets):
                 if table.ctrl[slot] < 0x80 and rnd.random() < rate:
                     table.set_ctrl(slot, DELETED)
             table.items = sum(1 for byte in table.ctrl[:buckets] if byte < 0x80)
         elif not grow and rnd.random() < 0.4:
-            for slot in range(buckets):
+            for slot in strict_range(buckets):
                 if table.ctrl[slot] < 0x80 and rnd.random() < 0.2:
                     table.set_ctrl(slot, DELETED)
         if packed:
@@ -2113,12 +2135,12 @@ def write_lookup_state(mem, state, key):
 def read_lookup_state(mem, base):
     count = mem.read(MAP + 0xE8, 8)
     entries = []
-    for i in range(count):
+    for i in strict_range(count):
         at = ENT_BASE + 64 * i
         entries.append((tuple(mem.read(at + 8 * j, 8) for j in range(4)), mem.read(at + 0x20, 8), bytes(mem.read(at + 0x28 + j, 1) for j in range(20))))
     ctrl, buckets = mem.read(MAP + 0xF0, 8), mem.read(MAP + 0xF8, 8) + 1
-    return dict(k0=base['k0'], k1=base['k1'], buckets=buckets, ctrl=[mem.read(ctrl + i, 1) for i in range(buckets + 16)],
-                bucket=[mem.read(ctrl - 8 * (i + 1), 8) for i in range(buckets)], growth=mem.read(MAP + 0x100, 8), items=mem.read(MAP + 0x108, 8), entries=entries)
+    return dict(k0=base['k0'], k1=base['k1'], buckets=buckets, ctrl=[mem.read(ctrl + i, 1) for i in strict_range(buckets + 16)],
+                bucket=[mem.read(ctrl - 8 * (i + 1), 8) for i in strict_range(buckets)], growth=mem.read(MAP + 0x100, 8), items=mem.read(MAP + 0x108, 8), entries=entries)
 
 
 def install_allocator(machine):
@@ -2166,7 +2188,7 @@ def lookup_agrees(run, want):
 
 def hasher_cases(count, seed):
     rnd = random.Random(seed)
-    for _ in range(count):
+    for _ in strict_range(count):
         yield rnd.getrandbits(64), rnd.getrandbits(64), bytes(rnd.getrandbits(8) for _ in range(20))
 
 
@@ -2203,7 +2225,7 @@ def build_tree(mem, keys):
     rest = len(keys) - seps
     leaves, base, extra = seps + 1, rest // (seps + 1), rest % (seps + 1)
     parts, separators, at = [], [], 0
-    for i in range(leaves):
+    for i in strict_range(leaves):
         take = base + (1 if i < extra else 0)
         parts.append(keys[at:at + take])
         at += take
@@ -2298,7 +2320,7 @@ def make_secondary(rnd, ring, count_hint):
     if kind == "empty-tree":
         return ("tree", [])
     pool = set()
-    for _ in range(rnd.choice([1, 3, 8, 20, 60, 130])):
+    for _ in strict_range(rnd.choice([1, 3, 8, 20, 60, 130])):
         roll = rnd.random()
         if ring and roll < 0.35:
             pool.add(rnd.choice(ring[:max(count_hint + 2, 1)] if rnd.random() < 0.5 else ring))
@@ -2316,7 +2338,7 @@ def make_secondary(rnd, ring, count_hint):
 
 def make_cases(count, seed):
     rnd = random.Random(seed)
-    for n in range(count):
+    for n in strict_range(count):
         mode = n % 8
         if mode == 0:
             year = rnd.randint(-900, 3000)
@@ -2375,21 +2397,21 @@ def predict(case, o=DEFAULT):
 def direct_cases(count, seed):
     """Cases for the four callees alone: key searches, the tree search and the evict fold."""
     rnd = random.Random(seed)
-    for n in range(count):
+    for n in strict_range(count):
         kind = ("search64", "search24", "tree", "fold", "fold", "fold")[n % 6]
         length = rnd.choice([0, 1, 2, 3, 7, 11, 12, 30, 80, 140])
-        keys = sorted({rnd.randint(1, 1 << rnd.choice([8, 16, 40])) for _ in range(length)})
+        keys = sorted({rnd.randint(1, 1 << rnd.choice([8, 16, 40])) for _ in strict_range(length)})
         cap = len(keys) + rnd.choice([0, 1, 4])
         cap = max(cap, 1)
         head = rnd.randrange(cap)
         if kind == "fold":
             ring_len = rnd.choice([0, 1, 2, 5, 9, 20, 60])
-            ring = sorted({rnd.randint(1, 1 << 12) for _ in range(ring_len)})
+            ring = sorted({rnd.randint(1, 1 << 12) for _ in strict_range(ring_len)})
             ring_cap = len(ring) + rnd.choice([0, 1, 3])
             ring_cap = max(ring_cap, 1)
             ring_head = rnd.choice([rnd.randrange(ring_cap), ring_cap - 1, max(ring_cap - 2, 0)])
             if ring and rnd.random() < 0.7:
-                keys = sorted(set(keys[:rnd.randint(0, len(keys))]) | {rnd.choice(ring) for _ in range(rnd.randint(1, 3))})
+                keys = sorted(set(keys[:rnd.randint(0, len(keys))]) | {rnd.choice(ring) for _ in strict_range(rnd.randint(1, 3))})
             container = rnd.choice(["ring", "tree"])
             count_arg = max(rnd.choice([1, 2, 3, 6, 7, 8, 13, len(ring), len(ring) + 2]), 1)
             cap2 = max(len(keys) + rnd.choice([0, 2]), 1)
@@ -2507,19 +2529,19 @@ def display_arm(image, tag):
     slot = image.offset(TABLE_VA) + 4 * tag
     arm = TABLE_VA + struct.unpack("<i", image.blob[slot:slot + 4])[0]
     code = image.blob[image.offset(arm):image.offset(arm) + 96]
-    for i in range(len(code) - 7):
+    for i in strict_range(len(code) - 7):
         if code[i] in (0x48, 0x4C) and code[i + 1] == 0x8D and code[i + 2] in (0x15, 0x35):
             target = arm + i + 7 + struct.unpack_from("<i", code, i + 3)[0]
             at = image.offset(target)
             if code[i + 2] == 0x15:
                 length = image.blob[at]
                 tail = image.blob[at + 1 + length:at + 9 + length]
-                text = "".join(chr(c) for c in image.blob[at + 1:at + 1 + length]) + " + raw " + tail.hex()
+                text = "".join(strict_chr(c) for c in image.blob[at + 1:at + 1 + length]) + " + raw " + tail.hex()
                 return arm, "template", target, text
-            for j in range(i + 7, len(code) - 4):
+            for j in strict_range(i + 7, len(code) - 4):
                 if code[j] == 0xBA:
                     length = struct.unpack_from("<I", code, j + 1)[0]
-                    return arm, "static", target, "".join(chr(c) for c in image.blob[at:at + length])
+                    return arm, "static", target, "".join(strict_chr(c) for c in image.blob[at:at + length])
     return arm, "none", 0, ""
 
 
@@ -2647,7 +2669,7 @@ def run_wrap(machine, addr, case):
     sec = SEC if case[4] is not None else 0
     machine.run(WRAP, {RDI: WOUT, RSI: SET, RDX: TIME_AT, RCX: ADDR_AT, R8: case[3], R9: sec})
     cap, head, length = mem.read(SET, 8), mem.read(SET + 0x10, 8), mem.read(SET + 0x18, 8)
-    ring = [mem.read(BUF + ((head + i) % cap) * 8, 8) for i in range(length)]
+    ring = [mem.read(BUF + ((head + i) % cap) * 8, 8) for i in strict_range(length)]
     return (mem.read(WOUT, 2), mem.read(WOUT + 8, 8), mem.read(WOUT + 16, 8)), ring, cap, set(machine.seen)
 
 
@@ -2762,7 +2784,7 @@ def run_front(machine, start, layout, addr, case, key, c1, c2):
     machine.seen = set()
     machine.run(start, {RDI: FOUT, RSI: CTX, RDX: ADDR_AT, RCX: key, R8: case[3]})
     cap, head, length = mem.read(SET, 8), mem.read(SET + 0x10, 8), mem.read(SET + 0x18, 8)
-    ring = [mem.read(BUF + ((head + i) % cap) * 8, 8) for i in range(length)]
+    ring = [mem.read(BUF + ((head + i) % cap) * 8, 8) for i in strict_range(length)]
     got = (mem.read(FOUT, 2), mem.read(FOUT + 8, 8), mem.read(FOUT + 16, 8))
     return got, ring, cap, mem.read(CTX + first, 8), mem.read(CTX + second, 8), calls, set(machine.seen)
 
@@ -3087,7 +3109,7 @@ def main():
     tsv(out / "kinds.tsv", ["tag", "secondary", "fold_ran", "cases"],
         [("%#x" % k[0], k[1], int(k[2]), v) for k, v in sorted(r["kinds"].items())])
     summary = {"entry": "%#x" % ENTRY, "functions": {label: "%#x" % va for va, label in FUNCTIONS + EXTRA_FUNCTIONS}, "cases": r["total"],
-               "tag_counts": {"%#x" % k: v for k, v in sorted(r["tag_counts"].items())}, "cases_where_fold_ran": r["fold_runs"], "callee_cases": r["direct"], "front_cases": {"%#x" % k if isinstance(k, int) else k: v for k, v in r["front"]["tags"].items()}, "lookup_cases": r["lookup"]["total"], "hasher_cases": r["lookup"]["hashes"], "front_layouts": {"%#x" % k: ["%#x" % x for x in v] for k, v in sorted(r["front"]["layouts"].items())}, "wrapper_cases": {"%#x" % k if isinstance(k, int) else k: v for k, v in r["wrap"]["tags"].items()},
+               "tag_counts": {"%#x" % k: v for k, v in sorted(r["tag_counts"].items())}, "cases_where_fold_ran": r["fold_runs"], "callee_cases": r["direct"], "front_cases": {"%#x" % k if strict_isinstance_int(k) else k: v for k, v in r["front"]["tags"].items()}, "lookup_cases": r["lookup"]["total"], "hasher_cases": r["lookup"]["hashes"], "front_layouts": {"%#x" % k: ["%#x" % x for x in v] for k, v in sorted(r["front"]["layouts"].items())}, "wrapper_cases": {"%#x" % k if strict_isinstance_int(k) else k: v for k, v in r["wrap"]["tags"].items()},
                "binary_sha256": SHA256}
     (out / "summary.json").write_text(json.dumps(summary, indent=1, sort_keys=True) + "\n")
     measure = {"cases": r["total"], "negative_controls": r["negative"], "negative_detected": r["found"], "equivalent": len(r["equivalent"])}

@@ -6,6 +6,22 @@ This reader is deliberately not an x86 disassembler. It recognizes only the
 pinned branch, instruction and relocation forms listed here. All addresses are
 linked ELF virtual addresses; end addresses are exclusive. No target is run.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
+
+
+def strict_isinstance_int(value):
+    return isinstance(value, int) and not isinstance(value, bool)
 import argparse
 import csv
 import hashlib
@@ -378,7 +394,7 @@ def relocation_records(data, secs):
     sec = unique_section(secs, '.rela.dyn')
     if sec['type'] != 4 or sec['size'] % 24:
         raise ValueError('unsupported RELA section')
-    for off in range(sec['offset'], sec['offset'] + sec['size'], 24):
+    for off in strict_range(sec['offset'], sec['offset'] + sec['size'], 24):
         slot, info, addend = struct.unpack_from('<QQq', data, off)
         yield slot, info, addend, off, data[off:off + 24]
 
@@ -425,7 +441,7 @@ def switch_targets(data, secs, table, count, owner):
     result = []
     if not 1 <= count <= 256:
         raise ValueError('invalid table count')
-    for i in range(count):
+    for i in strict_range(count):
         entry = table + 4 * i
         raw = raw_at(data, secs, entry, 4)
         dest = table + struct.unpack('<i', raw)[0]
@@ -635,13 +651,13 @@ def collect(data):
         'switch_bound_source_va': hex(0x60c968),
         'switch_bound_literal': sentinel.decode('ascii'),
         'selector_table_lea': selector_lea.hex(),
-        'selector_table_va': hex(selector_table),
+        'selector_table_va': strict_hex(selector_table),
         'formatter_table_lea': fmt_lea.hex(),
         'dispatch_table_lea': dispatch_lea.hex(),
         'selected_index': selected_index,
-        'selected_internal_tag': hex(constants['dispatcher_bias'] + selected_index),
-        'formatter_table_va': hex(fmt_table),
-        'dispatch_table_va': hex(dispatch_table),
+        'selected_internal_tag': strict_hex(constants['dispatcher_bias'] + selected_index),
+        'formatter_table_va': strict_hex(fmt_table),
+        'dispatch_table_va': strict_hex(dispatch_table),
         'limitations': 'Selected static paths only. FDEs are unwind ranges, not complete source boundaries. No target execution, full helper closure, wire decoding, binary equivalence, or component gate is claimed.',
     }
     return functions, bodies, switches, edges, relocations, indirect, literal_rows, constant_rows, summary, exception_sites
@@ -652,8 +668,8 @@ def format_cell(value):
         raise ValueError('format_cell requires exact int/str or None value')
     if value is None:
         return ''
-    if isinstance(value, int):
-        return hex(value)
+    if strict_isinstance_int(value):
+        return strict_hex(value)
     return value
 
 

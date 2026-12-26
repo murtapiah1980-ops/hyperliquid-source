@@ -26,6 +26,10 @@ Every interpreted result is compared with an independent pure-Python
 reconstruction; deliberately wrong reconstructions and corrupted code bytes
 must be caught.  The capture is never executed and no external program runs.
 """
+
+
+def _strict_zip(*iterables):
+    return zip(*iterables, strict=True)
 import argparse
 import hashlib
 import json
@@ -319,7 +323,7 @@ class Rig:
                 slots.append(r.rm[4])
         if len(direct) != 10 or len(slots) != 4:
             raise Reject('entry 0x%x has %d direct and %d slot callees' % (entry, len(direct), len(slots)))
-        return rows, dict(zip(direct[:8], ENTRY_ROLES)), dict(zip(slots, SLOT_ROLES))
+        return rows, dict(zip(direct[:8], ENTRY_ROLES)), dict(_strict_zip(slots, SLOT_ROLES))
 
     def null_roles(self, va):
         rows = base.linear(self.image, va, self.by_start[va]['end'])
@@ -330,7 +334,7 @@ class Rig:
         slots = sorted(set(r.rm[4] for r in rows if r.op == 'callslot'))
         if len(direct) != 4 or len(slots) != 1:
             raise Reject('null matcher 0x%x callee shape differs' % va)
-        return dict(zip(direct, ('peek_error', 'error_at', 'peek_invalid_type', 'fix_position'))), slots[0]
+        return dict(_strict_zip(direct, ('peek_error', 'error_at', 'peek_invalid_type', 'fix_position'))), slots[0]
 
 
 def make_stubs(rig, entry, fam, key, ident, null, payloads, errors):
@@ -710,7 +714,7 @@ def render(result):
             role_rows.append(('0x%x' % entry, 'call', '0x%x' % va, role))
         for va, role in sroles.items():
             role_rows.append(('0x%x' % entry, 'slot', '0x%x' % va, role))
-        for pos, va in zip(('key', 'ident', 'null', 'payload0', 'payload2'), (key, ident, null) + payloads):
+        for pos, va in _strict_zip(('key', 'ident', 'null', 'payload0', 'payload2'), (key, ident, null) + payloads):
             role_rows.append(('0x%x' % entry, 'nested' if pos in ('key', 'ident', 'null') else 'stub',
                               '0x%x' % va, pos))
     for va, name, n in ((0x5efff4, 'ident result tag', 4), (0x5f0004, 'key result tag', 4)):

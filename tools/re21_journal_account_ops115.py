@@ -13,6 +13,18 @@ touch rules, balance borrow/carry rules, journal tags 2/4/7/0xb, the ERC-20 styl
 collision rule and the exact order of side effects before each failure.  Negative controls show that wrong
 reconstructions, corrupted code bytes and out-of-range inputs are detected.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
 import argparse
 import hashlib
 import json
@@ -327,7 +339,7 @@ def m_revert(st, cp, consts):
     st.depth = max(st.depth - 1, 0) if "depth_wrap" not in st.mut else (st.depth - 1) & M64
     spec = st.spec
     if cp[0] <= len(st.logs):
-        for k in range(cp[0], len(st.logs)):
+        for k in strict_range(cp[0], len(st.logs)):
             e = st.logs[k]
             if int.from_bytes(e[0:8], "little"):
                 st.events.append(("topics_free", int.from_bytes(e[8:16], "little"), int.from_bytes(e[0:8], "little") << 5))
@@ -389,15 +401,15 @@ def setup(m, c, consts):
     jptr, lptr = heap.alloc(max(1, c["jcap"]) * ENTRY), heap.alloc(max(1, c["lcap"]) * LOGE)
     if (jptr, lptr) != (c["jptr"], c["lptr"]):
         fail("journal/log buffer placement drifted")
-    for k in range(max(1, c["jcap"]) * ENTRY):
+    for k in strict_range(max(1, c["jcap"]) * ENTRY):
         m.store(jptr + k, 1, JFILL)
-    for k in range(max(1, c["lcap"]) * LOGE):
+    for k in strict_range(max(1, c["lcap"]) * LOGE):
         m.store(lptr + k, 1, LFILL)
     for j, e in enumerate(c["journal"]):
-        for k in range(ENTRY):
+        for k in strict_range(ENTRY):
             m.store(jptr + ENTRY * j + k, 1, e[k])
     for j, e in enumerate(c["logs"]):
-        for k in range(LOGE):
+        for k in strict_range(LOGE):
             m.store(lptr + LOGE * j + k, 1, e[k])
     for name, data in c["inputs"].items():
         m.add_region(INPUT_AT[name], 0x40, data + bytes([0x44]) * (0x40 - len(data)))
@@ -417,7 +429,7 @@ def setup(m, c, consts):
             events.append((label, ln))
             ncap = ev.grow_cap(cap)
             nptr = heap.alloc(size * ncap)
-            for k in range(size * ncap):
+            for k in strict_range(size * ncap):
                 mc.store(nptr + k, 1, mc.load(ptr + k, 1) if k < size * ln else (JFILL if size == ENTRY else LFILL))
             mc.store(base, 8, ncap)
             mc.store(base + 8, 8, nptr)
@@ -430,7 +442,7 @@ def setup(m, c, consts):
             mc.regs[0] = 0
             return
         mc.regs[0] = heap.alloc(size)
-        for k in range(size):
+        for k in strict_range(size):
             mc.store(mc.regs[0] + k, 1, HEAP_FILL)
 
     def boundary(kind):
@@ -452,7 +464,7 @@ def setup(m, c, consts):
         events.append(("bytes_drop", (mc.regs[7] - 0x30 - mc.load(J_AT + 8, 8)) // LOGE, mc.regs[6], mc.regs[2]))
 
     def revert_entry(mc):
-        raw = bytes(mc.load(mc.regs[7] + k, 1) for k in range(ENTRY))
+        raw = bytes(mc.load(mc.regs[7] + k, 1) for k in strict_range(ENTRY))
         events.append(("revert_entry", raw[0], hashlib.sha256(raw).hexdigest()[:12], mc.regs[1] & 0xff))
 
     w = image.word
@@ -489,12 +501,12 @@ def snapshot(m, c, events, blocks):
     w = lambda at: int.from_bytes(jraw[at:at + 8], "little")
     jptr, jlen, lptr, llen = w(0x20), w(0x28), w(8), w(0x10)
     got = {"j": jraw, "events": tuple(events)}
-    got["journal"] = tuple(bytes(m.load(jptr + ENTRY * j + k, 1) for k in range(ENTRY)) for j in range(jlen))
-    got["logs"] = tuple(bytes(m.load(lptr + LOGE * j + k, 1) for k in range(LOGE)) for j in range(llen))
+    got["journal"] = tuple(bytes(m.load(jptr + ENTRY * j + k, 1) for k in strict_range(ENTRY)) for j in strict_range(jlen))
+    got["logs"] = tuple(bytes(m.load(lptr + LOGE * j + k, 1) for k in strict_range(LOGE)) for j in strict_range(llen))
     t = c["table"]
     ctrl = c["ctrl_at"]
-    got["slots"] = tuple((i, bytes(m.load(ctrl - (i + 1) * ACCT + k, 1) for k in range(ACCT))) for i in sorted(t.slots))
-    got["blocks"] = tuple((a, bytes(m.load(a + k, 1) for k in range(len(blocks[a])))) for a in sorted(blocks))
+    got["slots"] = tuple((i, bytes(m.load(ctrl - (i + 1) * ACCT + k, 1) for k in strict_range(ACCT))) for i in sorted(t.slots))
+    got["blocks"] = tuple((a, bytes(m.load(a + k, 1) for k in strict_range(len(blocks[a])))) for a in sorted(blocks))
     got["arcs"] = tuple((p, m.load(p, 8)) for p in sorted(c["arcs"]))
     got["inputs"] = {name: bytes(region(m, INPUT_AT[name])) for name in c["inputs"]}
     got["out"] = bytes(region(m, OUT_AT))
@@ -619,7 +631,7 @@ def make_world(s, shape):
     if n:
         t.mask, t.static, t.ctrl, t.slots = nb - 1, False, bytearray(b"\xff" * (nb + 16)), {}
         t.growth_left = ev.full_cap(t.mask)
-    for _ in range(n):
+    for _ in strict_range(n):
         addr = s.take(20)
         while addr in addrs:
             addr = s.take(20)
@@ -652,7 +664,7 @@ def bucket_of(world, addr):
 
 def rand_journal(s, n, tags):
     out = []
-    for _ in range(n):
+    for _ in strict_range(n):
         e = bytearray(s.take(ENTRY))
         e[0] = s.pick(tags)
         out.append(bytes(e))
@@ -661,7 +673,7 @@ def rand_journal(s, n, tags):
 
 def rand_logs(s, n):
     out = []
-    for _ in range(n):
+    for _ in strict_range(n):
         e = bytearray(s.take(LOGE))
         e[0:8] = le(s.pick((0, 1, 3, 4, 7)), 8)
         e[8:16] = le(0x7d00_2000_0000 + 0x100 * s.below(64), 8)
@@ -806,7 +818,7 @@ CASE_PLAN = (("transfer", case_transfer, 3700), ("create", case_create, 2600), (
 def all_cases():
     for fn, maker, count in CASE_PLAN:
         s = Stream(f"journal-{fn}")
-        for _ in range(count):
+        for _ in strict_range(count):
             yield finish(maker(s))
 
 
@@ -949,8 +961,8 @@ def static_evidence(image):
            "journaled_state": {"logs_vec": "0x0 {cap, ptr, len+0x10}, entry 0x50", "journal_vec": "0x18 {cap, ptr+0x20, len+0x28}, entry 0x58",
                                "checkpoint_min": "0x40", "account_map": "0xc8 {ctrl, mask, growth, items+0xe0, key+0xe8}",
                                "depth": "0x118", "flag": "0x124", "spec": "0x126", "bucket": ACCT},
-           "account_bucket": {"address": "0x00..0x14", "balance": hex(B_BAL), "code_hash": hex(B_HASH), "nonce": hex(B_NONCE),
-                              "code_arc": hex(B_ARC), "status": hex(B_STATUS)},
+           "account_bucket": {"address": "0x00..0x14", "balance": strict_hex(B_BAL), "code_hash": strict_hex(B_HASH), "nonce": strict_hex(B_NONCE),
+                              "code_arc": strict_hex(B_ARC), "status": strict_hex(B_STATUS)},
            "journal_tags": {"touch": 2, "balance_transfer": 4, "account_created": 7, "code_change": 0xb, "stop": 0xc},
            "log_constants": {"topic0": CONSTS["topic0"].hex(), "sender16": CONSTS["sender16"].hex(),
                              "sender_imm": CONSTS["sender_imm"].hex(), "empty_code_hash": CONSTS["empty_hash"].hex()}}

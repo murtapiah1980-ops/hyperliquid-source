@@ -18,6 +18,10 @@ small concrete x86-64 evaluator (no external programs, the binary is never execu
 case with one pure-Python EVM reconstruction.  Negative controls show that wrong reconstructions,
 corrupted handler bytes and bad inputs are detected.
 """
+
+
+def _strict_zip(*iterables):
+    return zip(*iterables, strict=True)
 import argparse
 import hashlib
 import json
@@ -544,7 +548,7 @@ def run_case(m, image, c, entry):
     base.put(tab, T_EXPBYTE, 8, c["per_byte"])
     stk = m.add_region(STK_AT, 32 * cap, stk0)
     before = {"int": bytes(it), "host": bytes(host), "tab": bytes(tab)}
-    for k, v in zip(SAVED_REGS, SAVED):
+    for k, v in _strict_zip(SAVED_REGS, SAVED):
         m.regs[k] = v
     m.regs[7], m.regs[6] = INT_AT, HOST_AT
     got = {"stk0": stk0, "before": before}

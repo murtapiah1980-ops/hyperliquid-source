@@ -20,6 +20,10 @@ The tool runs the real machine code with the concrete x86-64 evaluator of tools/
 comparison 0x159fca0 is real code; imports and the other callees are stubs that scramble caller-saved registers) and compares
 every case with the pure-Python `model()` including the call trace.  The binary is never executed.
 """
+
+
+def _strict_zip(*iterables):
+    return zip(*iterables, strict=True)
 import argparse
 import hashlib
 import json
@@ -339,7 +343,7 @@ def run_case(m, c):
     m.add_region(NAME_AT, REGION, c["path"])
     m.add_region(PATH_AT, REGION, c["path"])
     m.add_region(NORM_AT, REGION, c["norm"])
-    for k, v in zip(SAVED_REGS, SAVED):
+    for k, v in _strict_zip(SAVED_REGS, SAVED):
         m.regs[k] = v
     m.regs[7], m.regs[6], m.regs[2] = NAME_AT, len(c["path"]), 0x64767a8
     # the eq_ignore_ascii_case call is real code: trace it

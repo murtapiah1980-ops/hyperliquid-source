@@ -19,6 +19,18 @@ or sentinel site fails verification rather than
 silently rewriting the packet.
 """
 
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
+
 import hashlib
 import json
 import re
@@ -68,7 +80,7 @@ def sections(data):
         if e_shstrndx == 0xffff:
             e_shstrndx = _sh0_link
     raw = []
-    for i in range(e_shnum):
+    for i in strict_range(e_shnum):
         off = e_shoff + i * e_shentsize
         name, typ, flags, addr, offset, size = struct.unpack_from(
             '<IIQQQQ', data, off)
@@ -119,8 +131,8 @@ def body_record(data, start, end, want_sha, extents):
         if section['address'] <= start < (section['address']
                                           + section['size']):
             offset = section['offset'] + (start - section['address'])
-    return {'start': hex(start), 'end': hex(end),
-            'file_offset': hex(offset), 'bytes': end - start,
+    return {'start': strict_hex(start), 'end': strict_hex(end),
+            'file_offset': strict_hex(offset), 'bytes': end - start,
             'sha256': digest}
 
 
@@ -159,7 +171,7 @@ def exports(role):
     start, end = OWNERS[role]
     text = subprocess.run(
         ['objdump', '-d', '-M', 'intel', '--no-show-raw-insn',
-         '--start-address', hex(start), '--stop-address', hex(end),
+         '--start-address', strict_hex(start), '--stop-address', strict_hex(end),
          str(TARGET)], check=True, capture_output=True,
         text=True).stdout
     return text.replace(str(TARGET), SNAPSHOT, 1)
@@ -167,8 +179,8 @@ def exports(role):
 
 def disasm_rows(start, end):
     text = subprocess.run(
-        ['objdump', '-d', '--start-address', hex(start),
-         '--stop-address', hex(end), str(TARGET)],
+        ['objdump', '-d', '--start-address', strict_hex(start),
+         '--stop-address', strict_hex(end), str(TARGET)],
         check=True, capture_output=True, text=True).stdout
     rows = []
     pat = re.compile(r'^\s+([0-9a-f]+):\t((?:[0-9a-f]{2} )+)\s*'
@@ -187,7 +199,7 @@ def relocations(data):
     for sec in sections(data):
         if sec['type'] != 4:  # SHT_RELA
             continue
-        for i in range(sec['size'] // 24):
+        for i in strict_range(sec['size'] // 24):
             off = sec['offset'] + i * 24
             r_off, r_info, r_add = struct.unpack_from(
                 '<QQq', data, off)
@@ -204,7 +216,7 @@ def dynsym_names(data):
         return {}
     strtab = data[strs['offset']:strs['offset'] + strs['size']]
     names = {}
-    for i in range(sym['size'] // 24):
+    for i in strict_range(sym['size'] // 24):
         off = sym['offset'] + i * 24
         name_idx = struct.unpack_from('<I', data, off)[0]
         if name_idx:
@@ -247,13 +259,13 @@ def resolve_slots(data):
         check(len(entries) == 1, f'slot {slot:#x} rela count drift')
         typ, sym_idx, add = entries[0]
         if typ == 8:
-            got = ('relative', hex(add))
+            got = ('relative', strict_hex(add))
         elif typ == 6:
             got = ('glob_dat', names.get(sym_idx, '').split('@')[0])
         else:
-            got = (f'type{typ}', hex(add))
+            got = (f'type{typ}', strict_hex(add))
         check(got == want, f'slot {slot:#x} resolution drift: {got}')
-        records[hex(slot)] = {'kind': got[0], 'value': got[1]}
+        records[strict_hex(slot)] = {'kind': got[0], 'value': got[1]}
     return records
 
 
@@ -273,7 +285,7 @@ def rel32_census(data, targets, extents):
                + text_sec['size']]
     wanted = set(targets.values())
     found = {t: [] for t in wanted}
-    for i in range(len(raw) - 5):
+    for i in strict_range(len(raw) - 5):
         op = raw[i]
         if op == 0xE8 or op == 0xE9:
             rel = struct.unpack_from('<i', raw, i + 1)[0]
@@ -283,8 +295,8 @@ def rel32_census(data, targets, extents):
                     (base + i, 'call' if op == 0xE8 else 'jmp'))
     out = {}
     for role, va in targets.items():
-        out[role] = [{'site': hex(s), 'kind': k,
-                      'in_body': hex(body_start_of(extents, s))}
+        out[role] = [{'site': strict_hex(s), 'kind': k,
+                      'in_body': strict_hex(body_start_of(extents, s))}
                      for (s, k) in sorted(found[va])]
     return out
 
@@ -297,7 +309,7 @@ def rela_refs(data, targets):
         for off, entries in rela.items():
             for (typ, _sym, add) in entries:
                 if add == va:
-                    hits.append({'slot': hex(off), 'type': typ})
+                    hits.append({'slot': strict_hex(off), 'type': typ})
         out[role] = sorted(hits, key=lambda h: h['slot'])
     return out
 
@@ -321,7 +333,7 @@ def stored_ptr_refs(data, targets):
                 if j < 0:
                     break
                 out[role].append(
-                    hex(sec['address'] + j))
+                    strict_hex(sec['address'] + j))
                 i = j + 1
     return out
 
@@ -355,7 +367,7 @@ def locations_record(data):
                         continue
                     line, col = struct.unpack_from(
                         '<II', read(cand + 16, data, 8))
-                    found[hex(cand)] = (hex(cand), path, line, col)
+                    found[strict_hex(cand)] = (strict_hex(cand), path, line, col)
         got = sorted(found.values())
         want = sorted(expected)
         check(got == want,
@@ -380,7 +392,7 @@ def movabs_sites(data):
             j = raw.find(pat, i)
             if j < 0:
                 break
-            sites.append(hex(start + j))
+            sites.append(strict_hex(start + j))
             i = j + 1
         check(sites == want,
               f'sentinel sites drift for {role}: {sites}')
@@ -700,8 +712,8 @@ def analyze(data):
         'rela_refs': rrefs,
         'stored_ptr_refs': srefs,
         'sentinel_sites': movabs_sites(data),
-        'pins': {hex(va): want for va, want in PINS.items()},
-        'messages': {hex(va): text for va, text
+        'pins': {strict_hex(va): want for va, want in PINS.items()},
+        'messages': {strict_hex(va): text for va, text
                      in MESSAGES.items()},
         'findings': FINDINGS,
         'open_edges': OPEN_EDGES,

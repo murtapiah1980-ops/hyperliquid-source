@@ -36,6 +36,12 @@ out-of-range inputs must all be caught.
 Only the standard library, the repository's shared ELF/unwind parsers and the
 merged margin-identifier tool are used.  The capture is never executed.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
 import argparse
 import hashlib
 import json
@@ -204,7 +210,7 @@ class Recorder:
 
     def _visit(self, kind, m, args):
         out, ptr, ln = args[:3]
-        text = bytes(m.load(ptr + k, 1) for k in range(ln))
+        text = bytes(m.load(ptr + k, 1) for k in strict_range(ln))
         self.events.append((kind, text))
         tag = classify(text)
         if self.form == 'tagged':
@@ -284,7 +290,7 @@ def text_inputs():
     add(b'')
     for n in NAMES:
         add(n)
-        for k in range(len(n) + 1):
+        for k in strict_range(len(n) + 1):
             add(n[:k])
         add(n + b'x')
         add(n + b'\0')
@@ -292,7 +298,7 @@ def text_inputs():
         add(n.upper())
         add(n.capitalize())
         add(n[:-1] + b'\xff')
-        for pos in range(len(n)):
+        for pos in strict_range(len(n)):
             for v in MUTATION_BYTES:
                 add(n[:pos] + bytes([v]) + n[pos + 1:])
             add(n[:pos] + bytes([n[pos] ^ 0x20]) + n[pos + 1:])
@@ -459,14 +465,14 @@ def int_tables(image, rows, entries):
     targets = dict(entries)
     for tag in (1, 4):
         start = next(i for i, r in enumerate(rows) if r.va == targets[tag])
-        stop = next(i for i in range(start, len(rows)) if rows[i].op == 'jmpind')
+        stop = next(i for i in strict_range(start, len(rows)) if rows[i].op == 'jmpind')
         window = rows[start:stop + 1]
         lea = next(q for q in reversed(window) if q.op == 'lea' and q.rm[5])
         cmp_ = next(q for q in window if q.op == 'cmp' and q.ext == 'imm')
         ja = next(q for q in window if q.op == 'ja')
         table = lea.rm[4]
         ops = []
-        for k in range(cmp_.imm + 1):
+        for k in strict_range(cmp_.imm + 1):
             off = base.sx(struct.unpack('<I', image.read(table + 4 * k, 4))[0], 32)
             ins = decode(image, table + off)
             if ins.op != 'mov' or ins.ext != 'imm':
@@ -608,7 +614,7 @@ def build(data, sample_rows=4800):
         for tag, target in entries:
             table_rows.append(('0x%x' % entry, '0x%x' % table, tag, '0x%x' % target, ARMS.get(tag, 'invalid_type')))
         for tag, (itable, bound, ops, bad) in sorted(int_tables(image, rows, entries).items()):
-            if ops != list(range(OK_MAX + 1)) or bound != OK_MAX:
+            if ops != list(strict_range(OK_MAX + 1)) or bound != OK_MAX:
                 raise Reject('int table of 0x%x is not the identity on 0..3' % entry)
             int_rows.append(('0x%x' % entry, ARMS[tag], '0x%x' % itable, bound, ','.join(str(o) for o in ops),
                              '0x%x' % bad))

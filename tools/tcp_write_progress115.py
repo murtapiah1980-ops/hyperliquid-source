@@ -1,4 +1,10 @@
 """Bounded #115 write-progress reconstruction: static original, own Rust only."""
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
 from pathlib import Path
 import hashlib, itertools, json, subprocess, time, struct
 import evm_amount_scale as engine
@@ -36,7 +42,7 @@ def native_record(D):
     def exact(pc, h):
         b = bytes.fromhex(h)
         require(im.read(pc, len(b)) == b, 'Native binding changed')
-        return {'va': hex(pc), 'bytes': h}
+        return {'va': strict_hex(pc), 'bytes': h}
     checks = [exact(pc, h) for pc, h in [(45592464, 'f048014a10'), (45592584, '4829d1'), (45592593, '4801d0'), (45592626, '41c6042403'), (45592669, '41c6042401')]]
     branches = []
     for pc, size, target in [(45592515, 6, 45592652), (45592546, 2, 45592617), (45592587, 6, 45593475), (45592613, 2, 45592512), (45592624, 2, 45592639)]:
@@ -44,7 +50,7 @@ def native_record(D):
         width = 4 if size == 6 else 1
         actual = pc + size + int.from_bytes(b[-width:], 'little', signed=True)
         require(actual == target, 'Native binding changed')
-        branches.append(dict(va=hex(pc), bytes=b.hex(), target=hex(target)))
+        branches.append(dict(va=strict_hex(pc), bytes=b.hex(), target=strict_hex(target)))
     tables = []
     for pc, targets in [(45592325, [45592341, 45593559, 45593544, 45592399]), (45592416, [45592432, 45593574, 45593589, 45593370])]:
         b = im.read(pc, 7)
@@ -53,7 +59,7 @@ def native_record(D):
         raw = im.read(va, 16)
         actual = [va + struct.unpack_from('<i', raw, i * 4)[0] for i in range(4)]
         require(actual == targets, 'Native binding changed')
-        tables.append(dict(lea=hex(pc), table=hex(va), raw=raw.hex(), targets=[hex(t) for t in targets]))
+        tables.append(dict(lea=strict_hex(pc), table=strict_hex(va), raw=raw.hex(), targets=[strict_hex(t) for t in targets]))
     from capstone import Cs, CS_ARCH_X86, CS_MODE_64
     cs = Cs(CS_ARCH_X86, CS_MODE_64)
     resume = list(cs.disasm(im.read(45593370, 12), 45593370))
@@ -62,7 +68,7 @@ def native_record(D):
     for pc, target in [(45592538, 97385616), (45592642, 44050128)]:
         b = im.read(pc, 5)
         require(b[0] == 232 and pc + 5 + int.from_bytes(b[1:], 'little', signed=True) == target, 'Native binding changed')
-        calls.append(dict(va=hex(pc), bytes=b.hex(), target=hex(target)))
+        calls.append(dict(va=strict_hex(pc), bytes=b.hex(), target=strict_hex(target)))
     _, ro, rs = im.section('.rela.dyn')
     _, so, ss = im.section('.dynsym')
     _, st, sts = im.section('.dynstr')
@@ -80,7 +86,7 @@ def native_record(D):
         end = D.find(b'\x00', st + nameoff, st + sts)
         require(end >= 0, 'Native binding changed')
         name = D[st + nameoff:end].decode('ascii')
-        imports.append(dict(va=hex(pc), slot=hex(slot), relocation_type=6, symbol=name, addend=addend))
+        imports.append(dict(va=strict_hex(pc), slot=strict_hex(slot), relocation_type=6, symbol=name, addend=addend))
     require([i['symbol'] for i in imports] == ['send', '__errno_location'], 'Native binding changed')
     record = dict(target_sha256=hashlib.sha256(D).hexdigest(), checks=checks, branches=branches, tables=tables, calls=calls, imports=imports, resume_dump=[f'{i.address:x}: {i.bytes.hex()} {i.mnemonic} {i.op_str}' for i in resume], limit='Conditional raw helper outputs only; send/readiness/CAS behavior, error conversion, alias interference and scheduler remain unclosed. Shared owner with PR2068 and2117 retained as context, not claimed as newly recovered whole function.')
     return record
@@ -225,15 +231,15 @@ def verify(rustc,output):
         require(rejected,'Changed captured target accepted')
         changed=NativeStep(bytes(patched),strict=False).step(*args);expected=native.step(*args)
         require(changed!=expected,'Native immediate counterexample inactive')
-        counterexamples.append(dict(name=name,va=hex(va),inputs=list(args),expected=expected,changed=changed,rejected=True))
+        counterexamples.append(dict(name=name,va=strict_hex(va),inputs=list(args),expected=expected,changed=changed,rejected=True))
     owners=[];_,frames=eh_frame_records(data);image=engine.Image(data)
     for va in [0x2b7a290,0x5cdfc90]:
         f=[x for x in frames if x['start']==va][0];raw=image.read(va,f['end']-va)
         from capstone import Cs,CS_ARCH_X86,CS_MODE_64
         rows=list(Cs(CS_ARCH_X86,CS_MODE_64).disasm(raw,va));require(sum(i.size for i in rows)==len(raw),'Incomplete original export')
-        raw_frames={kind:dict(va=hex(f[kind]),bytes_hex=image.read(f[kind],int.from_bytes(image.read(f[kind],4),'little')+4).hex()) for kind in ('fde','cie')}
-        owners.append(dict(frames=raw_frames,start=hex(va),end=hex(f['end']),fde=hex(f['fde']),cie=hex(f['cie']),bytes=len(raw),instructions=len(rows),sha256=hashlib.sha256(raw).hexdigest()))
-        (output/(hex(va)+'.capstone.txt')).write_text('\n'.join(f'{i.address:x}: {i.bytes.hex()} {i.mnemonic} {i.op_str}' for i in rows)+'\n',encoding='utf8')
+        raw_frames={kind:dict(va=strict_hex(f[kind]),bytes_hex=image.read(f[kind],int.from_bytes(image.read(f[kind],4),'little')+4).hex()) for kind in ('fde','cie')}
+        owners.append(dict(frames=raw_frames,start=strict_hex(va),end=strict_hex(f['end']),fde=strict_hex(f['fde']),cie=strict_hex(f['cie']),bytes=len(raw),instructions=len(rows),sha256=hashlib.sha256(raw).hexdigest()))
+        (output/(strict_hex(va)+'.capstone.txt')).write_text('\n'.join(f'{i.address:x}: {i.bytes.hex()} {i.mnemonic} {i.op_str}' for i in rows)+'\n',encoding='utf8')
     result=dict(target_sha256=SHA256,native=record,owners=owners,cases=count,mismatches=0,source_sha256={name:hashlib.sha256((CRATE/name).read_bytes()).hexdigest() for name in ['Cargo.toml','Cargo.lock','src/lib.rs']},checker_sha256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),compiler_version=version,compiler_sha256=hashlib.sha256(rustc.read_bytes()).hexdigest(),flags=flags,own_body_sha256=hashlib.sha256(body).hexdigest(),own_body_bytes=len(body),own_instruction_count=len(ins),repeated_objects_equal=True,compiled_source_controls=controls,native_operand_controls=counterexamples,captured_binary_executed=False,target_code_identity_measured=False,limits='Conditional single raw-helper transition and separate wrapping charge only. Unknown helper readiness/retry/CAS, scheduling, cancellation, error transformation, alias preservation, full future ABI and network delivery. Synthetic probe layout is not native ABI. Shared owner is contextual, not whole-function implementation credit.')
     (output/'rust-validation.json').write_text(json.dumps(result,indent=2)+'\n',encoding='utf8')
     (output/'own-rust.capstone.txt').write_text('\n'.join(f'{i.address-0x100000:x}: {i.bytes.hex()} {i.mnemonic} {i.op_str}' for i in ins)+'\n',encoding='utf8')

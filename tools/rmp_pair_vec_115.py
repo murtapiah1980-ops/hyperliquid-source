@@ -14,6 +14,18 @@ sdallocx are contract stubs. It compares the written bytes, the Vec<u8> capacity
 event list (hdr/str/element calls with compound state, growth steps, buffer allocation and release). The binary is
 never executed.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_bin(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_bin() refuses bool packet integers")
+    return bin(value)
 import itertools
 import argparse
 import hashlib
@@ -81,7 +93,7 @@ class Image:
                        if s["type"] != 8 and s["address"] and s["size"]]
         rela = next(s for s in self.secs if s["name"] == ".rela.dyn")
         self.relative, self.imports = {}, {}
-        for pos in range(rela["offset"], rela["offset"] + rela["size"], 24):
+        for pos in strict_range(rela["offset"], rela["offset"] + rela["size"], 24):
             where, info, addend = struct.unpack_from("<QQq", data, pos)
             if info & 0xffffffff == 8:
                 self.relative[where] = addend & M64
@@ -428,7 +440,7 @@ class Machine:
     def flags_logic(self, res, size):
         res &= (1 << size) - 1
         self.zf, self.sf, self.cf, self.of = res == 0, bool(res >> (size - 1)), False, False
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0
         return res
 
     def flags_add(self, a, b, size):
@@ -438,7 +450,7 @@ class Machine:
         hb = size - 1
         self.of = (a >> hb) == (b >> hb) and (res >> hb) != (a >> hb)
         self.zf, self.sf = res == 0, bool(res >> (size - 1))
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0
         return res
 
     def flags_adc(self, a, b, size):
@@ -448,7 +460,7 @@ class Machine:
         hb = size - 1
         self.of = ((a >> hb) & 1) == ((b >> hb) & 1) and (res >> hb) != ((a >> hb) & 1)
         self.zf, self.sf = res == 0, bool(res >> hb)
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0
         return res
 
     def flags_sbb(self, a, b, size):
@@ -458,7 +470,7 @@ class Machine:
         hb = size - 1
         self.of = ((a >> hb) & 1) != ((b >> hb) & 1) and (res >> hb) != ((a >> hb) & 1)
         self.zf, self.sf = res == 0, bool(res >> hb)
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0
         return res
 
     def flags_sub(self, a, b, size):
@@ -467,7 +479,7 @@ class Machine:
         hb = size - 1
         self.of = (a >> hb) != (b >> hb) and (res >> hb) != (a >> hb)
         self.zf, self.sf = res == 0, bool(res >> (size - 1))
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0
         return res
 
     def cond(self, code, va):
@@ -1270,7 +1282,7 @@ def m_vec(c, ctx, outer):
         if ctx.fallible():
             return fail_rec()
         outer.push(mp_array(n, mut))
-        for i in range(count):
+        for i in strict_range(count):
             ctx.ev.append(("pair-b", i * STRIDE))
             if ctx.fallible():
                 return (c["errw"], FAULT[0], FAULT[1])
@@ -1284,7 +1296,7 @@ def m_vec(c, ctx, outer):
     comp = Vec(HEAP_SIZE, b"", ctx.ev, mut)
     cfg = config_word(c["cfg"], mut)
     done = 0
-    for i in range(count):
+    for i in strict_range(count):
         ctx.ev.append(("pair-a", i * STRIDE, done, len(comp.data), cfg))
         if ctx.fallible():
             ctx.ev.append(("free", comp.cap))
@@ -1445,7 +1457,7 @@ def run_case(m, c):
         vbase = VEC_AT
     m.add_region(BUF_AT, BUF_SIZE, c["prefix"] + bytes(BUF_SIZE - len(c["prefix"])))
     m.add_region(HEAP_AT, HEAP_SIZE)
-    for k in range(GROW_SLOTS):
+    for k in strict_range(GROW_SLOTS):
         m.add_region(GROW_AT + k * GROW_SLOT, GROW_SLOT)
     out = m.add_region(OUT_AT, 0x18, b"\x5a" * 0x18)
     recs, pool = [], bytearray()
@@ -1562,7 +1574,7 @@ def make_case(stream, role, k):
         if cnt is None:
             c["n"] = wrap_len(1 + stream.below(3), k)
             cnt = iterations(c["n"])
-        c["elems"] = [(gen_field(stream), gen_field(stream)) for _ in range(cnt if cnt < 1000 else 4)]
+        c["elems"] = [(gen_field(stream), gen_field(stream)) for _ in strict_range(cnt if cnt < 1000 else 4)]
         total = 12 + sum(len(f or b"") + 6 for e in c["elems"] for f in e) + 6 * (cnt if cnt < 1000 else 4) + 8
     else:
         c["fields"] = (gen_field(stream), gen_field(stream))
@@ -1590,7 +1602,7 @@ def all_cases(facts, per_role=None):
     per = per_role or PER_ROLE
     for role in ("vec", "pair-b", "pair-a"):
         stream = Stream(f"rmp-pair-vec/{role}")
-        for k in range(per[role]):
+        for k in strict_range(per[role]):
             c = attach(make_case(stream, role, k), facts)
             if c.get("trunc"):
                 c["fault"] = stream.below(3)

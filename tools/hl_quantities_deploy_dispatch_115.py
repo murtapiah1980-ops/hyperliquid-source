@@ -8,6 +8,30 @@ mutations of every executed instruction as negative controls. The interpreter se
     python3 tools/hl_quantities_deploy_dispatch_115.py --out research/work-items/RE-009-quantities-deploy-dispatch-115
 """
 
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
+
+
+def strict_bin(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_bin() refuses bool packet integers")
+    return bin(value)
+
+
+def strict_abs(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_abs() refuses bool packet integers")
+    return abs(value)
+
 import bisect
 import hashlib
 import math
@@ -101,7 +125,7 @@ class Image:
         """Yield (slot, type, addend, symbol index) for .rela.dyn."""
         _require_fields('struct')
         rela = self.named[".rela.dyn"]
-        for at in range(rela["offset"], rela["offset"] + rela["size"], 24):
+        for at in strict_range(rela["offset"], rela["offset"] + rela["size"], 24):
             slot, info, addend = struct.unpack_from("<QQq", self.blob, at)
             yield slot, info & 0xFFFFFFFF, addend, info >> 32
 
@@ -809,7 +833,7 @@ class Machine:
     def read_code(self, va, count):
         offset = self.image.offset(va)
         data = bytearray(self.image.blob[offset:offset + count])
-        for index in range(count):
+        for index in strict_range(count):
             if va + index in self.patches:
                 data[index] = self.patches[va + index]
         return data
@@ -862,7 +886,7 @@ class Machine:
         self.cf = self.of = False
         self.zf = result & MASK[width] == 0
         self.sf = bool(result & SIGN[width])
-        self.pf = bin(result & 0xFF).count("1") % 2 == 0
+        self.pf = strict_bin(result & 0xFF).count("1") % 2 == 0
 
     def add_sub(self, left, right, carry, width, subtract):
         _require_fields('MASK', 'SIGN')
@@ -878,7 +902,7 @@ class Machine:
             self.of = bool(~(left ^ right) & (left ^ result) & SIGN[width])
         self.zf = result == 0
         self.sf = bool(result & SIGN[width])
-        self.pf = bin(result & 0xFF).count("1") % 2 == 0
+        self.pf = strict_bin(result & 0xFF).count("1") % 2 == 0
         return result
 
     def push(self, value, width=8):
@@ -1076,7 +1100,7 @@ class Machine:
             # extends into an r64 destination.
             crc = self.get(row.a, 4)
             source = self.get(row.b, row.cc)
-            for index in range(row.cc):
+            for index in strict_range(row.cc):
                 crc ^= source >> (8 * index) & 0xFF
                 for _ in range(8):
                     crc = (crc >> 1) ^ (0x82F63B78 if crc & 1 else 0)
@@ -1216,7 +1240,7 @@ class Machine:
                 self.put(row.a, width, value)
                 self.zf = value == 0
                 self.sf = bool(value & SIGN[width])
-                self.pf = bin(value & 0xFF).count("1") % 2 == 0
+                self.pf = strict_bin(value & 0xFF).count("1") % 2 == 0
                 if count == 1:
                     self.of = bool(high & SIGN[width]) != bool(value & SIGN[width])
             else:  # a zero count still clears the upper half of a 32-bit register
@@ -1390,7 +1414,7 @@ class Machine:
                 size = {"punpckhbw": 1, "punpckhwd": 2, "punpckhdq": 4}[op]
                 count = 8 // size
                 lanes = []
-                for index in range(count):
+                for index in strict_range(count):
                     shift = 64 + 8 * size * index
                     lanes.append((left_vec >> shift) & MASK[size])
                     lanes.append((right_vec >> shift) & MASK[size])
@@ -1405,7 +1429,7 @@ class Machine:
                 high = (1 << (8 * dst_size - 1)) - 1 if op != "packuswb" else 255
                 lanes = []
                 for value in (left_vec, right_vec):
-                    for index in range(16 // src_size):
+                    for index in strict_range(16 // src_size):
                         lane = (value >> (8 * src_size * index)) & MASK[src_size]
                         if lane & SIGN[src_size]:
                             lane -= 1 << (8 * src_size)
@@ -1431,7 +1455,7 @@ class Machine:
                          "pcmpgtd": 4}[op]
                 bits = 8 * size
                 lanes = 0
-                for at in range(0, 128, bits):
+                for at in strict_range(0, 128, bits):
                     lv = (left_vec >> at) & MASK[size]
                     rv = (right_vec >> at) & MASK[size]
                     if op == "pcmpeqw":
@@ -1477,7 +1501,7 @@ class Machine:
         elif op in ("pcmpeqb", "pcmpeqd"):
             size = 1 if op == "pcmpeqb" else 4
             left, right = self.xmm[row.a[1]].to_bytes(16, "little"), self.vector(row.b).to_bytes(16, "little")
-            lanes = (b"\xff" * size if left[at:at + size] == right[at:at + size] else bytes(size) for at in range(0, 16, size))
+            lanes = (b"\xff" * size if left[at:at + size] == right[at:at + size] else bytes(size) for at in strict_range(0, 16, size))
             self.xmm[row.a[1]] = int.from_bytes(b"".join(lanes), "little")
         elif op == "pmovmskb":
             data = self.xmm[row.b[1]].to_bytes(16, "little")
@@ -1497,7 +1521,7 @@ class Machine:
             source = self.get(row.b, row.width)
             self.cf = self.of = self.sf = self.pf = self.af = False
             self.zf = source == 0
-            self.put(row.a, row.width, bin(source).count("1"))
+            self.put(row.a, row.width, strict_bin(source).count("1"))
         elif op == "movhps":
             self.xmm[row.a[1]] = (self.xmm[row.a[1]] & MASK[8]) | self.get(row.b, 8) << 64
         elif op == "movlhps":
@@ -1729,7 +1753,7 @@ class Env:
         """A 0x70-byte result block: tag OK with `payload` at +8, or an error tag when the case fails this call."""
         _require_fields('ERR_TAGS', 'RESULT_SIZE')
         rnd, number = self.rng(name)
-        block = bytearray(rnd.getrandbits(8) for _ in range(RESULT_SIZE))
+        block = bytearray(rnd.getrandbits(8) for _ in strict_range(RESULT_SIZE))
         if "%s:%d" % (name, number) in self.case["fail"]:
             tag = rnd.choice(ERR_TAGS)
         else:
@@ -1806,7 +1830,7 @@ class Env:
         self.log.append(("vec_of", dex, first, third))
         count = rnd.choice([0, 0, 1, 2, 3, 5])
         cap = count + rnd.choice([0, 0, 1, 4])
-        elems = [rnd.getrandbits(64) for _ in range(count)]
+        elems = [rnd.getrandbits(64) for _ in strict_range(count)]
         self.mem.put_bytes(VECS, b"".join(e.to_bytes(8, "little") for e in elems))
         return cap, VECS, count
 
@@ -2094,7 +2118,7 @@ def dispatch_model(env, out, state, action, image):
             elif flagged:
                 mem.put_bytes(dex + 0x468, b"\x02")
                 vcap, vptr, vlen = env.vec_of(dex, 0, u(mem, dex + 0x10))
-                for position in range(vlen):
+                for position in strict_range(vlen):
                     env.per_elem(state, u(mem, vptr + 8 * position))
                 if vcap:
                     env.dealloc(vptr, vcap * 8, 0)
@@ -2229,14 +2253,14 @@ def build(mem, case):
     members = case["set_len"]
     mem.put_bytes(STATE + 0x968, struct.pack("<QQQ", 0, SETENT, members))
     mem.put_bytes(STATE + 0x9A0, struct.pack("<QQ", rnd.getrandbits(64), rnd.getrandbits(64)))
-    for slot in range(members):
+    for slot in strict_range(members):
         mem.put_bytes(SETENT + 0x60 * slot, bytes(rnd.getrandbits(8) for _ in range(0x60)))
         mem.put_bytes(SETENT + 0x60 * slot + 0x48, pieces["C"] if rnd.random() < 0.35 else bytes(rnd.getrandbits(8) for _ in range(20)))
     mem.put_bytes(SETSLOT - 8, struct.pack("<Q", rnd.randrange(members + 1)))
     capacity = rnd.choice([1, 2, 4, 5])
     length = rnd.randrange(capacity + 1)
     mem.put_bytes(DEQUE, struct.pack("<QQQQ", capacity, RING, rnd.randrange(capacity), length))
-    for slot in range(capacity):
+    for slot in strict_range(capacity):
         record = bytearray(rnd.getrandbits(8) for _ in range(0xA8))
         record[0x78:0x8C] = pieces["C"] if rnd.random() < 0.7 else bytes(rnd.getrandbits(8) for _ in range(20))
         record[0x8C:0xA0] = pieces["D"] if rnd.random() < 0.7 else bytes(rnd.getrandbits(8) for _ in range(20))
@@ -2251,7 +2275,7 @@ def build(mem, case):
 def make_search_case(rnd, number):
     _require_fields('M64')
     size = rnd.choice([1, 1, 1, 2, 3, 4])
-    needle = bytes(rnd.choice(b"abc:\xc3\xa9") for _ in range(size))
+    needle = bytes(rnd.choice(b"abc:\xc3\xa9") for _ in strict_range(size))
     alphabet = bytes(set(needle)) + rnd.choice([b"a", b"ab", b"\x00\xff", bytes(range(32, 40))])
     hlen = rnd.choice([0, 1, 3, 7, 8, 15, 16, 17, 31, 32, 33, 47, 48, 63, 64, 100, 255, 256, 257, 288, rnd.randrange(130), rnd.randrange(289)])
     haystack = bytes(rnd.choice(alphabet) for _ in range(0x120))
@@ -2515,7 +2539,7 @@ def mutant_list(image, executed):
                 found.append((row.va, row.imm_at, raw[row.imm_at] ^ 1, "immediate-low-byte", name))
                 continue
             for operand in (row.a, row.b):
-                if isinstance(operand, tuple) and operand and operand[0] == "m" and operand[1] is not None and 0x08 <= abs(operand[4]) < 0x7F:
+                if isinstance(operand, tuple) and operand and operand[0] == "m" and operand[1] is not None and 0x08 <= strict_abs(operand[4]) < 0x7F:
                     spots = [i for i, v in enumerate(raw) if v == operand[4] & 0xFF]
                     if len(spots) == 1:
                         found.append((row.va, spots[0], raw[spots[0]] ^ 1, "displacement-low-byte", name))
@@ -2570,7 +2594,7 @@ def evidence(image, out):
         rnd = random.Random(SEEDS[kind])
         machine = Machine(image)
         detect_sets[kind], second_sets[kind] = [], []
-        for number in range(CASES[kind]):
+        for number in strict_range(CASES[kind]):
             case = make_case(rnd, number, kind)
             result, seen = compare(image, machine, case)
             if result:
@@ -2622,7 +2646,7 @@ def evidence(image, out):
         table.write("slot\ttag_word\ttarget\tinside_function\n")
         start, end = image.exact_fde(DISPATCH_FN)
         base = image.offset(TABLE_VA)
-        for slot in range(TABLE_ENTRIES):
+        for slot in strict_range(TABLE_ENTRIES):
             target = (struct.unpack_from("<i", image.blob, base + 4 * slot)[0] + TABLE_VA) & M64
             tag = "default or %#x" % (NICHE + 0x12) if slot == 5 else "%#x" % (NICHE + 13 + slot)
             table.write("%d\t%s\t%#x\t%d\n" % (slot, tag, target, start <= target < end))
@@ -2658,10 +2682,10 @@ def evidence(image, out):
             table.write("%#x\t%d\t%#x\t%s\t%s\t%s\n" % (patch[0], patch[1], patch[2], patch[3], patch[4], equivalent_reason(image, patch, executed)))
     measure = dict(cases=total, negative_controls=len(mutants), negative_detected=detected, equivalent=len(missed))
     (out / "measure.json").write_text(json.dumps(measure, indent=1, sort_keys=True) + "\n")
-    summary = dict(binary_sha256=SHA256, functions={name: hex(start) for start, name in FUNCTIONS}, cases=CASES, detect_cases=DETECT, second_stage=SECOND,
+    summary = dict(binary_sha256=SHA256, functions={name: strict_hex(start) for start, name in FUNCTIONS}, cases=CASES, detect_cases=DETECT, second_stage=SECOND,
                    executed_instructions=len(executed),
-                   callees_stubbed={name: hex(va) for name, va in sorted(DIRECT.items()) if name not in ("pair", "record_at", "map_insert", "map_finish")},
-                   real_functions={name: hex(start) for start, name in FUNCTIONS})
+                   callees_stubbed={name: strict_hex(va) for name, va in sorted(DIRECT.items()) if name not in ("pair", "record_at", "map_insert", "map_finish")},
+                   real_functions={name: strict_hex(start) for start, name in FUNCTIONS})
     (out / "summary.json").write_text(json.dumps(summary, indent=1, sort_keys=True) + "\n")
 
 

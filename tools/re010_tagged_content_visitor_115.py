@@ -24,6 +24,18 @@ This tool:
 4. proves instruction and branch coverage and that wrong reconstructions and
    corrupted images are rejected.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_bin(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_bin() refuses bool packet integers")
+    return bin(value)
 import argparse
 import hashlib
 import json
@@ -116,7 +128,7 @@ class Image:
         self.by_name = {s['name']: s for s in self.secs}
         self.relative = {}
         rd = self.by_name['.rela.dyn']
-        for i in range(rd['size'] // 24):
+        for i in strict_range(rd['size'] // 24):
             off, info, add = struct.unpack_from('<QQq', data, rd['offset'] + i * 24)
             if info & 0xffffffff == 8:
                 self.relative[off] = add
@@ -140,7 +152,7 @@ class Image:
             raise Fault(f'{va:#x} is not a PLT jmp stub')
         slot = va + 6 + struct.unpack('<i', stub[2:])[0]
         rp = self.by_name['.rela.plt']
-        for i in range(rp['size'] // 24):
+        for i in strict_range(rp['size'] // 24):
             off, info, _ = struct.unpack_from('<QQq', self.data, rp['offset'] + i * 24)
             if off == slot and info & 0xffffffff == 7:
                 all_secs = sections(self.data)
@@ -190,7 +202,7 @@ class Image:
 
     def table(self, va, n):
         _require_fields(self, "data", "secs")
-        return [va + struct.unpack('<i', self.read(va + 4 * i, 4))[0] for i in range(n)]
+        return [va + struct.unpack('<i', self.read(va + 4 * i, 4))[0] for i in strict_range(n)]
 
 
 def fde_of(data, start):
@@ -438,7 +450,7 @@ def sweep(img, start, end):
 def reloc_name(img, slot):
     """('glob_dat', symbol) or ('relative', target) for a GOT slot, from .rela.dyn bytes."""
     rd = img.by_name['.rela.dyn']
-    for i in range(rd['size'] // 24):
+    for i in strict_range(rd['size'] // 24):
         off, info, add = struct.unpack_from('<QQq', img.data, rd['offset'] + i * 24)
         if off != slot:
             continue
@@ -564,7 +576,7 @@ class Machine:
         self.frame_lo = None
         pc = self.f.start
         try:
-            for _ in range(case.get('steps', 4000)):
+            for _ in strict_range(case.get('steps', 4000)):
                 if not self.f.start <= pc < self.f.end:
                     raise Fault(f'left function at {pc:#x}')
                 ins = self.f.cache.get(pc)
@@ -638,7 +650,7 @@ class Machine:
         r = res & m
         self.flags['z'] = int(r == 0)
         self.flags['s'] = r >> (w - 1) & 1
-        self.flags['p'] = int(bin(r & 0xFF).count('1') % 2 == 0)
+        self.flags['p'] = int(strict_bin(r & 0xFF).count('1') % 2 == 0)
         if kind == 'logic':
             self.flags['c'] = self.flags['o'] = 0
         elif kind == 'sub':
@@ -929,7 +941,7 @@ class Model:
         return self.done(kind)
 
     def drop_rest(self, vec, i):
-        for j in range(i + 1, len(vec['pairs'])):
+        for j in strict_range(i + 1, len(vec['pairs'])):
             if self.call('drop_pair', '%s+%x' % (vec['block'], j * PAIR), h16(b''.join(vec['pairs'][j]))):
                 self.call('terminate')
                 return self.done('terminate')
@@ -1075,7 +1087,7 @@ MODEL_VARIANTS = ('cap_8000', 'no_writeback', 'dup_allowed', 'empty_reads', 'err
 def blob(rng, head=None, n=32):
     if type(head) not in (int, type(None)) or type(n) is not int:
         raise ValueError('blob requires exact int/None head and exact int n')
-    b = bytes(rng.randrange(256) for _ in range(n))
+    b = bytes(rng.randrange(256) for _ in strict_range(n))
     return b if head is None else bytes([head]) + b[1:]
 
 
@@ -1097,7 +1109,7 @@ def base_cases():
     rng = random.Random('re010-tagged-content-115')
     out = []
     for i in range(1100):
-        evs = [map_event(rng) for _ in range(rng.randrange(7))]
+        evs = [map_event(rng) for _ in strict_range(rng.randrange(7))]
         if rng.randrange(3):
             evs.insert(rng.randrange(len(evs) + 1), ('tag', (True, rng.choice(IDX[:-1]))))
         out.append(dict(form='map', n=0 if i % 50 == 0 else rng.choice(NS), events=tuple(evs),
@@ -1124,7 +1136,7 @@ def throw_cases(base):
             t = dict(c, throws=(k,))
             out.append(t)
             after = reconstructed(t, t['form'])[2]
-            seconds = [j for j in range(k + 1, len(after)) if after[j][0] not in ('terminate',)]
+            seconds = [j for j in strict_range(k + 1, len(after)) if after[j][0] not in ('terminate',)]
             for j in seconds[:2]:
                 out.append(dict(c, throws=(k, j)))
     return out
@@ -1133,7 +1145,7 @@ def throw_cases(base):
 def huge_cases():
     """Over 16384 buffered pairs: the cautious capacity is exhausted and the vec grows once."""
     rng = random.Random('re010-tagged-content-115-huge')
-    evs = [('tag', (True, 7))] + [('content', blob(rng, 0x0c), (True, blob(rng))) for _ in range(CAUTIOUS_CAP + 1)]
+    evs = [('tag', (True, 7))] + [('content', blob(rng, 0x0c), (True, blob(rng))) for _ in strict_range(CAUTIOUS_CAP + 1)]
     c = dict(form='map', n=CAUTIOUS_CAP + 2, events=tuple(evs), name_len=4, ok_word=0, steps=2000000)
     k = [i for i, r in enumerate(reconstructed(c, 'map')[2]) if r[0] == 'grow'][0]
     return [c, dict(c, throws=(k,)), dict(c, throws=(k, k + 1))]

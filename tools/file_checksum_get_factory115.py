@@ -575,7 +575,7 @@ def generate(data, dest):
                   'aggregate_sha256': aggregate},
     }
     (dest / 'result.json').write_text(json.dumps(result, indent=2) + '\n',
-                                      encoding='utf-8')
+                                      encoding='utf-8', newline="\n")
 
     records = {
         'target_digest': DIGEST,
@@ -705,7 +705,7 @@ def generate(data, dest):
         ],
     }
     (dest / 'records.json').write_text(json.dumps(records, indent=2) + '\n',
-                                       encoding='utf-8')
+                                       encoding='utf-8', newline="\n")
     return result
 
 

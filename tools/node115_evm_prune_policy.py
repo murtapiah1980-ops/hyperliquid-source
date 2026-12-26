@@ -3,6 +3,18 @@
 Reads the authenticated ELF only. Selected instruction starts are manual anchors;
 this is not an x86 decoder or an instruction/function census.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
 import argparse
 import csv
 import hashlib
@@ -227,7 +239,7 @@ class Image:
                 raise ValueError('invalid dynamic relocation table')
             sec = rels[0]
             self._relocs = {}
-            for off in range(sec['offset'], sec['offset'] + sec['size'], 24):
+            for off in strict_range(sec['offset'], sec['offset'] + sec['size'], 24):
                 va, info, addend = struct.unpack_from('<QQq', self.data, off)
                 if va in self._relocs:
                     raise ValueError('duplicate dynamic relocation slot')
@@ -491,13 +503,13 @@ def collect(im, out):
     params = parameters(im)
     frames = frame_records(im)
     out.mkdir(parents=True, exist_ok=True)
-    frame_rows = [[f['name'],hex(f['start']),hex(f['end']),f['end']-f['start'],hex(f['file_offset']),
-                   hex(f['fde']),hex(f['cie']),'' if f['lsda'] is None else hex(f['lsda']),f['index'],f['digest']] for f in frames]
+    frame_rows = [[f['name'],strict_hex(f['start']),strict_hex(f['end']),f['end']-f['start'],strict_hex(f['file_offset']),
+                   strict_hex(f['fde']),strict_hex(f['cie']),'' if f['lsda'] is None else strict_hex(f['lsda']),f['index'],f['digest']] for f in frames]
     write_tsv(out/'functions.tsv',['role','start_va','end_va_exclusive','length','file_offset','fde_va','cie_va','lsda_va','unwind_index','sha256'],frame_rows)
     windows = []
     for label,start,end in WINDOWS:
         f=owner(frames,start,end-start)
-        windows.append([label,f['name'],hex(start),hex(im.offset(start,end-start,True)),end-start,im.read(start,end-start,True).hex()])
+        windows.append([label,f['name'],strict_hex(start),strict_hex(im.offset(start,end-start,True)),end-start,im.read(start,end-start,True).hex()])
     write_tsv(out/'windows.tsv',['role','function','start_va','file_offset','length','raw_hex'],windows)
     branches=[]
     for site in BRANCH_SITES:
@@ -506,7 +518,7 @@ def collect(im, out):
         length,cond,target=decode_branch(probe,site)
         if not f['start'] <= target < f['end']:
             raise ValueError('selected conditional branch leaves its FDE')
-        branches.append([f['name'],hex(site),hex(im.offset(site,length,True)),probe[:length].hex(),cond,hex(target)])
+        branches.append([f['name'],strict_hex(site),strict_hex(im.offset(site,length,True)),probe[:length].hex(),cond,strict_hex(target)])
     write_tsv(out/'branches.tsv',['function','site_va','file_offset','raw_hex','condition','taken_va'],branches)
     exception_rows=[]
     exceptions={}
@@ -514,8 +526,8 @@ def collect(im, out):
         entries=exception_entries(im,f)
         exceptions[f['name']]=entries
         for row in entries:
-            exception_rows.append([f['name'],hex(f['lsda']),hex(row['entry_offset']),hex(row['start']),hex(row['end']),
-                                   '' if row['landing'] is None else hex(row['landing']),row['action'],row['raw']])
+            exception_rows.append([f['name'],strict_hex(f['lsda']),strict_hex(row['entry_offset']),strict_hex(row['start']),strict_hex(row['end']),
+                                   '' if row['landing'] is None else strict_hex(row['landing']),row['action'],row['raw']])
     write_tsv(out/'exception-sites.tsv',['function','lsda_va','entry_file_offset','start_va','end_va_exclusive','landing_va','action_uleb','entry_hex'],exception_rows)
     call_rows=[]
     rel_slots={}
@@ -535,8 +547,8 @@ def collect(im, out):
             operand=target=None
         if expected is not None and target != expected:
             raise ValueError('selected call target mismatch')
-        call_rows.append([label,f['name'],hex(site),hex(im.offset(site,len(b),True)),b.hex(),kind,
-                          '' if operand is None else hex(operand),'' if target is None else hex(target)])
+        call_rows.append([label,f['name'],strict_hex(site),strict_hex(im.offset(site,len(b),True)),b.hex(),kind,
+                          '' if operand is None else strict_hex(operand),'' if target is None else strict_hex(target)])
     write_tsv(out/'calls.tsv',['role','function','site_va','file_offset','raw_hex','kind','operand_va','resolved_target_va'],call_rows)
     exception_edges=[]
     for (label,site,_,_),row in zip(CALLS,call_rows):
@@ -545,8 +557,8 @@ def collect(im, out):
         if len(hits)>1:
             raise ValueError('overlapping selected exception call sites')
         x=hits[0] if hits else None
-        exception_edges.append([label,hex(site),'' if x is None else hex(x['start']),'' if x is None else hex(x['end']),
-                                '' if x is None or x['landing'] is None else hex(x['landing']),'' if x is None else x['action']])
+        exception_edges.append([label,strict_hex(site),'' if x is None else strict_hex(x['start']),'' if x is None else strict_hex(x['end']),
+                                '' if x is None or x['landing'] is None else strict_hex(x['landing']),'' if x is None else x['action']])
     write_tsv(out/'exception-edges.tsv',['role','call_va','protected_start_va','protected_end_va','landing_va','action_uleb'],exception_edges)
     register_bindings=[]
     for name,site,register,slot,want in [
@@ -558,7 +570,7 @@ def collect(im, out):
         target,ro=im.relocation(slot)
         if target!=want: raise ValueError('register-load target mismatch')
         rel_slots[slot]=(target,ro)
-        register_bindings.append([name,register,hex(site),hex(im.offset(site,7,True)),ins.hex(),hex(slot),hex(target)])
+        register_bindings.append([name,register,strict_hex(site),strict_hex(im.offset(site,7,True)),ins.hex(),strict_hex(slot),strict_hex(target)])
     write_tsv(out/'register-bindings.tsv',['role','register','load_va','file_offset','load_hex','slot_va','target_va'],register_bindings)
     # The first seven bytes are deliberately checked as LEAs at their actual starts.
     pool=[]
@@ -570,24 +582,24 @@ def collect(im, out):
         target=site+7+struct.unpack_from('<i',ins,3)[0]
         if target!=va:
             raise ValueError('pool reference target mismatch')
-        pool.append([label,hex(va),hex(im.offset(va,len(want))),want.hex(),hex(site),hex(im.offset(site,7,True)),ins.hex()])
+        pool.append([label,strict_hex(va),strict_hex(im.offset(va,len(want))),want.hex(),strict_hex(site),strict_hex(im.offset(site,7,True)),ins.hex()])
     write_tsv(out/'pools.tsv',['role','entry_va','entry_file_offset','entry_hex','reference_va','reference_file_offset','reference_hex'],pool)
     names=[]
     for tag in [18,19,20,21,33,34]:
         slot=0x63f8788+tag*16
         va,n,b,ro=im.descriptor(slot)
-        names.append([tag,hex(slot),hex(ro),hex(va),hex(im.offset(va,n)),n,b.decode('ascii'),b.hex()])
+        names.append([tag,strict_hex(slot),strict_hex(ro),strict_hex(va),strict_hex(im.offset(va,n)),n,b.decode('ascii'),b.hex()])
         rel_slots[slot]=(va,ro)
     write_tsv(out/'name-boundaries.tsv',['tag','slot_va','relocation_file_offset','text_va','text_file_offset','length','text','text_hex'],names)
     literals=[]
     for name,slot in [('periodic_label',0x646ea00),('archive_marker',0x648b938)]:
         va,n,b,ro=im.descriptor(slot); rel_slots[slot]=(va,ro)
-        literals.append([name,hex(slot),hex(ro),hex(va),hex(im.offset(va,n)),n,b.decode('ascii'),b.hex()])
+        literals.append([name,strict_hex(slot),strict_hex(ro),strict_hex(va),strict_hex(im.offset(va,n)),n,b.decode('ascii'),b.hex()])
     # The formatter selects the third pointer and third length with argument 2.
     va,ro=im.relocation(0x6408c60); n=struct.unpack('<Q',im.read(0x47b460,8))[0]
     if n>256: raise ValueError('marker component length outside bound')
     marker=im.read(va,n); rel_slots[0x6408c60]=(va,ro)
-    literals.append(['typed_marker_component',hex(0x6408c60),hex(ro),hex(va),hex(im.offset(va,n)),n,marker.decode('ascii'),marker.hex()])
+    literals.append(['typed_marker_component',hex(0x6408c60),strict_hex(ro),strict_hex(va),strict_hex(im.offset(va,n)),n,marker.decode('ascii'),marker.hex()])
     write_tsv(out/'descriptors.tsv',['role','slot_va','relocation_file_offset','text_va','text_file_offset','length','text','text_hex'],literals)
     # The configuration pointer, and register-loaded predicate bindings, are not
     # necessarily call operands at the point where the register is used.
@@ -596,7 +608,7 @@ def collect(im, out):
         if va!=want: raise ValueError('selected context relocation mismatch')
         rel_slots[slot]=(va,ro)
     write_tsv(out/'relocations.tsv',['slot_va','slot_file_offset','type','symbol_index','addend_va','relocation_file_offset'],
-              [[hex(slot),hex(im.offset(slot,8)),8,0,hex(target),hex(ro)] for slot,(target,ro) in sorted(rel_slots.items())])
+              [[strict_hex(slot),strict_hex(im.offset(slot,8)),8,0,strict_hex(target),strict_hex(ro)] for slot,(target,ro) in sorted(rel_slots.items())])
     write_tsv(out/'name-cases.tsv',['input_byte','suppresses_selected_error_log'],
               [[i,int(name_suppressed(i,params))] for i in range(256)])
     raw_cases=[b'',b'+',b'-',b'0',b'+0',b'00',b'1',b'+001',b'-1',b'1x',b' 1',b'9'*16,b'9'*17,
@@ -661,11 +673,11 @@ def compare_old(current, old_bytes):
             ins=im.read(site,7,True)
             if ins[:2] not in (b'\x48\x8d',b'\x4c\x8d') or (ins[2]&0xc7)!=5 or site+7+struct.unpack_from('<i',ins,3)[0]!=expect:
                 raise ValueError('historical pool reference mismatch')
-        rows.append({'name':label,'old_entry_va':hex(ov),'old_entry_file_offset':hex(old.offset(ov,len(ob))),
-                     'old_reference_va':hex(osite),'old_reference_file_offset':hex(old.offset(osite,7,True)),
+        rows.append({'name':label,'old_entry_va':strict_hex(ov),'old_entry_file_offset':strict_hex(old.offset(ov,len(ob))),
+                     'old_reference_va':strict_hex(osite),'old_reference_file_offset':strict_hex(old.offset(osite,7,True)),
                      'old_reference_hex':old.read(osite,7,True).hex(),
-                     'new_entry_va':hex(nv),'new_entry_file_offset':hex(current.offset(nv,len(nb))),
-                     'new_reference_va':hex(nsite),'new_reference_file_offset':hex(current.offset(nsite,7,True)),
+                     'new_entry_va':strict_hex(nv),'new_entry_file_offset':strict_hex(current.offset(nv,len(nb))),
+                     'new_reference_va':strict_hex(nsite),'new_reference_file_offset':strict_hex(current.offset(nsite,7,True)),
                      'new_reference_hex':current.read(nsite,7,True).hex(),'entry_hex':nb.hex()})
     must_bytes(old,0x13cbcf7,bytes.fromhex('0fb64348247e3c127448'))
     must_bytes(current,0x156413b,bytes.fromhex('0fb6434804ed3c017679'))
@@ -690,10 +702,10 @@ def compare_old(current, old_bytes):
         na,nl,nb,nro=current.descriptor(0x63f8788+16*new_tag)
         if ob!=nb or ob.decode('ascii')!=spelling:
             raise ValueError('cross-release descriptor mismatch')
-        names.append({'text':spelling,'old_tag':old_tag,'old_slot_va':hex(0x5668288+16*old_tag),
-                      'old_text_va':hex(oa),'old_relocation_file_offset':hex(oro),
-                      'new_tag':new_tag,'new_slot_va':hex(0x63f8788+16*new_tag),
-                      'new_text_va':hex(na),'new_relocation_file_offset':hex(nro)})
+        names.append({'text':spelling,'old_tag':old_tag,'old_slot_va':strict_hex(0x5668288+16*old_tag),
+                      'old_text_va':strict_hex(oa),'old_relocation_file_offset':strict_hex(oro),
+                      'new_tag':new_tag,'new_slot_va':strict_hex(0x63f8788+16*new_tag),
+                      'new_text_va':strict_hex(na),'new_relocation_file_offset':strict_hex(nro)})
     old_secs,old_index=unwind_index(old.data)
     _,old_fdes=eh_frame_records(old.data,old_secs)
     indexed={row['fde']:row for row in old_index}
@@ -702,18 +714,18 @@ def compare_old(current, old_bytes):
         raise ValueError('historical gate FDE/index mismatch')
     old_frame=containing[0]
     return {'old_sha256':SHA94,'new_sha256':SHA115,'pools':rows,'name_samples':names,
-            'old_gate_va':hex(0x13cbcf7),'old_gate_file_offset':hex(old.offset(0x13cbcf7,10,True)),
-            'old_gate_fde_start':hex(old_frame['start']),'old_gate_fde_end':hex(old_frame['end']),
-            'old_gate_fde_va':hex(old_frame['fde']),'old_gate_hex':'0fb64348247e3c127448',
+            'old_gate_va':hex(0x13cbcf7),'old_gate_file_offset':strict_hex(old.offset(0x13cbcf7,10,True)),
+            'old_gate_fde_start':strict_hex(old_frame['start']),'old_gate_fde_end':strict_hex(old_frame['end']),
+            'old_gate_fde_va':strict_hex(old_frame['fde']),'old_gate_hex':'0fb64348247e3c127448',
             'gate_error_context':{'entry_hex':failure.hex(),
-                                  'old_entry_va':hex(0x1f2cba),'old_entry_file_offset':hex(old.offset(0x1f2cba,len(failure))),
-                                  'old_reference_va':hex(0x13cbd2b),'old_reference_file_offset':hex(old.offset(0x13cbd2b,7,True)),
+                                  'old_entry_va':hex(0x1f2cba),'old_entry_file_offset':strict_hex(old.offset(0x1f2cba,len(failure))),
+                                  'old_reference_va':hex(0x13cbd2b),'old_reference_file_offset':strict_hex(old.offset(0x13cbd2b,7,True)),
                                   'old_log_va':hex(0x13cbd43),'old_log_target_va':hex(0x143d010),
                                   'old_bypass_va':hex(0x13cbd49),
-                                  'new_entry_va':hex(0x442eed),'new_entry_file_offset':hex(current.offset(0x442eed,len(failure))),
-                                  'new_reference_va':hex(0x1564174),'new_reference_file_offset':hex(current.offset(0x1564174,7,True)),
+                                  'new_entry_va':hex(0x442eed),'new_entry_file_offset':strict_hex(current.offset(0x442eed,len(failure))),
+                                  'new_reference_va':hex(0x1564174),'new_reference_file_offset':strict_hex(current.offset(0x1564174,7,True)),
                                   'new_log_va':hex(0x15641b8),'new_bypass_va':hex(0x15641be)},
-            'new_gate_va':hex(0x156413b),'new_gate_file_offset':hex(current.offset(0x156413b,10,True)),
+            'new_gate_va':hex(0x156413b),'new_gate_file_offset':strict_hex(current.offset(0x156413b,10,True)),
             'new_gate_fde_start':hex(0x1564120),'new_gate_fde_end':hex(0x156421d),
             'new_gate_hex':'0fb6434804ed3c017679',
             'old_byte_cases':[i for i in range(256) if (i&0x7e)==0x12],

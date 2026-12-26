@@ -13,6 +13,10 @@ evaluator runs the real bytes of each body, its header writer, its chain writer,
 its Compound::end on generated cases, compares written bytes, the result record, the cursor/counter state and
 the ordered event list. The binary is never executed.
 """
+
+
+def _strict_zip(*iterables):
+    return zip(*iterables, strict=True)
 import itertools
 import argparse
 import hashlib
@@ -1459,7 +1463,7 @@ def run_case(m, c, rows):
     fam, layout = BODIES[c["body"]] if c["kind"] == "body" else CHAINS[c["chain"]]
     sreg, buf, ring = serializer_regions(m, c, layout)
     out = m.add_region(OUT_AT, 0x18, b"\x5a" * 0x18)
-    for kk, v in zip(SAVED_REGS, SAVED):
+    for kk, v in _strict_zip(SAVED_REGS, SAVED):
         m.regs[kk] = v
     heap = m.add_region(HEAP_AT, HEAP_SIZE, c.get("hbytes", b""))
     extra = {}

@@ -17,6 +17,10 @@ This tool:
    the final cursor / depth state, the order in which the drop glue frees a tree, and a no-leak check;
 4. proves that wrong reconstructions, corrupted images and out-of-range inputs are rejected.
 """
+
+
+def _strict_zip(*iterables):
+    return zip(*iterables, strict=True)
 import argparse
 import bisect
 import hashlib
@@ -1818,14 +1822,14 @@ def generate(out_dir, data=None):
     if realres != expected:
         raise Fault('sample disagrees before the controls start')
     for v in VARIANTS:
-        controls.append(('model', v, any(model_run(c, 0, v) != r for c, r in zip(sample, realres))))
+        controls.append(('model', v, any(model_run(c, 0, v) != r for c, r in _strict_zip(sample, realres))))
     for v in ('always_ok', 'no_surrogate_rule'):
         controls.append(('utf8_model', v, any(utf8_model(x, v) != utf8_real(wr, x) for x in uc[:400])))
     for f, off in IMAGE_MUTANTS:
         ins = prog.cache[f + off]
         wm = World(Prog(flip_jcc(img, ins.va, ins)))
         controls.append(('image', '%s:%s+%#x' % (fnname(f), hx(f), off),
-                         any(real_run(wm, c, 0) != e for c, e in zip(sample, expected))))
+                         any(real_run(wm, c, 0) != e for c, e in _strict_zip(sample, expected))))
     for name, ok in range_controls(img, data):
         controls.append(('range', name, ok))
     mut_rows = ['kind\tcontrol\tdetected'] + ['%s\t%s\t%d' % (k, n, int(ok)) for k, n, ok in controls]

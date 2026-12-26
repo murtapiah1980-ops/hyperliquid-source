@@ -14,6 +14,18 @@ readelf output is parsed and the binary is never executed. Standard library only
     python3 tools/chrono_rfc2822_parse_115.py --out <dir>
 """
 
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_abs(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_abs() refuses bool packet integers")
+    return abs(value)
+
 import argparse
 import hashlib
 import json
@@ -49,7 +61,7 @@ PARSED = cpu.HEAP_BASE + 0x300
 PARSED_SIZE = 0xA8
 STR = cpu.HEAP_BASE + 0x1000
 USED = 0x2000
-FILL = bytes((0x60 + index) & 0xFF for index in range(OUT_SIZE))
+FILL = bytes((0x60 + index) & 0xFF for index in strict_range(OUT_SIZE))
 PATTERN = bytes(((index * 13) ^ (index >> 8)) & 0xFF or 1 for index in range(0x1000))
 INITIAL = PATTERN[PARSED - cpu.HEAP_BASE:PARSED - cpu.HEAP_BASE + PARSED_SIZE]
 OUT_OF_RANGE, IMPOSSIBLE, INVALID, TOO_SHORT = 0, 1, 3, 4
@@ -660,7 +672,7 @@ class Machine(cpu.Machine):
                 total = 0
                 for lane in range(8):
                     shift = 64 * half + 8 * lane
-                    total += abs(((left >> shift) & 0xFF) - ((right >> shift) & 0xFF))
+                    total += strict_abs(((left >> shift) & 0xFF) - ((right >> shift) & 0xFF))
                 result |= total << (64 * half)
             self.xmm[row.a[1]] = result
             return row.next
@@ -861,7 +873,7 @@ def position_cases(stream):
     """Every byte value at every position of well-formed dates, the whole byte-level boundary of the parser."""
     values = list(range(0x80)) + [0x80, 0xBF, 0xC0, 0xC3, 0xFF]
     for base in BASES:
-        for position in range(len(base)):
+        for position in strict_range(len(base)):
             for value in values:
                 data = bytearray(base)
                 data[position] = value
@@ -870,7 +882,7 @@ def position_cases(stream):
 
 def truncation_cases(stream):
     for base in BASES:
-        for cut in range(len(base) + 1):
+        for cut in strict_range(len(base) + 1):
             for tail in (b"", b"\x80", "é".encode()):
                 yield with_presets(stream, Case(P2822, base[:cut] + tail))
 
@@ -885,7 +897,7 @@ def number_cases(stream):
                 data = (text + tail).encode("utf-8", "surrogateescape") if tail != "\x80" else text.encode() + b"\x80"
                 yield Case(NUM, data, (mn, mx))
     for _ in range(2200):
-        text = "".join(pick(stream, "0123456789" * 3 + "x é") for _ in range(next(stream) % 24))
+        text = "".join(pick(stream, "0123456789" * 3 + "x é") for _ in strict_range(next(stream) % 24))
         data = text.encode()
         if next(stream) % 6 == 0:
             cut = next(stream) % (len(data) + 1)
@@ -920,7 +932,7 @@ def comment_cases(stream):
         yield Case(COMMENT, text.encode())
         yield Case(COMMENT, text.encode() + b"\x80")
     for _ in range(3600):
-        text = "".join(pick(stream, COMMENT_ALPHABET) for _ in range(next(stream) % 16))
+        text = "".join(pick(stream, COMMENT_ALPHABET) for _ in strict_range(next(stream) % 16))
         data = (pick(stream, ("", "", " ", "(")) + text).encode()
         if next(stream) % 6 == 0:
             cut = next(stream) % (len(data) + 1)
@@ -954,7 +966,7 @@ def raw_cases(scale=1):
     if type(scale) is not int:
         raise ValueError('raw cases requires exact int scale')
     stream = lcg(0x115)
-    for _ in range(14000 * scale):
+    for _ in strict_range(14000 * scale):
         yield main_case(stream)
     yield from position_cases(stream)
     yield from truncation_cases(stream)

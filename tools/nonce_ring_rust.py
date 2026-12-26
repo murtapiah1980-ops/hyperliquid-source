@@ -1,4 +1,10 @@
 """Compare only independently compiled Rust with the native nonce-ring relation."""
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
 from pathlib import Path
 import hashlib,itertools,json,random,subprocess,time
 import evm_amount_scale as engine
@@ -78,19 +84,19 @@ def fixtures():
     edges=(0,1,0x7fffffffffffffff,0x8000000000000000,0xffffffffffffffff)
     for capacity in range(5):
         for values in itertools.product(edges,repeat=capacity):
-            for head in range(capacity or 1):
-                for count in range(capacity+1):
+            for head in strict_range(capacity or 1):
+                for count in strict_range(capacity+1):
                     yield 'exhaustive',values,head,count
     # Stable, explicitly specified generator, independent of Python RNG versions.
     state=115
     for capacity in range(1,33):
-        for head in range(capacity):
-            for count in range(capacity+1):
+        for head in strict_range(capacity):
+            for count in strict_range(capacity+1):
                 random_values=[]
-                for _ in range(count):
+                for _ in strict_range(count):
                     state=(state*6364136223846793005+1442695040888963407)&((1<<64)-1)
                     random_values.append(state)
-                for logical in (list(range(count)),[0]*count,list(reversed(range(count))),random_values):
+                for logical in (list(strict_range(count)),[0]*count,list(reversed(strict_range(count))),random_values):
                     physical=[(1<<64)-1]*capacity
                     for i,value in enumerate(logical):physical[(head+i)%capacity]=value
                     yield 'layouts',physical,head,count
@@ -168,9 +174,9 @@ def verify(rustc,output,*,live_195=False):
         counts[group]+=1;max_steps=max(max_steps,machine.steps)
     unaligned=0
     for capacity in range(9):
-        for head in range(capacity or 1):
-            for count in range(capacity+1):
-                for logical in (list(range(count)),[1]*count,list(reversed(range(count)))):
+        for head in strict_range(capacity or 1):
+            for count in strict_range(capacity+1):
+                for logical in (list(strict_range(count)),[1]*count,list(reversed(strict_range(count)))):
                     values=[(1<<64)-1]*capacity
                     for i,value in enumerate(logical):values[(head+i)%capacity]=value
                     expected=native.ordered(params,values,head,count)

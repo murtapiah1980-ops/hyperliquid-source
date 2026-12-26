@@ -13,6 +13,10 @@ its header writer, both unsigned-integer writers, its Compound::end and the fami
 B-trees, then compares written bytes, the result record, the iterator record, the ordered event list and the
 panic locations. The binary is never executed.
 """
+
+
+def _strict_zip(*iterables):
+    return zip(*iterables, strict=True)
 import itertools
 import argparse
 import hashlib
@@ -1513,7 +1517,7 @@ def run_case(m, c, roles):
             put(w, 8 * i, 8, x)
         ireg = m.add_region(ITER_AT, ITER_BYTES, bytes(w))
         m.regs[7] = ITER_AT
-        for kk, v in zip(SAVED_REGS, SAVED):
+        for kk, v in _strict_zip(SAVED_REGS, SAVED):
             m.regs[kk] = v
         try:
             m.run(c["fn"], limit=100000)
@@ -1528,7 +1532,7 @@ def run_case(m, c, roles):
     layout = role["lay"]
     sreg, buf = serializer_regions(m, c, layout)
     out = m.add_region(OUT_AT, 0x18, b"\x5a" * 0x18)
-    for kk, v in zip(SAVED_REGS, SAVED):
+    for kk, v in _strict_zip(SAVED_REGS, SAVED):
         m.regs[kk] = v
     heap = m.add_region(HEAP_AT, HEAP_SIZE, b"")
     rec = bytearray(0x18)
@@ -1656,7 +1660,7 @@ def sort_keys(stream, tree):
     vals = set()
     while len(vals) < len(slots):
         vals.add(rand_key(stream))
-    for (i, j), v in zip(slots, sorted(vals)):
+    for (i, j), v in _strict_zip(slots, sorted(vals)):
         tree.nodes[i]["keys"][j] = v
     tree.by = {addr(i): n for i, n in enumerate(tree.nodes)}
 

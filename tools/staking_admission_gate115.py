@@ -11,6 +11,10 @@ every key compare. No disassembler output is parsed and the binary is never exec
     python3 tools/staking_vote_quorum.py --out <dir>
 """
 
+
+def _strict_zip(*iterables):
+    return zip(*iterables, strict=True)
+
 import argparse
 import bisect
 import collections
@@ -2567,7 +2571,7 @@ def render(result, image):
                     constants.append((SCOPE[target][0], "%#x" % row.va, bytes(row.data).hex(), row.op, "%#x" % operand[1]))
     tsv("constants.tsv", ("function", "address", "bytes", "operation", "immediate"), constants)
     tsv("listed.tsv", ("slot", "address", "bytes", "meaning"),
-        [(index, "%#x" % at, key.hex(), "other-chain listed address %d, 20 bytes in .rodata" % index) for index, (at, key) in enumerate(zip(OTHER_LISTED_AT, result["listed"]))])
+        [(index, "%#x" % at, key.hex(), "other-chain listed address %d, 20 bytes in .rodata" % index) for index, (at, key) in enumerate(_strict_zip(OTHER_LISTED_AT, result["listed"]))])
     tsv("scenarios.tsv", ("case", "group", "gate", "word", "class", "chain", "result", "stub_calls", "key_compares"), result["scenarios"])
     tsv("class-sweep.tsv", ("word", "class_byte"), result["sweep"])
     tsv("mutations.tsv", ("address", "kind", "outcome", "detail"), [("%#x" % va, kind, outcome, detail) for va, kind, outcome, detail in result["mutants"]])

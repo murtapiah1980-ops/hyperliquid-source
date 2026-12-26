@@ -42,6 +42,12 @@ bit-by-bit reference on 2400 deterministic cases. The model is
 address-agnostic: alignment only selects which loop processes which bytes,
 so it does not change the result. The node binary is never executed.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
 import argparse
 import hashlib
 import json
@@ -279,12 +285,12 @@ def generate_cases(count=CASE_COUNT, seed=CASE_SEED):
     cases = []
     for length in BOUNDARY_LENGTHS:
         cases.append((rng.randrange(1 << 32),
-                      bytes(rng.randrange(256) for _ in range(length))))
+                      bytes(rng.randrange(256) for _ in strict_range(length))))
     while len(cases) < count:
         length = rng.choice([rng.randrange(0, 64), rng.randrange(0, 1024),
                              rng.randrange(0, 8192)])
         cases.append((rng.randrange(1 << 32),
-                      bytes(rng.randrange(256) for _ in range(length))))
+                      bytes(rng.randrange(256) for _ in strict_range(length))))
     return cases[:count]
 
 

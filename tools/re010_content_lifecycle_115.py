@@ -17,6 +17,18 @@ This tool:
    the final cursor / depth state, the order in which the drop glue frees a tree, and a no-leak check;
 4. proves that wrong reconstructions, corrupted images and out-of-range inputs are rejected.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_bin(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_bin() refuses bool packet integers")
+    return bin(value)
 import argparse
 import bisect
 import hashlib
@@ -69,7 +81,7 @@ class Image:
         self.by_name = {s['name']: s for s in self.secs}
         self.relative = {}
         rd = self.by_name['.rela.dyn']
-        for i in range(rd['size'] // 24):
+        for i in strict_range(rd['size'] // 24):
             off, info, add = struct.unpack_from('<QQq', data, rd['offset'] + i * 24)
             if info & 0xffffffff == 8:
                 self.relative[off] = add
@@ -93,7 +105,7 @@ class Image:
             raise Fault(f'{va:#x} is not a PLT jmp stub')
         slot = va + 6 + struct.unpack('<i', stub[2:])[0]
         rp = self.by_name['.rela.plt']
-        for i in range(rp['size'] // 24):
+        for i in strict_range(rp['size'] // 24):
             off, info, _ = struct.unpack_from('<QQq', self.data, rp['offset'] + i * 24)
             if off == slot and info & 0xffffffff == 7:
                 all_secs = sections(self.data)
@@ -143,7 +155,7 @@ class Image:
 
     def table(self, va, n):
         _require_fields(self, "data", "secs")
-        return [va + struct.unpack('<i', self.read(va + 4 * i, 4))[0] for i in range(n)]
+        return [va + struct.unpack('<i', self.read(va + 4 * i, 4))[0] for i in strict_range(n)]
 
 
 def fde_of(data, start):
@@ -414,7 +426,7 @@ def sweep(img, start, end):
 def reloc_name(img, slot):
     """('glob_dat', symbol) or ('relative', target) for a GOT slot, from .rela.dyn bytes."""
     rd = img.by_name['.rela.dyn']
-    for i in range(rd['size'] // 24):
+    for i in strict_range(rd['size'] // 24):
         off, info, add = struct.unpack_from('<QQq', img.data, rd['offset'] + i * 24)
         if off != slot:
             continue
@@ -680,7 +692,7 @@ class World:
         r = res & m
         self.flags['z'] = int(r == 0)
         self.flags['s'] = r >> (w - 1) & 1
-        self.flags['p'] = int(bin(r & 0xFF).count('1') % 2 == 0)
+        self.flags['p'] = int(strict_bin(r & 0xFF).count('1') % 2 == 0)
         if kind == 'logic':
             self.flags['c'] = self.flags['o'] = 0
         elif kind == 'sub':
@@ -983,8 +995,8 @@ class World:
         if tag in (0x14, 0x15):
             cap, ptr, n = struct.unpack_from('<QQQ', raw, 8)
             if tag == 0x14:
-                return ('seq', cap, [self.content(ptr + 32 * i) for i in range(n)])
-            return ('map', cap, [(self.content(ptr + 64 * i), self.content(ptr + 64 * i + 32)) for i in range(n)])
+                return ('seq', cap, [self.content(ptr + 32 * i) for i in strict_range(n)])
+            return ('map', cap, [(self.content(ptr + 64 * i), self.content(ptr + 64 * i + 32)) for i in strict_range(n)])
         raise Fault(f'content tag {tag:#x} is outside the enum')
 
     def live(self):
@@ -1040,7 +1052,7 @@ def utf8_check(b):
             need, lo, hi = 3, 0x80, 0xbf
         else:
             return (i, 1)
-        for k in range(1, need + 1):
+        for k in strict_range(1, need + 1):
             if i + k >= n:
                 return (i, None)
             y = b[i + k]
@@ -1250,7 +1262,7 @@ class Model:
                 want = min(n, clamp)
                 self.alloc('alloc', want * E)
                 cap = want
-            for _ in range(n):
+            for _ in strict_range(n):
                 if kind == 'seq':
                     item = self.value()
                 else:
@@ -1360,14 +1372,14 @@ def gen(rng, d):
     if r < 49:
         return ('str', rng.pick(STRS))
     if r < 54:
-        return ('bin', bytes(rng.below(256) for _ in range(rng.below(20))))
+        return ('bin', bytes(rng.below(256) for _ in strict_range(rng.below(20))))
     if r < 59:
-        return ('ext', rng.below(256), bytes(rng.below(256) for _ in range(rng.pick((0, 1, 2, 3, 4, 8, 16, 17)))))
+        return ('ext', rng.below(256), bytes(rng.below(256) for _ in strict_range(rng.pick((0, 1, 2, 3, 4, 8, 16, 17)))))
     if d <= 0:
         return ('uint', rng.pick(UINTS))
     if r < 80:
-        return ('arr', [gen(rng, d - 1) for _ in range(rng.below(5))])
-    return ('map', [(gen(rng, d - 1), gen(rng, d - 1)) for _ in range(rng.below(4))])
+        return ('arr', [gen(rng, d - 1) for _ in strict_range(rng.below(5))])
+    return ('map', [(gen(rng, d - 1), gen(rng, d - 1)) for _ in strict_range(rng.below(4))])
 
 
 def enc_len(rng, n, forms):
@@ -1469,13 +1481,13 @@ def all_cases():
                 out.append(case(d, 'fail_alloc', fail=k))
     for tag in (0, 0x7f, 0x80, 0xff):
         for n in (0, 1, 3, 17):
-            out.append(case(b'\xc7' + bytes([n, tag]) + bytes(range(n)), 'ext'))
-            out.append(case(b'\xc7' + bytes([n, tag]) + bytes(range(n))[:-1], 'ext_short') if n else case(b'\xc7', 'ext_short'))
+            out.append(case(b'\xc7' + bytes([n, tag]) + bytes(strict_range(n)), 'ext'))
+            out.append(case(b'\xc7' + bytes([n, tag]) + bytes(strict_range(n))[:-1], 'ext_short') if n else case(b'\xc7', 'ext_short'))
         for m in range(5):
             n = 1 << m
-            out.append(case(bytes([0xd4 + m, tag]) + bytes(range(n)), 'fixext'))
-            out.append(case(bytes([0xd4 + m, tag]) + bytes(range(n))[:-1], 'fixext_short'))
-            out.append(case(bytes([0xd4 + m, tag]) + bytes(range(n)), 'fixext_fail', fail=1))
+            out.append(case(bytes([0xd4 + m, tag]) + bytes(strict_range(n)), 'fixext'))
+            out.append(case(bytes([0xd4 + m, tag]) + bytes(strict_range(n))[:-1], 'fixext_short'))
+            out.append(case(bytes([0xd4 + m, tag]) + bytes(strict_range(n)), 'fixext_fail', fail=1))
     out.append(case(b'\xc8\x00', 'ext16_eof'))
     out.append(case(b'\xc9\x00\x00', 'ext32_eof'))
     for m in (b'\xdd\xff\xff\xff\xff', b'\xdd\x00\x01\x00\x00', b'\xdc\xff\xff', b'\xdf\xff\xff\xff\xff', b'\xde\xff\xff',

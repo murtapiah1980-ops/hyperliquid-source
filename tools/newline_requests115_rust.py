@@ -1,4 +1,16 @@
 """Node115 newline request/state protocol; only newly compiled own code is interpreted."""
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
 from pathlib import Path
 import copy,gzip,hashlib,importlib.util,itertools,json,struct,subprocess,sys
 import evm_amount_scale as engine
@@ -77,7 +89,7 @@ def evaluate(m,data,initial,actions,offset=0):
  require(m.run(0x100000,limit=200000)==engine.RET_MAGIC,'Own return failed')
  for r,v in saved.items():require(m.known[r]==engine.MASK and m.regs[r]==v,'Saved register changed')
  head=[m.load(engine.BUFFER+8*i,8) for i in range(3)];require(head[2]<=2*len(data),'Own callback count exceeds qualified bound')
- return head+[[m.load(engine.BUFFER+24+32*i+8*j,8) for j in range(4)] for i in range(head[2])]
+ return head+[[m.load(engine.BUFFER+24+32*i+8*j,8) for j in range(4)] for i in strict_range(head[2])]
 
 
 def short_projection(image,data,initial,actions):
@@ -121,7 +133,7 @@ def native_record(data):
   for which in ('fde','cie'):
    f=record['fde'] if which=='fde' else record['fde']['cie'];off=int(f['fileOffset'],16);raw=bytes.fromhex(f['raw']);require(data[off:off+len(raw)]==raw,'Retained raw frame/CIE differs')
   if name=='adapter115':require(native.bind(image,old)==record['bindings'],'Retained complete native operand binding differs')
-  owners.append(dict(role=name,start=hex(start),end=hex(end),bytes=len(body),instructions=len(ins),sha256=hashlib.sha256(body).hexdigest(),frames=record['fde'],export=[f'{i.address:x}: {i.bytes.hex()} {i.mnemonic} {i.op_str}'.rstrip() for i in ins]))
+  owners.append(dict(role=name,start=strict_hex(start),end=strict_hex(end),bytes=len(body),instructions=len(ins),sha256=hashlib.sha256(body).hexdigest(),frames=record['fde'],export=[f'{i.address:x}: {i.bytes.hex()} {i.mnemonic} {i.op_str}'.rstrip() for i in ins]))
  return dict(target_sha256=SHA256,owners=owners,bindings=retained['ranges']['adapter115']['bindings'],retained_reference_source_base=retained['sourceBase'],scope='630B helper request/state protocol under immutable nonaliasing input, protected storage and normally returning preserving callbacks;390B parent context only. No original Rust type/ABI, physical callback identity/vtable, rendered output, arbitrary aliases, unwind/concurrency or whole-node closure. Empty safe API still requires a valid flag reference, stricter than original empty B mapping requirement.')
 
 def reference(data,initial,actions,alignment):
@@ -141,7 +153,7 @@ def corpus():
   cases[key]['origins'].append(label)
  scripts=[[],[(1,0,0)],[(128,0,0)],[(0,1,0),(0,1,255)],[(0,1,255),(0,1,0),(255,1,2)]]
  for length in (0,1,7,8,15,16,17,31,32,33,63,64,65,127,128,129):
-  samples={b'a'*length,bytes([10])*length,bytes((i*31)&255 for i in range(length))}
+  samples={b'a'*length,bytes([10])*length,bytes((i*31)&255 for i in strict_range(length))}
   for at in {0,length//2,length-1,7,8,15,16,31,32,63,64}:
    if 0<=at<length:samples.add(b'a'*at+b'\n'+b'a'*(length-at-1))
   for data in sorted(samples):
@@ -151,7 +163,7 @@ def corpus():
   data=bytearray(b'a'*case['length'])
   for i in case['lf']:data[i]=10
   for i in case.get('high',[]):data[i]=0x80 if i%2 else 0xff
-  index=max([case['fail_at'] if case['fail_at'] is not None else -1,*map(int,case.get('mutations',{}))]);actions=[(int(i==case['fail_at']),int(str(i) in case.get('mutations',{})),case.get('mutations',{}).get(str(i),0)) for i in range(index+1)]
+  index=max([case['fail_at'] if case['fail_at'] is not None else -1,*map(int,case.get('mutations',{}))]);actions=[(int(i==case['fail_at']),int(str(i) in case.get('mutations',{})),case.get('mutations',{}).get(str(i),0)) for i in strict_range(index+1)]
   for alignment in vectors['alignments']:
    trace=oracle.abstract_trace(bytes(data),case['initial'],case['fail_at'],alignment,case.get('mutations',{}));require(trace[:3]==(case['calls'],case['final'],case['return']),'Existing frozen trace changed')
    if 'entry_flags' in case:require(trace[3]==case['entry_flags'],'Existing frozen entry flags changed')
@@ -189,7 +201,7 @@ def verify(rustc,output):
   try:native.bind(changed,rows)
   except ValueError as error:binding=str(error)
   else:raise ValueError('Below-identity binding admitted changed operand')
-  native_controls.append(dict(name=name,va=hex(va),replacement_hex=value.hex(),input_hex=blob.hex(),initial=initial,actions=actions,expected=expected,changed=actual,rejected=True,below_identity_binding_error=binding))
+  native_controls.append(dict(name=name,va=strict_hex(va),replacement_hex=value.hex(),input_hex=blob.hex(),initial=initial,actions=actions,expected=expected,changed=actual,rejected=True,below_identity_binding_error=binding))
  corpus_bytes=('\n'.join(json.dumps(x,sort_keys=True) for x in stream)+'\n').encode()
  result=dict(target_sha256=SHA256,native=original,source_sha256={n:hashlib.sha256((CRATE/n).read_bytes()).hexdigest() for n in ('Cargo.toml','Cargo.lock','src/lib.rs')},checker_sha256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),oracle_sha256=hashlib.sha256(ORACLE_PATH.read_bytes()).hexdigest(),native_collector_sha256=hashlib.sha256((NATIVE_PACKET/'collect.py').read_bytes()).hexdigest(),frozen_vectors_sha256=hashlib.sha256(oracle.VECTORS.read_bytes()).hexdigest(),shared_engine_sha256=hashlib.sha256(Path(engine.__file__).read_bytes()).hexdigest(),compiler_version=version,compiler_sha256=hashlib.sha256(rustc.read_bytes()).hexdigest(),flags=flags,unique_cases=len(fixtures),frozen_vectors_included=frozen_cases,alignments=8,evaluations=evaluations,mismatches=0,corpus_sha256=hashlib.sha256(corpus_bytes).hexdigest(),raw_comparisons_sha256=hashlib.sha256(raw.read_bytes()).hexdigest(),compiled_source_controls=controls,native_operand_controls=native_controls,own_code_bytes=len(body),own_code_instructions=len(ins),own_code_sha256=hashlib.sha256(body).hexdigest(),own_objects_reproducible=True,captured_executed=False,target_code_identity_measured=False,scope=original['scope'])
  (output/'rust-validation.json').write_text(json.dumps(result,indent=2)+'\n',encoding='utf8',newline='\n');(output/'corpus.jsonl').write_bytes(corpus_bytes)

@@ -11,6 +11,10 @@ field offset is flipped to show the run can tell. No objdump or readelf output i
 Standard library only.
 """
 
+
+def _strict_zip(*iterables):
+    return zip(*iterables, strict=True)
+
 import argparse
 import bisect
 import hashlib
@@ -1997,7 +2001,7 @@ class Harness:
                 memory.write(where + NODE_EDGES + index * 8, 8, edges[index] if index < len(edges) else UNMAPPED + index * 8)
         edges = [at + (index + 1) * NODE_SIZE for index in range(len(leaves))]
         node(at, keys, edges)
-        for where, leaf in zip(edges, leaves):
+        for where, leaf in _strict_zip(edges, leaves):
             node(where, leaf, [])
         return at, 1 if leaves else 0
 
@@ -2168,7 +2172,7 @@ def compare_answers(case, found, wanted):
         if keys:
             left, right = found.get(keys[0]), wanted.get(keys[0])
             if isinstance(left, list) and isinstance(right, list):
-                pairs = [(one, two) for one, two in zip(left, right) if one != two]
+                pairs = [(one, two) for one, two in _strict_zip(left, right) if one != two]
                 left, right = pairs[0] if pairs else (len(left), len(right))
             detail = "%s found %s wanted %s" % (keys[0], str(left)[:300], str(right)[:300])
         return "%s: differs: %s" % (case.label, detail)
@@ -2571,7 +2575,7 @@ def spec_controls(subset, answers):
     rows = []
     for bug in SPEC_BUGS:
         caught = ""
-        for case, found in zip(subset, answers):
+        for case, found in _strict_zip(subset, answers):
             trouble = compare_answers(case, found, spec_run(case, bug))
             if trouble:
                 caught = case.label

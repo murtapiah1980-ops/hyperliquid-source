@@ -13,6 +13,10 @@ runs the real bytes of the collect bodies, the B-tree iterators, the key/value s
 rmp leaf writers on generated cases, with faults injected at any leaf call, and compares written bytes, result
 record, the ordered leaf/stub call list, the deferred-state records and frees.  The binary is never executed.
 """
+
+
+def _strict_zip(*iterables):
+    return zip(*iterables, strict=True)
 import argparse
 import hashlib
 import json
@@ -1500,7 +1504,7 @@ def lay_nodes(nodes):
     for at, nd in nodes.items():
         b = bytearray(NODE_SPAN)
         put(b, NODE_PARENT, 8, nd["parent"])
-        for i, (k, v) in enumerate(zip(nd["keys"], nd["vals"])):
+        for i, (k, v) in enumerate(_strict_zip(nd["keys"], nd["vals"])):
             put(b, NODE_VALS + 8 * i, 8, v)
             b[NODE_KEYS + KEY_BYTES * i:NODE_KEYS + KEY_BYTES * (i + 1)] = k
         put(b, NODE_PIDX, 2, nd["pidx"])
@@ -1547,7 +1551,7 @@ def run_case(m, c):
     keep = {}
     for base, b in regions.items():
         keep[base] = (m.add_region(base, len(b), b), b)
-    for k, v in zip(SAVED_REGS, SAVED):
+    for k, v in _strict_zip(SAVED_REGS, SAVED):
         m.regs[k] = v
     m.regs[7], m.regs[6], m.regs[2] = OUT_AT, SER_AT, IT_AT
     m.regs[1], m.regs[8], m.regs[9] = JUNK + 1, JUNK + 8, JUNK + 9
@@ -1806,7 +1810,7 @@ def model_controls(cases, results):
     rows = []
     for mut in MODEL_MUTANTS:
         hit = None
-        for c, got in zip(cases, results):
+        for c, got in _strict_zip(cases, results):
             try:
                 want = model(c, reader(case_memory(c)), frozenset([mut]))
             except (KeyError, ToolError):
@@ -1915,7 +1919,7 @@ def generate(out, n=CASES, controls=True):
             f.write(f"{copy}\t{role}\t{va:#x}\t{total}\t{hit}\t{text}\n")
     lines = ["k\tcopy\tmode\tflag\tfault\tnodes\telems\trecord\tpanic\tcalls\tbytes\tresult"]
     digest = hashlib.sha256()
-    for c, got in zip(cases, results):
+    for c, got in _strict_zip(cases, results):
         row = case_row(c, got)
         digest.update(row.encode() + b"\n")
         if c["k"] % SAMPLE_EVERY == 0:

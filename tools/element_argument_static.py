@@ -39,6 +39,16 @@ takes it as the 3rd argument (rdx) -- its call site in 0x36a1330
 passes the element in rdx, and caller_b2's pinned body copies 0xb0
 bytes from rdx on its miss arm.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_isinstance_int(value):
+    return isinstance(value, int) and not isinstance(value, bool)
 import hashlib
 import json
 import re
@@ -3548,7 +3558,7 @@ def _rela_entries(data, secs):
             continue
         blob = _section_bytes(data, secs, sec['address'],
                               sec['address'] + sec['size'])
-        for off in range(0, len(blob) - 23, 24):
+        for off in strict_range(0, len(blob) - 23, 24):
             r_offset, r_info, r_addend = struct.unpack_from('<QQq', blob, off)
             entries.append((r_offset, r_info & 0xFFFFFFFF, r_info >> 32,
                             r_addend))
@@ -3960,9 +3970,9 @@ def analyze(data):
             'direct_stores': [_hx(a) for a in stores],
             'memcpy_calls': [
                 {'site': _hx(a),
-                 'dst': _hx(d) if isinstance(d, int) else d,
-                 'src': _hx(s) if isinstance(s, int) else s,
-                 'size': _hx(n) if isinstance(n, int) else n}
+                 'dst': _hx(d) if strict_isinstance_int(d) else d,
+                 'src': _hx(s) if strict_isinstance_int(s) else s,
+                 'size': _hx(n) if strict_isinstance_int(n) else n}
                 for a, d, s, n in got],
             'eight_fields_covered_by_direct_stores':
                 [_hx(f) for f in sorted(covered)]})
@@ -3975,9 +3985,9 @@ def analyze(data):
         raise AssertionError(
             f'helper_ca memcpy calls differ: {hgot!r} != {hwant!r}')
     fde_records['helper_ca']['memcpy_calls'] = [
-        {'site': _hx(a), 'dst': _hx(d) if isinstance(d, int) else d,
-         'src': _hx(s) if isinstance(s, int) else s,
-         'size': _hx(n) if isinstance(n, int) else n}
+        {'site': _hx(a), 'dst': _hx(d) if strict_isinstance_int(d) else d,
+         'src': _hx(s) if strict_isinstance_int(s) else s,
+         'size': _hx(n) if strict_isinstance_int(n) else n}
         for a, d, s, n in hgot]
     # cb2 covers all eight fields with direct stores; the buffer FDEs
     # other than cb2 cover none of them.

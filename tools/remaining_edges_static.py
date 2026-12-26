@@ -48,6 +48,18 @@ from .rela.dyn addends; the TLS facts come from the
 PT_TLS program header and the .tdata template bytes.
 """
 
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
+
 import hashlib
 import json
 import re
@@ -288,8 +300,8 @@ def body_record(data, start, end, want_sha, extents):
                                           + section['size']):
             offset = section['offset'] + (start
                                            - section['address'])
-    return {'start': hex(start), 'end': hex(end),
-            'file_offset': hex(offset), 'bytes': end - start,
+    return {'start': strict_hex(start), 'end': strict_hex(end),
+            'file_offset': strict_hex(offset), 'bytes': end - start,
             'sha256': digest}
 
 
@@ -337,7 +349,7 @@ def exports(data, role):
     start, end = OWNERS[role]
     text = subprocess.run(
         ['objdump', '-d', '-M', 'intel', '--no-show-raw-insn',
-         '--start-address', hex(start), '--stop-address', hex(end),
+         '--start-address', strict_hex(start), '--stop-address', strict_hex(end),
          str(TARGET)],
         check=True, capture_output=True, text=True).stdout
     return text.replace(str(TARGET), SNAPSHOT, 1)
@@ -350,8 +362,8 @@ def disasm_rows(data, start, end):
         name = tmp.name
     try:
         text = subprocess.run(
-            ['objdump', '-d', '--start-address', hex(start),
-             '--stop-address', hex(end), name],
+            ['objdump', '-d', '--start-address', strict_hex(start),
+             '--stop-address', strict_hex(end), name],
             check=True, capture_output=True, text=True).stdout
     finally:
         Path(name).unlink()
@@ -403,7 +415,7 @@ def store_census(data, start, end, bases=None):
                 disp = int(raw_disp, 0)
         if bases is not None and base not in bases:
             continue
-        found.append({'site': hex(va), 'base': base, 'disp': disp})
+        found.append({'site': strict_hex(va), 'base': base, 'disp': disp})
     return found
 
 
@@ -438,7 +450,7 @@ def access_census(data, start, end, disps, bases=None):
             op_text = m.group(0) + ')'
             is_store = (mnem in STORE_MNEMS and bool(operands)
                         and operands[-1].endswith(op_text))
-            found.append({'site': hex(va), 'base': base,
+            found.append({'site': strict_hex(va), 'base': base,
                           'disp': disp, 'mnem': mnem,
                           'store': is_store})
     return found
@@ -485,7 +497,7 @@ def byte_store_census(data, start, end):
             check(m is not None, f'unparsed store dst {dst}')
             raw_disp, base = m.group(1), m.group(2)
             disp = 0 if raw_disp in ('', '+') else int(raw_disp, 0)
-        found.append({'site': hex(va), 'base': base, 'disp': disp})
+        found.append({'site': strict_hex(va), 'base': base, 'disp': disp})
     return found
 
 
@@ -602,7 +614,7 @@ def call_censuses(data):
         tgt = base_va + i + 5 + rel
         if tgt in wanted:
             hits[wanted[tgt]].append(
-                {'site': hex(base_va + i),
+                {'site': strict_hex(base_va + i),
                  'kind': 'call' if blob[i] == 0xE8 else 'jmp'})
     expect_sites = {
         'bucket': [('0x5cea839', 'call'), ('0x5ceb06e', 'call')],
@@ -630,7 +642,7 @@ def rela_entries(data):
             continue
         blob = data[section['offset']:
                     section['offset'] + section['size']]
-        for i in range(0, len(blob) - 23, 24):
+        for i in strict_range(0, len(blob) - 23, 24):
             off, info, addend = struct.unpack_from('<QQq', blob, i)
             entries[off] = (info & 0xFFFFFFFF, info >> 32, addend)
     return entries
@@ -644,7 +656,7 @@ def relative_refs(data):
             by_target.setdefault(addend, []).append(off)
     records = {}
     for role, target in CALL_TARGETS.items():
-        records[role] = [hex(x) for x in
+        records[role] = [strict_hex(x) for x in
                          sorted(by_target.get(target, []))]
     check(records['poll'] == ['0x64dfe40'],
           f"poll relative refs drift: {records['poll']}")
@@ -664,7 +676,7 @@ def slots_census(data):
         check(typ == 8, f'slot {slot:#x} is not RELATIVE')
         check(addend == target,
               f'slot {slot:#x} resolves to {addend:#x}')
-        records[hex(slot)] = hex(target)
+        records[strict_hex(slot)] = strict_hex(target)
     return records
 
 
@@ -673,7 +685,7 @@ def strings_census(data):
     for role, (va, size, text) in STRINGS.items():
         raw = read(va, data, size)
         check(raw.decode() == text, f'string drift {role}')
-        records[role] = {'va': hex(va), 'bytes': size, 'text': text}
+        records[role] = {'va': strict_hex(va), 'bytes': size, 'text': text}
     return records
 
 
@@ -692,9 +704,9 @@ def locations_census(data):
         typ, _, addend = entries[va]
         check(typ == 8 and addend == ptr,
               f'location {va:#x} ptr resolves to {addend:#x}')
-        records[hex(va)] = {
-            'qwords': [hex(q) for q in qwords],
-            'file_ptr': hex(ptr), 'len': length,
+        records[strict_hex(va)] = {
+            'qwords': [strict_hex(q) for q in qwords],
+            'file_ptr': strict_hex(ptr), 'len': length,
             'line': line, 'col': col}
     return records
 
@@ -706,7 +718,7 @@ def tls_census(data):
     e_phentsize = struct.unpack_from('<H', data, 0x36)[0]
     e_phnum = struct.unpack_from('<H', data, 0x38)[0]
     tls = None
-    for i in range(e_phnum):
+    for i in strict_range(e_phnum):
         off = e_phoff + i * e_phentsize
         p_type, _f, _o, _v, _p, filesz, memsz, _a = \
             struct.unpack_from('<IIQQQQQQ', data, off)
@@ -724,14 +736,14 @@ def tls_census(data):
     cell = {}
     for name, off in (('counter', 0x50), ('tag', 0x58),
                       ('handle', 0x60)):
-        cell[name] = hex(struct.unpack('<Q', read(base + off,
+        cell[name] = strict_hex(struct.unpack('<Q', read(base + off,
                                                   data, 8))[0])
     state = read(base + 0x98, data, 1)[0]
     check(cell == {'counter': '0x0', 'tag': '0x2',
                    'handle': '0x0'} and state == 0,
           f'TLS template drift: {cell} state={state}')
     return {
-        'pt_tls_filesz': hex(filesz), 'pt_tls_memsz': hex(memsz),
+        'pt_tls_filesz': strict_hex(filesz), 'pt_tls_memsz': strict_hex(memsz),
         'cell_block_offset': '0x50',
         'template_counter': cell['counter'],
         'template_tag': cell['tag'],
@@ -745,7 +757,7 @@ def pins_census(data):
     for site, want in PINS.items():
         raw = read(site, data, len(bytes.fromhex(want)))
         check(raw.hex() == want, f'pin drift at {site:#x}')
-        records[hex(site)] = want
+        records[strict_hex(site)] = want
     return records
 
 

@@ -33,6 +33,18 @@ streams plus table-offset equality.  The two gates are
 hash- and pin-pinned only.
 """
 
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
+
 import hashlib
 import json
 import re
@@ -329,7 +341,7 @@ def read(va, data, size=None):
             end = (len(data) if size is None else
                    min(len(data), offset + size))
             return offset, bytes(data[offset:end])
-    raise ValueError(hex(va))
+    raise ValueError(strict_hex(va))
 
 
 def read_string(va, data, size):
@@ -343,7 +355,7 @@ def section_name(va, data):
         if (section['address'] <= va and
                 va < section['address'] + section['size']):
             return section['name']
-    raise ValueError(hex(va))
+    raise ValueError(strict_hex(va))
 
 
 def check(condition, message):
@@ -378,8 +390,8 @@ def owners(data):
                   read(fva, data, size)[1].hex() == want['bytes_hex'],
                   f'frame mismatch {role} {kind}')
         records[role] = {
-            'start': hex(start), 'end': hex(end),
-            'file_offset': hex(offset), 'bytes': end - start,
+            'start': strict_hex(start), 'end': strict_hex(end),
+            'file_offset': strict_hex(offset), 'bytes': end - start,
             'sha256': digest}
     return records
 
@@ -421,7 +433,7 @@ def rela_entries(data):
             continue
         blob = data[section['offset']:
                     section['offset'] + section['size']]
-        for i in range(0, len(blob) - 23, 24):
+        for i in strict_range(0, len(blob) - 23, 24):
             off, info, addend = struct.unpack_from('<QQq', blob, i)
             entries[off] = (info & 0xFFFFFFFF, info >> 32, addend)
     return entries
@@ -461,7 +473,7 @@ def slots_census(data):
         typ, _, addend = entries[off]
         check(typ == 8, f'slot {slot} is not R_X86_64_RELATIVE')
         check(addend == int(want, 16),
-              f'slot {slot} resolves to {hex(addend)}, want {want}')
+              f'slot {slot} resolves to {strict_hex(addend)}, want {want}')
         records[slot] = {'relocation_type': typ, 'addend': want}
     for slot, want in SYMBOL_SLOTS.items():
         off = int(slot, 16)
@@ -476,23 +488,23 @@ def slots_census(data):
         check(off in entries, f'vtable entry {i} has no relocation')
         typ, _, addend = entries[off]
         check(typ == 8 and addend == int(want, 16),
-              f'vtable entry {i} resolves to {hex(addend)}')
-        vt[hex(8 * i)] = want
-    records['vtable_b'] = {'base': hex(VTABLE_B), 'entries': vt}
+              f'vtable entry {i} resolves to {strict_hex(addend)}')
+        vt[strict_hex(8 * i)] = want
+    records['vtable_b'] = {'base': strict_hex(VTABLE_B), 'entries': vt}
     statics = {}
     for va, packed in LU_STATICS.items():
         off = int(va, 16)
         check(off in entries, f'lustatic {va} has no relocation')
         typ, _, addend = entries[off]
         check(typ == 8 and addend == LU_FILE_VA,
-              f'lustatic {va} file pointer is {hex(addend)}')
+              f'lustatic {va} file pointer is {strict_hex(addend)}')
         len_q = struct.unpack('<Q', read(off + 8, data, 8)[1])[0]
         packed_q = struct.unpack(
             '<Q', read(off + 16, data, 8)[1])[0]
         check(len_q == 0xE, f'lustatic {va} len {len_q}')
         check(packed_q == int(packed, 16),
-              f'lustatic {va} packed {hex(packed_q)}')
-        statics[va] = {'file': hex(LU_FILE_VA), 'len': '0xe',
+              f'lustatic {va} packed {strict_hex(packed_q)}')
+        statics[va] = {'file': strict_hex(LU_FILE_VA), 'len': '0xe',
                        'packed': packed}
     records['lu_statics'] = statics
     return records
@@ -502,11 +514,11 @@ def table_entries(data, base, lo, hi, count=4):
     offset, _ = read(base, data, 4 * count)
     raw = data[offset:offset + 4 * count]
     out = []
-    for i in range(count):
+    for i in strict_range(count):
         delta = struct.unpack_from('<i', raw, 4 * i)[0]
         target = base + delta
         check(lo <= target < hi,
-              f'table {hex(base)} entry {i} escapes its body')
+              f'table {strict_hex(base)} entry {i} escapes its body')
         out.append(target)
     return out
 
@@ -520,13 +532,13 @@ def tables_census(data):
         for name, base, want in specs:
             got = table_entries(data, base, lo, hi)
             if want is not None:
-                check([hex(t) for t in got] == want,
+                check([strict_hex(t) for t in got] == want,
                       f'{role} table {name} mismatch')
-            per[name] = {'base': hex(base), 'section':
+            per[name] = {'base': strict_hex(base), 'section':
                          section_name(base, data),
-                         'entries': {hex(i): hex(t)
+                         'entries': {strict_hex(i): strict_hex(t)
                                      for i, t in enumerate(got)},
-                         'offsets': [hex(t - lo) for t in got]}
+                         'offsets': [strict_hex(t - lo) for t in got]}
         records[role] = per
     # Clone tables must reproduce the originals arm-for-arm,
     # offset for offset.
@@ -563,16 +575,16 @@ def gate_census(data):
         off = int(mm.group(1), 16)
         if not (0x120 <= off < 0x1F0):
             continue
-        key = hex(off)
+        key = strict_hex(off)
         if ins.startswith('lea'):
-            put(leas, key, hex(va))
+            put(leas, key, strict_hex(va))
         elif ins.startswith(('cmp', 'test')):
-            put(loads, key, hex(va))
+            put(loads, key, strict_hex(va))
         elif '(%rbx)' in (ins.split(',', 1)[-1] if ',' in ins
                           else ''):
-            put(stores, key, hex(va))
+            put(stores, key, strict_hex(va))
         else:
-            put(loads, key, hex(va))
+            put(loads, key, strict_hex(va))
     records = {}
     for off in sorted(set(stores) | set(loads) | set(leas)):
         entry = {}
@@ -629,7 +641,7 @@ def pins_census(data):
         rel = struct.unpack('<i', raw[1:])[0]
         got = va + 5 + rel
         check(got == int(want, 16),
-              f'call pin {site} -> {hex(got)}, want {want}')
+              f'call pin {site} -> {strict_hex(got)}, want {want}')
         records['calls'][site] = want
     for site, want in BYTE_PINS.items():
         va = int(site, 16)
@@ -638,7 +650,7 @@ def pins_census(data):
         records['bytes'][site] = want
     bits = struct.unpack('<Q', read(0x2CB9903 + 2, data, 8)[1])[0]
     check(bits == R14_F64_BITS, 'r14 f64 immediate mismatch')
-    records['r14_f64'] = {'bits': hex(bits),
+    records['r14_f64'] = {'bits': strict_hex(bits),
                           'value': struct.unpack(
                               '<d', struct.pack('<Q', bits))[0]}
     return records
@@ -648,7 +660,7 @@ def strings_census(data):
     records = {}
     lu = read_string(LU_FILE_VA, data, 14)
     check(lu == 'base/src/lu.rs', 'lu.rs string mismatch')
-    records['lu_rs'] = {'va': hex(LU_FILE_VA),
+    records['lu_rs'] = {'va': strict_hex(LU_FILE_VA),
                         'section': section_name(LU_FILE_VA, data),
                         'value': lu}
     aw = read_string(0x451330, data, 16)

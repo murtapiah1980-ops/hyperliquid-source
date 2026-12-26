@@ -12,6 +12,10 @@ each body and of the real leaf writers (array header and Compound::end of both s
 cases, with the inner serializers as argument-checking contract stubs, and compares the written bytes, the result
 record, the ordered fallible-call list and every inner argument. The binary is never executed.
 """
+
+
+def _strict_zip(*iterables):
+    return zip(*iterables, strict=True)
 import argparse
 import hashlib
 import json
@@ -1450,7 +1454,7 @@ def run_case(m, c):
     out = m.add_region(OUT_AT, 0x18, b"\x5a" * 0x18)
     val = m.add_region(VAL_AT, 0x80, c["val_bytes"])
     name = m.add_region(NAME_AT, 0x40, c["name"] + bytes(0x40 - len(c["name"])))
-    for k, v in zip(SAVED_REGS, SAVED):
+    for k, v in _strict_zip(SAVED_REGS, SAVED):
         m.regs[k] = v
     m.regs[9], m.regs[10], m.regs[11] = c["r9"], JUNK + 10, JUNK + 11
     m.regs[7], m.regs[6], m.regs[2], m.regs[1], m.regs[8] = OUT_AT, SER_AT, NAME_AT, len(c["name"]), VAL_AT
@@ -1486,7 +1490,7 @@ def inner_matches(want, got):
     """Field calls must match exactly; a seq record is compared on its defined words only."""
     if len(want) != len(got):
         return False
-    for w, g in zip(want, got):
+    for w, g in _strict_zip(want, got):
         if w[0] != g[0]:
             return False
         if w[0] == "field":

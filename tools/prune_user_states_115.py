@@ -10,6 +10,10 @@ edges stubbed. A separately written specification predicts every result, and eve
 flipped to show the run can tell. No objdump or readelf output is parsed, and the binary is never executed. Standard library only.
 """
 
+
+def _strict_zip(*iterables):
+    return zip(*iterables, strict=True)
+
 import argparse
 import bisect
 import collections
@@ -1710,7 +1714,7 @@ class Harness:
             raise Halt("memcmp size")
         left, right = m.memory.bytes_at(regs[RDI], count), m.memory.bytes_at(regs[RSI], count)
         regs[RAX] = 0
-        for one, two in zip(left, right):
+        for one, two in _strict_zip(left, right):
             if one != two:
                 regs[RAX] = (one - two) & MASK[4]
                 break
@@ -2432,7 +2436,7 @@ def spec_controls(image, cases):
             raise EvidenceError("probe case crashed: %s" % error)
     out = []
     for name, spec in wrong_specs():
-        out.append(("wrong rule: " + name, any(spec(case) != answer for case, answer in zip(probe, found))))
+        out.append(("wrong rule: " + name, any(spec(case) != answer for case, answer in _strict_zip(probe, found))))
     return out
 
 

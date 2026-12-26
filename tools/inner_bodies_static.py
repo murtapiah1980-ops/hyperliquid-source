@@ -19,6 +19,16 @@ census of direct stores and memcpy destinations into its range before
 the call.  GOT slot references are resolved from the raw instruction
 bytes (ff15/ff25/rip-relative loads), never from objdump comments.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_isinstance_int(value):
+    return isinstance(value, int) and not isinstance(value, bool)
 import hashlib
 import json
 import re
@@ -232,7 +242,7 @@ def _production(rows, disp, size, cutoff, since=None):
         if addr >= cutoff or (since is not None and addr <= since):
             continue
         binds = _memcpy_bindings(rows, addr)
-        if isinstance(binds['dst'], int) and disp <= binds['dst'] < disp + size:
+        if strict_isinstance_int(binds['dst']) and disp <= binds['dst'] < disp + size:
             mc.append({'addr': _hx(addr), 'dst': binds['dst'],
                        'src': binds['src'], 'size': binds['size']})
     return {'stores': stores, 'memcpy_into': mc}
@@ -703,7 +713,7 @@ def _rela_entries(data, secs):
             continue
         blob = _section_bytes(data, secs, sec['address'],
                               sec['address'] + sec['size'])
-        for off in range(0, len(blob) - 23, 24):
+        for off in strict_range(0, len(blob) - 23, 24):
             r_offset, r_info, r_addend = struct.unpack_from('<QQq', blob, off)
             entries.append((r_offset, r_info & 0xFFFFFFFF, r_info >> 32,
                             r_addend))

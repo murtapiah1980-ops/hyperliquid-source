@@ -12,6 +12,12 @@ payload byte order, the compound counter, the buffered copy and the error hand-b
 
 The binary is never executed; the reconstruction is `seq.model` (part A) and `model_b` (part B).
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
 import argparse
 import hashlib
 import itertools
@@ -144,7 +150,7 @@ def model_b(c, row, mut=frozenset()):
         return words[i]
 
     count = seq.iterations(n, 8, mut)
-    walk = range(count) if count is not None else itertools.count()
+    walk = strict_range(count) if count is not None else itertools.count()
     err = (vd.ERR_TAG if "wu-err-tag" not in mut else vd.EXT_TAG, vd.FAULT[0], vd.FAULT[1])
     if not seq.buffered(n, mut):
         ev.append(("hdr", n & 0xffffffff))
@@ -276,7 +282,7 @@ def evaluate_b(image, ext, rows, cases, mut=frozenset(), override=None, stop_on_
 
 def word_pool(stream, k, count):
     out = []
-    for i in range(count):
+    for i in strict_range(count):
         sel = (k + i) % 4
         if sel == 0:
             out.append(VALS[stream.below(len(VALS))])
@@ -323,7 +329,7 @@ def all_cases_b(rows, layouts, per_body=PER_UINT):
     out = []
     for va in sorted(rows):
         stream = vd.Stream(f"rmp-seq-wide/uint/{va:#x}")
-        for k in range(per_body):
+        for k in strict_range(per_body):
             out.append(make_case_b(stream, va, layouts[va], k, rows[va]))
     return out
 

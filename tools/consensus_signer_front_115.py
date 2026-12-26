@@ -9,6 +9,10 @@ never executed. Standard library only.
 
     python3 tools/consensus_signer_front_115.py --out <dir>
 """
+
+
+def _strict_zip(*iterables):
+    return zip(*iterables, strict=True)
 import argparse
 import bisect
 import collections
@@ -1885,7 +1889,7 @@ class Run:
         count = machine.regs[RDX]
         left, right = self.memory.bytes_at(machine.regs[RDI], count), self.memory.bytes_at(machine.regs[RSI], count)
         result = 0
-        for a, b in zip(left, right):
+        for a, b in _strict_zip(left, right):
             if a != b:
                 result = a - b
                 break
@@ -2422,9 +2426,9 @@ def execute(run, c, after_prepare=None, flaws=()):
     if entry == "ring":
         want_ret = (want_ret[0], want_ret[1])
     log = list(run.log)
-    for k, (a, b) in enumerate(zip(log, want_log)):
+    for k, (a, b) in enumerate(_strict_zip(log, want_log)):
         if a[0] == "iter" and b[0] == "iter" and None in b[3]:
-            log[k] = a[:3] + (tuple(None if w is None else v for v, w in zip(a[3], b[3])),) + a[4:]
+            log[k] = a[:3] + (tuple(None if w is None else v for v, w in _strict_zip(a[3], b[3])),) + a[4:]
     got = (ret, out, tuple(log))
     want = (want_ret, want_out, tuple(want_log))
     return got, want

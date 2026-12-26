@@ -26,6 +26,24 @@ machine code with a small concrete x86-64 evaluator (no external programs, the b
 .got target is a boundary).  Every case is compared with the pure-Python reconstruction of its family; negative
 controls show that wrong reconstructions, corrupted code bytes and out-of-range inputs are detected.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
+
+
+def strict_bin(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_bin() refuses bool packet integers")
+    return bin(value)
 import argparse
 import hashlib
 import json
@@ -92,7 +110,7 @@ class Image:
                        if s["type"] != 8 and s["address"] and s["size"]]
         rela = next(s for s in self.secs if s["name"] == ".rela.dyn")
         self.relative, self.imports = {}, {}
-        for pos in range(rela["offset"], rela["offset"] + rela["size"], 24):
+        for pos in strict_range(rela["offset"], rela["offset"] + rela["size"], 24):
             where, info, addend = struct.unpack_from("<QQq", data, pos)
             if info & 0xffffffff == 8:
                 self.relative[where] = addend & M64
@@ -440,7 +458,7 @@ class Machine:
     def flags_logic(self, res, size):
         res &= (1 << size) - 1
         self.zf, self.sf, self.cf, self.of = res == 0, bool(res >> (size - 1)), False, False
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
         return res
 
     def flags_add(self, a, b, size):
@@ -450,7 +468,7 @@ class Machine:
         hb = size - 1
         self.of = (a >> hb) == (b >> hb) and (res >> hb) != (a >> hb)
         self.zf, self.sf = res == 0, bool(res >> (size - 1))
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
         return res
 
     def flags_adc(self, a, b, size):
@@ -460,7 +478,7 @@ class Machine:
         hb = size - 1
         self.of = ((a >> hb) & 1) == ((b >> hb) & 1) and (res >> hb) != ((a >> hb) & 1)
         self.zf, self.sf = res == 0, bool(res >> hb)
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
         return res
 
     def flags_sbb(self, a, b, size):
@@ -470,7 +488,7 @@ class Machine:
         hb = size - 1
         self.of = ((a >> hb) & 1) != ((b >> hb) & 1) and (res >> hb) != ((a >> hb) & 1)
         self.zf, self.sf = res == 0, bool(res >> hb)
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
         return res
 
     def flags_sub(self, a, b, size):
@@ -479,7 +497,7 @@ class Machine:
         hb = size - 1
         self.of = (a >> hb) != (b >> hb) and (res >> hb) != (a >> hb)
         self.zf, self.sf = res == 0, bool(res >> (size - 1))
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
         return res
 
     def cond(self, code, va):
@@ -1221,7 +1239,7 @@ def ps_model(c, mut=frozenset()):
                 value &= ~0xff
             ptr += 0 if "push_no_advance" in mut and n == 7 else n
         words[n_len] = value
-        reads = list(range(n + 1 if "push_reads_padded_qword" in mut and n == 5 else n))
+        reads = list(strict_range(n + 1 if "push_reads_padded_qword" in mut and n == 5 else n))
         return {"ret": PS_R_OK, "len": n_len + 1, "ptr": ptr, "words": words, "reads": reads}
     if fam == "DUP":
         if not n <= n_len <= PS_LIMIT - 1 or ("dup_upper_1022" in mut and n_len == PS_LIMIT - 1):
@@ -1259,7 +1277,7 @@ def ps_stack_image(words, lo, hi):
     if type(words) is not dict or any(type(k) is not int or type(v) is not int for k, v in words.items()) or type(lo) is not int or type(hi) is not int:
         raise ValueError('ps_stack_image requires exact dict words of exact ints and exact int lo/hi')
     return b"".join(words[i].to_bytes(32, "little") if i in words else bytes([PS_SLACK_FILL]) * 32
-                    for i in range(lo, hi))
+                    for i in strict_range(lo, hi))
 
 
 # ---------------------------------------------------------------- harness
@@ -1273,7 +1291,7 @@ class ps_CodeMachine(TraceMachine):
     def load(self, at, size):
         at &= M64
         if PS_CODE_AT <= at < PS_CODE_AT + 0x1000:
-            self.code_reads.update(range(at - PS_CODE_AT - self.code_ptr, at - PS_CODE_AT - self.code_ptr + size))
+            self.code_reads.update(strict_range(at - PS_CODE_AT - self.code_ptr, at - PS_CODE_AT - self.code_ptr + size))
         return super().load(at, size)
 
 
@@ -1359,7 +1377,7 @@ def ps_make_case(s, op, k):
     n_len = ps_stack_len(s, op, mode)
     lo = max(0, n_len - PS_WINDOW)
     words = {}
-    for i in range(lo, n_len):
+    for i in strict_range(lo, n_len):
         words[i] = ps_rand_word(s) if s.below(3) else s.pick(PS_EDGE)
     off = s.below(16)
     imm = ps_imm_bytes(s, n) if fam == "PUSH" else b""
@@ -1369,7 +1387,7 @@ def ps_make_case(s, op, k):
 
 def ps_all_cases():
     s = Stream("re11-push-dup-swap-115")
-    return [ps_make_case(s, op, k) for op in PS_OPS for k in range(PS_PER_OP)]
+    return [ps_make_case(s, op, k) for op in PS_OPS for k in strict_range(PS_PER_OP)]
 
 
 # ---------------------------------------------------------------- static evidence
@@ -1793,7 +1811,7 @@ def cf_compare(c, want, got):
 CF_CASES = 6000
 CF_OPS = sorted(CF_BODIES)
 CF_WEIGHT = {0x00: 1, 0x5b: 1, 0xfe: 1, 0x0c: 1, 0x56: 4, 0x57: 4, 0x58: 2, 0x59: 2, 0xe6: 4, 0xe7: 4, 0xe8: 4}
-CF_ROTA = [op for op in CF_OPS for _ in range(CF_WEIGHT[op])]
+CF_ROTA = [op for op in CF_OPS for _ in strict_range(CF_WEIGHT[op])]
 CF_EDGE = (0, 1, 2, 7, 8, 0xff, M64 - 1, M64, 1 << 64, (1 << 64) + 1, 1 << 128, 1 << 192, M256)
 CF_SPECS = (0, 5, 0xb, 0xd, 0xe, 0xf, 0x11, 0xff)
 CF_MODES = ("random", "edge", "full-stack", "empty-stack", "valid-dest", "threshold", "gate-edge", "random",
@@ -1856,9 +1874,9 @@ def cf_make_case(s, k):
         it[CF_I_SPEC] = s.pick((0xe, 0xf, 0x11, 0xff))
     lo = max(n - cf_depth(op), 0)
     stem = s.take(30)
-    words = {i: int.from_bytes(stem + i.to_bytes(2, "little"), "little") for i in range(lo, n)}
+    words = {i: int.from_bytes(stem + i.to_bytes(2, "little"), "little") for i in strict_range(lo, n)}
     if n and op in (0x56, 0x57):
-        valid = [d for d in range(min(bitlen, 8 * CF_MAP_SIZE)) if bitmap[d >> 3] >> (d & 7) & 1]
+        valid = [d for d in strict_range(min(bitlen, 8 * CF_MAP_SIZE)) if bitmap[d >> 3] >> (d & 7) & 1]
         if mode in ("valid-dest", "threshold") and valid:
             words[n - 1] = s.pick(valid)
         elif mode in ("edge", "high-limb"):
@@ -1889,7 +1907,7 @@ def cf_make_case(s, k):
 
 def cf_all_cases():
     s = Stream("re11-control-flow-115")
-    return [cf_make_case(s, k) for k in range(CF_CASES)]
+    return [cf_make_case(s, k) for k in strict_range(CF_CASES)]
 
 
 # ---------------------------------------------------------------- static evidence
@@ -1978,7 +1996,7 @@ def cf_static_evidence(image):
         decoded[f] = sweep_padded(image, lo, hi)
         calls = cf_call_sites(decoded[f], lo, hi)
         if calls != cf_expected_calls(f):
-            fail(f"body {f:#x} has unexpected calls {[(hex(a), k) for a, k, _ in calls]}")
+            fail(f"body {f:#x} has unexpected calls {[(strict_hex(a), k) for a, k, _ in calls]}")
         op, name = names[f]
         funcs[f"{f:#x}"] = {"opcode": f"{op:#x}", "inferred_name": name, "fde_end": f"{hi:#x}",
                             "fde_bytes": hi - lo, "sha256": hashlib.sha256(image.code(lo, hi - lo)).hexdigest(),

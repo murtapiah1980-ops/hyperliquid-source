@@ -18,6 +18,10 @@ and compares every run with independent pure-Python rules. Only the panic helper
 
 Usage: python3 tools/order_host_checks_115.py --out <folder>
 """
+
+
+def _strict_zip(*iterables):
+    return zip(*iterables, strict=True)
 import argparse
 import bisect
 import collections
@@ -278,7 +282,7 @@ class Machine(cpu.Machine):
         if two == 0x60:                                                    # punpcklbw
             self.xmm[reg] = bytes(b for i in range(8) for b in (dst[i], src[i]))
         elif two == 0x74:                                                  # pcmpeqb
-            self.xmm[reg] = bytes(255 if a == b else 0 for a, b in zip(dst, src))
+            self.xmm[reg] = bytes(255 if a == b else 0 for a, b in _strict_zip(dst, src))
         elif two == 0x76:                                                  # pcmpeqd
             self.xmm[reg] = b"".join(b"\xff" * 4 if dst[i:i + 4] == src[i:i + 4] else bytes(4) for i in range(0, 16, 4))
         elif two == 0x70:

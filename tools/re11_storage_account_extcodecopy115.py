@@ -29,6 +29,28 @@ Negative controls (wrong reconstructions, corrupted code bytes, corrupted binary
 must all be detected.  `--out DIR` regenerates every evidence file; case listings are sampled (every
 10th row) and the full listings are pinned by SHA-256 in summary.json (`--full` writes them whole).
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
+
+
+def strict_bin(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_bin() refuses bool packet integers")
+    return bin(value)
+
+
+def strict_isinstance_int(value):
+    return isinstance(value, int) and not isinstance(value, bool)
 import argparse
 import concurrent.futures
 import hashlib
@@ -93,7 +115,7 @@ class Image:
                        if s["type"] != 8 and s["address"] and s["size"]]
         rela = next(s for s in self.secs if s["name"] == ".rela.dyn")
         self.relative, self.imports = {}, {}
-        for pos in range(rela["offset"], rela["offset"] + rela["size"], 24):
+        for pos in strict_range(rela["offset"], rela["offset"] + rela["size"], 24):
             where, info, addend = struct.unpack_from("<QQq", data, pos)
             if info & 0xffffffff == 8:
                 self.relative[where] = addend & M64
@@ -440,7 +462,7 @@ class Machine:
     def flags_logic(self, res, size):
         res &= (1 << size) - 1
         self.zf, self.sf, self.cf, self.of = res == 0, bool(res >> (size - 1)), False, False  # and/or/xor/test clear CF and OF
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
         return res
 
     def flags_add(self, a, b, size):
@@ -450,7 +472,7 @@ class Machine:
         hb = size - 1
         self.of = (a >> hb) == (b >> hb) and (res >> hb) != (a >> hb)
         self.zf, self.sf = res == 0, bool(res >> (size - 1))
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
         return res
 
     def flags_adc(self, a, b, size):
@@ -460,7 +482,7 @@ class Machine:
         hb = size - 1
         self.of = ((a >> hb) & 1) == ((b >> hb) & 1) and (res >> hb) != ((a >> hb) & 1)
         self.zf, self.sf = res == 0, bool(res >> hb)
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
         return res
 
     def flags_sbb(self, a, b, size):
@@ -470,7 +492,7 @@ class Machine:
         hb = size - 1
         self.of = ((a >> hb) & 1) != ((b >> hb) & 1) and (res >> hb) != ((a >> hb) & 1)
         self.zf, self.sf = res == 0, bool(res >> hb)
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
         return res
 
     def flags_sub(self, a, b, size):
@@ -479,7 +501,7 @@ class Machine:
         hb = size - 1
         self.of = (a >> hb) != (b >> hb) and (res >> hb) != (a >> hb)
         self.zf, self.sf = res == 0, bool(res >> (size - 1))
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
         return res
 
     def cond(self, code, va):
@@ -1166,7 +1188,7 @@ def sl_build_table(c, mut=frozenset()):
         h = sl_addr_hash(addr, c["secret"], c["seed"], mut)
         setc(slot, h >> 57)
         mem[ctrl_off - (slot + 1) * SL_BUCKET:ctrl_off - (slot + 1) * SL_BUCKET + 20] = addr
-    for i in range(nb):
+    for i in strict_range(nb):
         mem[ctrl_off + i] = ctrl[i]
     for i in range(16):
         mem[ctrl_off + nb + i] = ctrl[i % nb] if nb < 16 else ctrl[i]
@@ -1226,7 +1248,7 @@ def sl_setup(m, c):
         acct = mc.load(ctx, 8)
         ptrs = (mc.load(ctx + 0x8, 8), mc.load(ctx + 0x10, 8), mc.load(ctx + 0x18, 8))
         if ptrs != (SL_HOST_AT + SL_H_CTX_A, SL_HOST_AT + SL_H_WARM, SL_HOST_AT + SL_H_CTX_B):
-            fail(f"load context pointers {[hex(x) for x in ptrs]}")
+            fail(f"load context pointers {[strict_hex(x) for x in ptrs]}")
         word = mc.load(ctx + 0x20, 4)
         addr = bytes(mc.load(ctx + 0x24 + i, 1) for i in range(20))
         k = bytes(mc.load(kp + i, 1) for i in range(32))
@@ -1311,13 +1333,13 @@ def sl_make_case(s, mode):
         a = s.take(20)
         if a != target and a not in others:
             others.append(a)
-    tombs = sorted({s.below(nb) for _ in range(s.below(4))})
+    tombs = sorted({s.below(nb) for _ in strict_range(s.below(4))})
     decoys = []
     present = mode != "absent" and (mode == "cluster" or s.below(6) != 0)
     h = sl_addr_hash(target, secret, seed)
     if mode in ("decoy", "cluster") or s.below(4) == 0:
         # FULL ctrl bytes with the target's h2 in the target's first group, different address
-        for _ in range(1 + s.below(3)):
+        for _ in strict_range(1 + s.below(3)):
             i = ((h & (nb - 1)) + s.below(16)) & (nb - 1)
             if i not in tombs and all(i != j for j, _ in decoys):
                 fake = bytearray(target)
@@ -1350,7 +1372,7 @@ def sl_make_case(s, mode):
     gas_ref = params[SL_P_COLD]
     gas = (gas_ref + s.below(5) - 2) & M64 if s.below(2) else s.pick([0, 1, s.below(200000), M64])
     n = s.pick([1, 1, 2, 5]) if s.below(14) else 0
-    c.update({"mode": mode, "params": params, "gas": gas, "n": n, "stack": [sl_rand_word(s) for _ in range(n)],
+    c.update({"mode": mode, "params": params, "gas": gas, "n": n, "stack": [sl_rand_word(s) for _ in strict_range(n)],
               "spec": s.below(13), "tag": s.pick([0, 1, 0, 1, 2]), "rdx_high": s.pick([0, 0, 1, 0xff, 0x80, 0xabcdef]),
               "value": sl_rand_word(s), "word390": int.from_bytes(s.take(4), "little")})
     return c
@@ -1359,7 +1381,7 @@ def sl_make_case(s, mode):
 def sl_all_cases():
     s = Stream("re11-sload-handler-115")
     out = []
-    for k in range(SL_TOTAL):
+    for k in strict_range(SL_TOTAL):
         mode = ["any", "decoy", "cluster", "any", "near", "absent", "any", "decoy", "empty", "any"][k % 10]
         c = sl_make_case(s, mode)
         c["entry"] = SL_TWIN if (k // 10) % 2 else SL_HANDLER
@@ -1701,8 +1723,8 @@ def ar_keccak256(data, rate=0x88):
     st = [0] * 25
     padded = bytearray(data) + b"\x01" + bytes((-len(data) - 1) % rate)
     padded[-1] |= 0x80
-    for k in range(0, len(padded), rate):
-        for i in range(rate // 8):
+    for k in strict_range(0, len(padded), rate):
+        for i in strict_range(rate // 8):
             st[i] ^= int.from_bytes(padded[k + 8 * i:k + 8 * i + 8], "little")
         st = ar_keccak_f(st)
     return b"".join(v.to_bytes(8, "little") for v in st[:4])
@@ -2044,7 +2066,7 @@ def ar_make_case(st, op, copy, k):
     n = st.pick(AR_LENS)
     c["len"] = n
     c["stack"] = {}
-    for i in range(max(0, n - AR_WORDS_PER_FILL), n):
+    for i in strict_range(max(0, n - AR_WORDS_PER_FILL), n):
         c["stack"][i] = st.pick((ar_rand_word(st), ar_rand_word(st) & ((1 << 160) - 1), st.below(0x100)))
     c["addr"] = bytes(20)
     c["load_code"] = 0
@@ -2056,10 +2078,10 @@ def ar_all_cases():
     for op in AR_OPS:
         for copy in (0, 1):
             st = Stream(f"re11-account-read-115/{ar_name(op)}/{copy}")
-            out += [ar_make_case(st, op, copy, k) for k in range(AR_PER_BODY)]
+            out += [ar_make_case(st, op, copy, k) for k in strict_range(AR_PER_BODY)]
     for copy in (0, 1):
         st = Stream(f"re11-account-read-115/loader/{copy}")
-        out += [ar_make_case(st, AR_LOADER_OP, copy, k) for k in range(AR_PER_LOADER)]
+        out += [ar_make_case(st, AR_LOADER_OP, copy, k) for k in strict_range(AR_PER_LOADER)]
     return out
 
 
@@ -2580,7 +2602,7 @@ def tw_layout(nb, entries, tombs, decoys, key_len):
         mem[at + key_len:at + key_len + len(payload)] = payload
     if TW_EMPTY not in ctrl:
         fail("table has no EMPTY slot")
-    for i in range(nb):
+    for i in strict_range(nb):
         mem[ctrl_off + i] = ctrl[i]
     for i in range(16):
         mem[ctrl_off + nb + i] = ctrl[i % nb]
@@ -2718,7 +2740,7 @@ def tw_run_case(m, c):
     got["arg"] = tw_snapshot(m, TW_ARG_AT)
     j = bytearray(tw_snapshot(m, TW_JOURNAL_AT))
     got["pad"] = []
-    for n in range(len(j) // TW_REC):
+    for n in strict_range(len(j) // TW_REC):
         if j[n * TW_REC] == TW_REC_TAG and n >= c["jlen"]:
             got["pad"].append(bytes(j[n * TW_REC + 0x15:n * TW_REC + 0x18]))
             j[n * TW_REC + 0x15:n * TW_REC + 0x18] = bytes([TW_JOURNAL_FILL]) * 3
@@ -2761,7 +2783,7 @@ def tw_flip_key(s, key):
 
 def tw_decoys_for(s, h, nb, tombs, mk, n):
     out = []
-    for _ in range(n):
+    for _ in strict_range(n):
         i = ((h & (nb - 1)) + s.below(16)) & (nb - 1)
         if i not in tombs and all(i != j for j, _, _ in out):
             out.append((i, h >> 57, mk()))
@@ -2772,7 +2794,7 @@ def tw_inner_map(s, seed, key, mode, target):
     nb = s.pick([16, 16, 32, 64])
     secret = int.from_bytes(s.take(8), "little")
     keys = []
-    for _ in range(s.below(6) if mode != "cluster" or not target else 4 + s.below(nb // 2)):
+    for _ in strict_range(s.below(6) if mode != "cluster" or not target else 4 + s.below(nb // 2)):
         k = tw_rand_word(s)
         if k != key and k not in keys:
             keys.append(k)
@@ -2781,12 +2803,12 @@ def tw_inner_map(s, seed, key, mode, target):
     if present:
         keys.insert(s.below(len(keys) + 1), key)
     h = tw_key_hash(key, secret, seed)
-    tombs = sorted({s.below(nb) for _ in range(s.below(4))})
+    tombs = sorted({s.below(nb) for _ in strict_range(s.below(4))})
     if target and mode == "insert-tomb":
         tombs = sorted(set(tombs) | {((h & (nb - 1)) + s.below(4)) & (nb - 1)})
     if target and mode == "remove-hit" and s.below(3) == 0:
         # crowd the neighbourhood so that erase has to leave a DELETED byte
-        tombs = sorted(set(tombs) | {((h & (nb - 1)) + k) & (nb - 1) for k in range(-15, 17) if s.below(24)})
+        tombs = sorted(set(tombs) | {((h & (nb - 1)) + k) & (nb - 1) for k in strict_range(-15, 17) if s.below(24)})
     decoys = []
     if target and (mode in ("cluster", "remove-key-miss") or s.below(4) == 0):
         decoys = tw_decoys_for(s, h, nb, tombs, lambda: tw_flip_key(s, key).to_bytes(32, "little"), 1 + s.below(3))
@@ -2831,7 +2853,7 @@ def tw_make_case(s, mode):
     if mode == "update-same":
         maps[target]["values"][key] = value
         maps[target]["order"] = [(kk, value if kk == key else vv) for kk, vv in maps[target]["order"]]
-    tombs = sorted({s.below(nb) for _ in range(s.below(4))})
+    tombs = sorted({s.below(nb) for _ in strict_range(s.below(4))})
     h = tw_addr_hash(target, secret, seed)
     decoys = []
     if mode in ("remove-addr-miss", "new-addr", "cluster") or s.below(4) == 0:
@@ -2852,7 +2874,7 @@ def tw_make_case(s, mode):
 
 def tw_all_cases():
     s = Stream("re11-transient-writer-115")
-    return [tw_make_case(s, TW_MODES[k % len(TW_MODES)]) for k in range(TW_TOTAL)]
+    return [tw_make_case(s, TW_MODES[k % len(TW_MODES)]) for k in strict_range(TW_TOTAL)]
 
 
 # ---------------------------------------------------------------- static evidence
@@ -3396,7 +3418,7 @@ def ec_memcpy_stub(m):
     dst, src, n = m.regs[7], m.regs[6], m.regs[2]
     if n > EC_MEM_SIZE:
         fail("memcpy length outside the fixture")
-    data = [m.load(src + i, 1) for i in range(n)]
+    data = [m.load(src + i, 1) for i in strict_range(n)]
     for i, x in enumerate(data):
         m.store(dst + i, 1, x)
     m.calls.append(("memcpy", dst - EC_MEM_AT, n))
@@ -3407,7 +3429,7 @@ def ec_memset_stub(m):
     dst, val, n = m.regs[7], m.regs[6], m.regs[2]
     if n > EC_MEM_SIZE or val != 0:
         fail("memset outside the fixture contract")
-    for i in range(n):
+    for i in strict_range(n):
         m.store(dst + i, 1, 0)
     m.calls.append(("memset", dst - EC_MEM_AT, n))
     m.regs[0] = dst
@@ -3578,7 +3600,7 @@ def ec_make_case(st, copy, k):
     c["len"] = n
     c["stack"] = {}
     vals = (st.pick((ec_rand_word(st), ec_rand_word(st) & ((1 << 160) - 1))), mo, co, size)
-    for i in range(min(n, 4)):
+    for i in strict_range(min(n, 4)):
         c["stack"][n - 1 - i] = vals[i]
     if n > 4:
         c["stack"][n - 5] = ec_rand_word(st)
@@ -3589,7 +3611,7 @@ def ec_all_cases(per_copy=EC_PER_COPY):
     out = []
     for copy in (0, 1):
         st = Stream(f"re11-extcodecopy-115/{copy}")
-        out += [ec_make_case(st, copy, k) for k in range(per_copy)]
+        out += [ec_make_case(st, copy, k) for k in strict_range(per_copy)]
     return out
 
 
@@ -3837,7 +3859,7 @@ def ec_outcome(c, want):
 
 
 def ec_fmt_call(k):
-    return k[0] + "(" + ",".join(f"{x:#x}" if isinstance(x, int) else str(x) for x in k[1:]) + ")"
+    return k[0] + "(" + ",".join(f"{x:#x}" if strict_isinstance_int(x) else str(x) for x in k[1:]) + ")"
 
 
 def ec_generate(out, per_copy=EC_PER_COPY):
@@ -3921,7 +3943,7 @@ def ec_generate(out, per_copy=EC_PER_COPY):
                    "memory": {"borrow_flag": EC_M_FLAG, "buffer": EC_M_PTR, "len": EC_M_LEN}},
         "results": {"ok": EC_R_OK, "out_of_gas": EC_R_OOG, "invalid_operand": EC_R_INVALID_OPERAND,
                     "underflow": EC_R_UNDERFLOW, "fatal": EC_R_FATAL},
-        "rip_references": {str(k): sorted(f"{x:#x}" for x in v if isinstance(x, int)) for k, v in refs.items()},
+        "rip_references": {str(k): sorted(f"{x:#x}" for x in v if strict_isinstance_int(x)) for k, v in refs.items()},
     }
     (out / "ec-constants.json").write_text(json.dumps(const, indent=2, sort_keys=True) + "\n")
     ctl_lines = ["kind\tcontrol\tresult\tfirst_detecting_case"] + ["\t".join(r) for r in ctl]

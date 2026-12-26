@@ -23,6 +23,18 @@ indirect call resolving to a non-grant GOT slot).
 Usage: python3 tools/node115_lu_grant_callers.py [binary-path]
 """
 
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
+
 import hashlib
 import json
 import struct
@@ -74,7 +86,7 @@ def parse_sections(data):
     (e_shoff,) = struct.unpack_from("<Q", data, 0x28)
     (e_shentsize, e_shnum, e_shstrndx) = struct.unpack_from("<HHH", data, 0x3A)
     sections = []
-    for i in range(e_shnum):
+    for i in strict_range(e_shnum):
         off = e_shoff + i * e_shentsize
         (name, stype, _flags, addr, offset, size) = struct.unpack_from("<IIQQQQ", data, off)
         sections.append((name, stype, addr, offset, size))
@@ -91,7 +103,7 @@ def parse_sections(data):
     rela = {}
     for (addr, offset, size, stype) in by_name.values():
         if stype == 4:  # SHT_RELA
-            for j in range(0, size, 24):
+            for j in strict_range(0, size, 24):
                 (r_offset, r_info, r_addend) = struct.unpack_from("<QQq", data, offset + j)
                 r_type = r_info & 0xFFFFFFFF
                 if r_type == 8:  # R_X86_64_RELATIVE
@@ -118,7 +130,7 @@ def census(data, by_name):
     got_calls = 0
     got_jmps = 0
     site_set = set()
-    for i in range(len(text) - 6):
+    for i in strict_range(len(text) - 6):
         b0 = text[i]
         b1 = text[i + 1]
         if b0 == 0xE8:
@@ -280,8 +292,8 @@ def verify(data=None):
             raise ValueError("mov esi,1 GOT resolution changed: %s" % entry["next_got"])
 
     return {
-        "fde": {"start": hex(FDE_START), "end": hex(FDE_END), "bytes": FDE_BYTES,
-                "body_sha256": BODY_SHA256, "ret": hex(RET_ADDR),
+        "fde": {"start": strict_hex(FDE_START), "end": strict_hex(FDE_END), "bytes": FDE_BYTES,
+                "body_sha256": BODY_SHA256, "ret": strict_hex(RET_ADDR),
                 "body_bytes": BODY_BYTES, "tail_bytes": TAIL_BYTES},
         "census": {"e8_callers": e8, "got_sites": got, "got_calls": got_calls,
                    "got_jmps": got_jmps, "got_slot": "0x64e1000"},

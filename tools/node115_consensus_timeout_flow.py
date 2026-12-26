@@ -1,6 +1,24 @@
 #!/usr/bin/env python3
 """Static byte interpretation and independent model of one node #115 consensus timeout flow."""
 
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
+
+
+def strict_bin(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_bin() refuses bool packet integers")
+    return bin(value)
+
 import bisect
 import argparse
 import collections
@@ -97,7 +115,7 @@ class Image:
     def relocations(self):
         """Yield (slot, type, addend, symbol index) for .rela.dyn."""
         rela = self.named[".rela.dyn"]
-        for at in range(rela["offset"], rela["offset"] + rela["size"], 24):
+        for at in strict_range(rela["offset"], rela["offset"] + rela["size"], 24):
             slot, info, addend = struct.unpack_from("<QQq", self.blob, at)
             yield slot, info & 0xFFFFFFFF, addend, info >> 32
 
@@ -813,7 +831,7 @@ class Machine:
     def read_code(self, va, count):
         offset = self.image.offset(va)
         data = bytearray(self.image.blob[offset:offset + count])
-        for index in range(count):
+        for index in strict_range(count):
             if va + index in self.patches:
                 data[index] = self.patches[va + index]
         return data
@@ -862,7 +880,7 @@ class Machine:
         self.cf = self.of = False
         self.zf = result & MASK[width] == 0
         self.sf = bool(result & SIGN[width])
-        self.pf = bin(result & 0xFF).count("1") % 2 == 0
+        self.pf = strict_bin(result & 0xFF).count("1") % 2 == 0
 
     def add_sub(self, left, right, carry, width, subtract):
         mask = MASK[width]
@@ -877,7 +895,7 @@ class Machine:
             self.of = bool(~(left ^ right) & (left ^ result) & SIGN[width])
         self.zf = result == 0
         self.sf = bool(result & SIGN[width])
-        self.pf = bin(result & 0xFF).count("1") % 2 == 0
+        self.pf = strict_bin(result & 0xFF).count("1") % 2 == 0
         return result
 
     def push(self, value, width=8):
@@ -1075,7 +1093,7 @@ class Machine:
             # extends into an r64 destination.
             crc = self.get(row.a, 4)
             source = self.get(row.b, row.cc)
-            for index in range(row.cc):
+            for index in strict_range(row.cc):
                 crc ^= source >> (8 * index) & 0xFF
                 for _ in range(8):
                     crc = (crc >> 1) ^ (0x82F63B78 if crc & 1 else 0)
@@ -1220,7 +1238,7 @@ class Machine:
                 self.put(row.a, width, value)
                 self.zf = value == 0
                 self.sf = bool(value & SIGN[width])
-                self.pf = bin(value & 0xFF).count("1") % 2 == 0
+                self.pf = strict_bin(value & 0xFF).count("1") % 2 == 0
                 if count == 1:
                     self.of = bool(high & SIGN[width]) != bool(value & SIGN[width])
             else:  # a zero count still clears the upper half of a 32-bit register
@@ -1392,7 +1410,7 @@ class Machine:
                 size = {"punpckhbw": 1, "punpckhwd": 2, "punpckhdq": 4}[op]
                 count = 8 // size
                 lanes = []
-                for index in range(count):
+                for index in strict_range(count):
                     shift = 64 + 8 * size * index
                     lanes.append((left_vec >> shift) & MASK[size])
                     lanes.append((right_vec >> shift) & MASK[size])
@@ -1407,7 +1425,7 @@ class Machine:
                 high = (1 << (8 * dst_size - 1)) - 1 if op != "packuswb" else 255
                 lanes = []
                 for value in (left_vec, right_vec):
-                    for index in range(16 // src_size):
+                    for index in strict_range(16 // src_size):
                         lane = (value >> (8 * src_size * index)) & MASK[src_size]
                         if lane & SIGN[src_size]:
                             lane -= 1 << (8 * src_size)
@@ -1433,7 +1451,7 @@ class Machine:
                          "pcmpgtd": 4}[op]
                 bits = 8 * size
                 lanes = 0
-                for at in range(0, 128, bits):
+                for at in strict_range(0, 128, bits):
                     lv = (left_vec >> at) & MASK[size]
                     rv = (right_vec >> at) & MASK[size]
                     if op == "pcmpeqw":
@@ -1479,7 +1497,7 @@ class Machine:
         elif op in ("pcmpeqb", "pcmpeqd"):
             size = 1 if op == "pcmpeqb" else 4
             left, right = self.xmm[row.a[1]].to_bytes(16, "little"), self.vector(row.b).to_bytes(16, "little")
-            lanes = (b"\xff" * size if left[at:at + size] == right[at:at + size] else bytes(size) for at in range(0, 16, size))
+            lanes = (b"\xff" * size if left[at:at + size] == right[at:at + size] else bytes(size) for at in strict_range(0, 16, size))
             self.xmm[row.a[1]] = int.from_bytes(b"".join(lanes), "little")
         elif op == "pmovmskb":
             data = self.xmm[row.b[1]].to_bytes(16, "little")
@@ -1499,7 +1517,7 @@ class Machine:
             source = self.get(row.b, row.width)
             self.cf = self.of = self.sf = self.pf = self.af = False
             self.zf = source == 0
-            self.put(row.a, row.width, bin(source).count("1"))
+            self.put(row.a, row.width, strict_bin(source).count("1"))
         elif op == "movhps":
             self.xmm[row.a[1]] = (self.xmm[row.a[1]] & MASK[8]) | self.get(row.b, 8) << 64
         elif op == "movlps":
@@ -1796,7 +1814,7 @@ def independent_timeout(case):
     ring_words = (0x101, 0x202, 0x303, 0x404)
     messages = []
     capacity = case["capacity"]
-    for _ in range(repeats):
+    for _ in strict_range(repeats):
         if case["representation"] == "tree":
             calls.append(("clone_tree", TREE_AT, case["tree_parameter"]))
         elif case["representation"] == "tree_bad":
@@ -1944,7 +1962,7 @@ class TimeoutRun:
             count = self.memory.read(STATE_AT + 0x3d0, 8)
         state = self.memory.bytes_at(STATE_AT, 0xbd8)
         messages = []
-        for index in range(count):
+        for index in strict_range(count):
             address = VECTOR_AT + index * MESSAGE_STRIDE
             messages.append((self.memory.read(address, 8), self.memory.bytes_at(address + 8, MESSAGE_SIZE)))
         if self.memory.read(VECTOR_AT + count * MESSAGE_STRIDE, 1) != STACK_MARK:
@@ -2321,7 +2339,7 @@ class FlowRun(TimeoutRun):
         state = self.memory.bytes_at(STATE_AT, 0xbd8)
         count = self.memory.read(QUEUE_AT + 0x88, 8)
         queued = []
-        for index in range(count):
+        for index in strict_range(count):
             address = CHUNK_AT + index * MESSAGE_STRIDE
             queued.append((self.memory.read(address, 8), self.memory.bytes_at(address + 8, MESSAGE_SIZE)))
         queue_state = (count, self.memory.read(QUEUE_AT + 0x1c0, 8),
@@ -2367,7 +2385,7 @@ def independent_flow(case):
         raise ValueError("the joined success path excludes an unwinding timer")
     pattern = case.get("keep_pattern")
     choices = [pattern[index % len(pattern)] if pattern else case.get("keep", True)
-               for index in range(len(messages))]
+               for index in strict_range(len(messages))]
     accepted = tuple(message for message, keep in zip(messages, choices) if keep)
     kept = accepted if not case.get("closed", False) else ()
     routed = []
@@ -2392,7 +2410,7 @@ def independent_flow(case):
     if case.get("closed", False):
         routed.extend(("closed", tag) for tag, _ in accepted)
     else:
-        routed.extend(("chunk", i) for i in range(len(accepted)))
+        routed.extend(("chunk", i) for i in strict_range(len(accepted)))
     # The filter sees the first qword 0x48 bytes into each message.
     filtered = []
     for (tag, data), keep in zip(messages, choices):
@@ -2604,7 +2622,7 @@ def validate_scoped(image):
 def jump_targets(image, start, count):
     offset = image.offset(start)
     return tuple(start + struct.unpack_from("<i", image.blob, offset + 4 * index)[0]
-                 for index in range(count))
+                 for index in strict_range(count))
 
 
 def basic_blocks(rows, extra=()):
@@ -2651,10 +2669,10 @@ def generate(out):
         counts[kind] += 1
         results_digest.update(comparison_bytes((kind, case, observed)))
         if kind == "select":
-            categories[(kind, hex(observed[0]))] += 1
+            categories[(kind, strict_hex(observed[0]))] += 1
             if case["poll_first"] in (0, 1, 2, 127, 255) and case["poll_second"] in (0, 1, 2, 127, 255):
-                examples.append((kind, json.dumps(case, sort_keys=True), hex(observed[0]),
-                                 hex(observed[1]), repr(observed[2:])))
+                examples.append((kind, json.dumps(case, sort_keys=True), strict_hex(observed[0]),
+                                 strict_hex(observed[1]), repr(observed[2:])))
         elif kind == "predicate":
             categories[(kind, str(observed[0]))] += 1
             if case["first_size"] == 0 and case["second_size"] == 0:
@@ -2710,14 +2728,14 @@ def generate(out):
             rows = decode_range(image, start, end)
             full_rows[label] = rows
             for row in rows:
-                target = hex(row.target) if row.target is not None else ""
+                target = strict_hex(row.target) if row.target is not None else ""
                 handle.write(f"{label}\t{row.va:#x}\t{row.data.hex()}\t{row.op}\t{row.width}\t{row.a!r}\t{row.b!r}\t{target}\n")
         handler_seen = sorted(va for runner in runners.values() for va in runner.machine.seen
                               if SCOPED["event-handler"][0] <= va < SCOPED["event-handler"][1])
         for va in sorted(set(handler_seen)):
             row = decode(runners["timeout"].machine.read_code, va)
             data = image.blob[image.offset(va):image.offset(va) + row.size].hex()
-            target = hex(row.target) if row.target is not None else ""
+            target = strict_hex(row.target) if row.target is not None else ""
             handle.write(f"event-handler-reached\t{va:#x}\t{data}\t{row.op}\t{row.width}\t{row.a!r}\t{row.b!r}\t{target}\n")
 
     handler_rows = decode_range(image, *SCOPED["event-handler"])
@@ -2728,7 +2746,7 @@ def generate(out):
         for block in basic_blocks(handler_rows, extra):
             data = b"".join(row.data for row in block)
             last = block[-1]
-            target = hex(last.target) if last.target is not None else ""
+            target = strict_hex(last.target) if last.target is not None else ""
             seen = sum(row.va in handler_seen for row in block)
             handle.write(f"{block[0].va:#x}\t{last.next:#x}\t{len(block)}\t{hashlib.sha256(data).hexdigest()}\t{last.op}\t{target}\t{seen}\n")
 
@@ -2737,15 +2755,15 @@ def generate(out):
     functions = []
     for label, (start, end) in SCOPED.items():
         offset = image.offset(start)
-        functions.append(dict(label=label, start=hex(start), end=hex(end), file_offset=hex(offset),
+        functions.append(dict(label=label, start=strict_hex(start), end=strict_hex(end), file_offset=strict_hex(offset),
                               size=end-start, sha256=hashlib.sha256(image.blob[offset:offset+end-start]).hexdigest()))
     evidence = dict(target_sha256=SHA256, source_location=location,
                     source_location_va="0x64481d8", fdes=functions,
-                    slot_bindings=[dict(slot=hex(slot), kind=value[0], addend=hex(value[1]), symbol=value[2])
+                    slot_bindings=[dict(slot=strict_hex(slot), kind=value[0], addend=strict_hex(value[1]), symbol=value[2])
                                    for slot, value in sorted(bindings.items())],
-                    selector_table=[hex(x) for x in jump_targets(image, 0x60bec4, 9)],
-                    outer_table=[hex(x) for x in jump_targets(image, 0x60433c, 10)],
-                    handler_table=[hex(x) for x in jump_targets(image, 0x6160e8, 9)],
+                    selector_table=[strict_hex(x) for x in jump_targets(image, 0x60bec4, 9)],
+                    outer_table=[strict_hex(x) for x in jump_targets(image, 0x60433c, 10)],
+                    handler_table=[strict_hex(x) for x in jump_targets(image, 0x6160e8, 9)],
                     reached_handler_rows=len(handler_seen),
                     categories=[dict(entry=k[0], outcome=k[1], count=v) for k, v in sorted(categories.items())],
                     comparison_sha256=results_digest.hexdigest())

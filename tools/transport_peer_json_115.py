@@ -11,6 +11,24 @@ library plus the shared elf_index and fde_extents parsers.
     python3 tools/transport_peer_json_115.py --out research/work-items/transport-peer-json-115
 """
 
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_bin(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_bin() refuses bool packet integers")
+    return bin(value)
+
+
+def strict_abs(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_abs() refuses bool packet integers")
+    return abs(value)
+
 import bisect
 import hashlib
 import math
@@ -101,7 +119,7 @@ class Image:
     def relocations(self):
         """Yield (slot, type, addend, symbol index) for .rela.dyn."""
         rela = self.named[".rela.dyn"]
-        for at in range(rela["offset"], rela["offset"] + rela["size"], 24):
+        for at in strict_range(rela["offset"], rela["offset"] + rela["size"], 24):
             slot, info, addend = struct.unpack_from("<QQq", self.blob, at)
             yield slot, info & 0xFFFFFFFF, addend, info >> 32
 
@@ -789,7 +807,7 @@ class Machine:
     def read_code(self, va, count):
         offset = self.image.offset(va)
         data = bytearray(self.image.blob[offset:offset + count])
-        for index in range(count):
+        for index in strict_range(count):
             if va + index in self.patches:
                 data[index] = self.patches[va + index]
         return data
@@ -838,7 +856,7 @@ class Machine:
         self.cf = self.of = False
         self.zf = result & MASK[width] == 0
         self.sf = bool(result & SIGN[width])
-        self.pf = bin(result & 0xFF).count("1") % 2 == 0
+        self.pf = strict_bin(result & 0xFF).count("1") % 2 == 0
 
     def add_sub(self, left, right, carry, width, subtract):
         mask = MASK[width]
@@ -853,7 +871,7 @@ class Machine:
             self.of = bool(~(left ^ right) & (left ^ result) & SIGN[width])
         self.zf = result == 0
         self.sf = bool(result & SIGN[width])
-        self.pf = bin(result & 0xFF).count("1") % 2 == 0
+        self.pf = strict_bin(result & 0xFF).count("1") % 2 == 0
         return result
 
     def push(self, value):
@@ -1215,7 +1233,7 @@ class Machine:
                 self.put(row.a, width, value)
                 self.zf = value == 0
                 self.sf = bool(value & SIGN[width])
-                self.pf = bin(value & 0xFF).count("1") % 2 == 0
+                self.pf = strict_bin(value & 0xFF).count("1") % 2 == 0
                 if count == 1:
                     self.of = bool(high & SIGN[width]) != bool(value & SIGN[width])
             else:  # a zero count still clears the upper half of a 32-bit register
@@ -1383,7 +1401,7 @@ class Machine:
                 size = {"punpckhbw": 1, "punpckhwd": 2, "punpckhdq": 4}[op]
                 count = 8 // size
                 lanes = []
-                for index in range(count):
+                for index in strict_range(count):
                     shift = 64 + 8 * size * index
                     lanes.append((left_vec >> shift) & MASK[size])
                     lanes.append((right_vec >> shift) & MASK[size])
@@ -1398,7 +1416,7 @@ class Machine:
                 high = (1 << (8 * dst_size - 1)) - 1 if op != "packuswb" else 255
                 lanes = []
                 for value in (left_vec, right_vec):
-                    for index in range(16 // src_size):
+                    for index in strict_range(16 // src_size):
                         lane = (value >> (8 * src_size * index)) & MASK[src_size]
                         if lane & SIGN[src_size]:
                             lane -= 1 << (8 * src_size)
@@ -1424,7 +1442,7 @@ class Machine:
                          "pcmpgtd": 4}[op]
                 bits = 8 * size
                 lanes = 0
-                for at in range(0, 128, bits):
+                for at in strict_range(0, 128, bits):
                     lv = (left_vec >> at) & MASK[size]
                     rv = (right_vec >> at) & MASK[size]
                     if op == "pcmpeqw":
@@ -1470,7 +1488,7 @@ class Machine:
         elif op in ("pcmpeqb", "pcmpeqd"):
             size = 1 if op == "pcmpeqb" else 4
             left, right = self.xmm[row.a[1]].to_bytes(16, "little"), self.vector(row.b).to_bytes(16, "little")
-            lanes = (b"\xff" * size if left[at:at + size] == right[at:at + size] else bytes(size) for at in range(0, 16, size))
+            lanes = (b"\xff" * size if left[at:at + size] == right[at:at + size] else bytes(size) for at in strict_range(0, 16, size))
             self.xmm[row.a[1]] = int.from_bytes(b"".join(lanes), "little")
         elif op == "pmovmskb":
             data = self.xmm[row.b[1]].to_bytes(16, "little")
@@ -1490,7 +1508,7 @@ class Machine:
             source = self.get(row.b, row.width)
             self.cf = self.of = self.sf = self.pf = self.af = False
             self.zf = source == 0
-            self.put(row.a, row.width, bin(source).count("1"))
+            self.put(row.a, row.width, strict_bin(source).count("1"))
         elif op == "movhps":
             self.xmm[row.a[1]] = (self.xmm[row.a[1]] & MASK[8]) | self.get(row.b, 8) << 64
         elif op == "movlhps":
@@ -1693,7 +1711,7 @@ def ryu_pretty(value):
     from decimal import Decimal
     if value == 0:
         return "-0.0" if struct.pack("<d", value)[7] & 0x80 else "0.0"
-    _, raw, exp = Decimal(repr(abs(value))).as_tuple()
+    _, raw, exp = Decimal(repr(strict_abs(value))).as_tuple()
     digits = "".join(map(str, raw))
     stripped = digits.rstrip("0") or "0"
     k = exp + len(digits) - len(stripped)
@@ -2102,7 +2120,7 @@ def rand_stat(rng):
 def rand_name(rng):
     if rng.random() < 0.6:
         return rng.choice(NAMES)
-    return bytes(rng.choice((34, 92, 10, 0, 31, 127, 200, 97, 98, 99, 47)) for _ in range(rng.randrange(0, 9)))
+    return bytes(rng.choice((34, 92, 10, 0, 31, 127, 200, 97, 98, 99, 47)) for _ in strict_range(rng.randrange(0, 9)))
 
 
 def rand_input(rng, kind):
@@ -2113,35 +2131,35 @@ def rand_input(rng, kind):
     if kind == "stat_object":
         return rand_stat(rng)
     if kind == "pair_vec":
-        return [{"ep": rand_ep(rng), "f": rand_bits(rng)} for _ in range(rng.choice((0, 1, 1, 2, 3)))]
+        return [{"ep": rand_ep(rng), "f": rand_bits(rng)} for _ in strict_range(rng.choice((0, 1, 1, 2, 3)))]
     if kind == "quad_vec":
         return [{"ep": rand_ep(rng), "a": rand_count(rng), "b": rand_count(rng), "f": rand_bits(rng)}
-                for _ in range(rng.choice((0, 1, 1, 2, 3)))]
+                for _ in strict_range(rng.choice((0, 1, 1, 2, 3)))]
     if kind == "named_stat_tree":
         return rand_tree(rng)
     if kind == "entry_call":
         fn = rng.choice((FIRST_KEY_FN, NEXT_KEY_FN))
         return {"fn": fn, "state": rng.choice((1, 2)), "key": rand_name(rng),
                 "value": rand_count(rng) if fn == FIRST_KEY_FN else rand_bits(rng)}
-    return [{"name": rand_name(rng), "stat": rand_stat(rng)} for _ in range(rng.choice((0, 1, 2, 2, 3, 4)))]
+    return [{"name": rand_name(rng), "stat": rand_stat(rng)} for _ in strict_range(rng.choice((0, 1, 2, 2, 3, 4)))]
 
 
 def rand_keys(rng, low, high):
-    return [(rand_name(rng), rand_stat(rng)) for _ in range(rng.randrange(low, high + 1))]
+    return [(rand_name(rng), rand_stat(rng)) for _ in strict_range(rng.randrange(low, high + 1))]
 
 
 def rand_tree(rng):
     if rng.random() < 0.4:
         return {"keys": rand_keys(rng, 0, 5), "children": None}
     keys = rand_keys(rng, 1, 3)
-    return {"keys": keys, "children": [{"keys": rand_keys(rng, 1, 3), "children": None} for _ in range(len(keys) + 1)]}
+    return {"keys": keys, "children": [{"keys": rand_keys(rng, 1, 3), "children": None} for _ in strict_range(len(keys) + 1)]}
 
 
 def rand_sink(rng, approx):
     length = rng.choice((0, 0, 1, 2, 5, 8, 17))
     slack = rng.choice((0, 0, 1, 2, 3, 7, 8)) if rng.random() < 0.4 else rng.randrange(0, approx + 4)
     cap = 0 if (length == 0 and rng.random() < 0.3) else length + slack
-    return cap, bytes(rng.randrange(33, 127) for _ in range(length))
+    return cap, bytes(rng.randrange(33, 127) for _ in strict_range(length))
 
 
 SWEEP_INPUTS = 3
@@ -2212,19 +2230,19 @@ def cases(kinds=None):
         if kinds is not None and kind not in kinds:
             continue
         rng = random.Random(SALT ^ zlib_crc(kind))
-        for index in range(count):
+        for index in strict_range(count):
             data = rand_input(rng, kind)
             cap, content = rand_sink(rng, APPROX[kind])
             yield kind, index, data, cap, content
         # sweeps: for a few inputs every capacity from 0 to the output length, so each reserve site is the one that grows
         rng = random.Random(SALT ^ zlib_crc(kind) ^ 0x5157)
-        for j in range(SWEEP_INPUTS):
+        for j in strict_range(SWEEP_INPUTS):
             data = rand_input(rng, kind)
             if j < 3 or kind == "entry_call":
                 force_non_finite(kind, data, j)
             prefix = b"" if j % 2 == 0 else b"abc"
             length = len(model_run(reference_model(), kind, data, 1 << 20, prefix)[2])
-            for cap in range(len(prefix), length + 2):
+            for cap in strict_range(len(prefix), length + 2):
                 yield kind, 100000 + j * 1000 + cap, data, cap, prefix
     for item in exhaustive_cases():
         if kinds is None or item[0] in kinds:
@@ -2257,7 +2275,7 @@ def describe(kind, data):
 def probe_cases(count=48):
     rng = random.Random(SALT)
     kinds = [k for k, _ in KIND_WEIGHT]
-    for index in range(count):
+    for index in strict_range(count):
         kind = kinds[index % len(kinds)]
         data = rand_input(rng, kind)
         cap, content = rand_sink(rng, APPROX[kind])

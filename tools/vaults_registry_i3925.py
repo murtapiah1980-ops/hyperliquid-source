@@ -13,6 +13,12 @@ instead of being silently dropped and then rewritten over the only
 copy, and a malformed evidence map must not surface after earlier
 shards have already been rewritten.
 """
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
 import json
 import math
 import re
@@ -355,7 +361,7 @@ def main(argv):
         return 2
     pairs = overlaps()
     for a, b in pairs:
-        print(a[2], hex(a[0]), hex(a[1]), "overlaps", b[2], hex(b[0]), hex(b[1]))
+        print(a[2], strict_hex(a[0]), strict_hex(a[1]), "overlaps", b[2], strict_hex(b[0]), strict_hex(b[1]))
     print("node115 window overlaps:", len(pairs))
     return 1 if pairs else 0
 

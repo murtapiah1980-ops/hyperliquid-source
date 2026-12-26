@@ -52,6 +52,12 @@ disassembly, using the table bytes as read from the binary, and is
 cross-checked against an independent bit-by-bit reference on 2400
 deterministic cases. The node binary is never executed.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
 import argparse
 import hashlib
 import json
@@ -157,7 +163,7 @@ def step_inv(state):
 
 def advance(state, nbytes):
     """Raw state after feeding nbytes zero bytes (bit-by-bit reference)."""
-    for _ in range(8 * nbytes):
+    for _ in strict_range(8 * nbytes):
         state = step(state)
     return state & 0xFFFFFFFF
 

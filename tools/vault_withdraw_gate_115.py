@@ -12,6 +12,10 @@ displacement of the subject code is edited. No objdump or readelf output is pars
 
     python3 tools/vault_withdraw_gate_115.py --out <dir>
 """
+
+
+def _strict_zip(*iterables):
+    return zip(*iterables, strict=True)
 import argparse
 import bisect
 import collections
@@ -1721,7 +1725,7 @@ def tree_inorder(shape):
 def memcmp_result(a, b):
     if type(a) not in (bytes, bytearray) or type(b) not in (bytes, bytearray):
         raise ValueError('memcmp_result requires exact bytes/bytearray operands')
-    for x, y in zip(a, b):
+    for x, y in _strict_zip(a, b):
         if x != y:
             return (x - y) & MASK[4]
     return 0

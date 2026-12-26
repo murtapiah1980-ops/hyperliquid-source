@@ -12,6 +12,10 @@ program is invoked.
     python3 tools/action_timed_router_115.py --out research/work-items/action-dispatch-timed-router-115
 """
 
+
+def _strict_zip(*iterables):
+    return zip(*iterables, strict=True)
+
 import argparse
 import json
 import bisect
@@ -2090,7 +2094,7 @@ def compare(trace_real, out_real, model):
     mt = model.trace
     if len(trace_real) != len(mt):
         return "call count %d != %d" % (len(trace_real), len(mt))
-    for k, ((name, view, snaps), (mname, mview, msnaps)) in enumerate(zip(trace_real, mt)):
+    for k, ((name, view, snaps), (mname, mview, msnaps)) in enumerate(_strict_zip(trace_real, mt)):
         if name != mname:
             return "call %d target %s != %s" % (k, name, mname)
         for pos, value in mview.items():
@@ -2207,7 +2211,7 @@ def find_all(blob, pattern, lo, hi):
 
 def evaluate(trial, real_results, cases, arms, slot_c):
     """Return the first reason a (possibly mutated) model disagrees with the cached real results, or None."""
-    for case, (trace, out) in zip(cases, real_results):
+    for case, (trace, out) in _strict_zip(cases, real_results):
         model, expect = run_model(trial, arms, slot_c, case)
         why = compare(trace, out, model)
         if why is None and out != expect:

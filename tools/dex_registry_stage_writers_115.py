@@ -25,6 +25,10 @@ out-of-range inputs run through the same comparison and must all be caught.
 Only the standard library and the repository's shared ELF/unwind parsers are
 used.  The capture is never executed; no external program is invoked.
 """
+
+
+def _strict_zip(*iterables):
+    return zip(*iterables, strict=True)
 import argparse
 import hashlib
 import json
@@ -1212,12 +1216,12 @@ def compare(kind, got, exp):
     if gk != ep:
         return 'panic kind %s vs %s' % (gk, ep)
     if got['log'] != exp['log']:
-        for k, (a, b) in enumerate(zip(got['log'], exp['log'])):
+        for k, (a, b) in enumerate(_strict_zip(got['log'], exp['log'])):
             if a != b:
                 return 'log row %d differs' % k
         return 'log length %d vs %d' % (len(got['log']), len(exp['log']))
     if ep is None:
-        if any(e is not None and g != e for g, e in zip(got['out'], exp['out'])):
+        if any(e is not None and g != e for g, e in _strict_zip(got['out'], exp['out'])):
             return 'result words differ'
         if got['cap'] != exp['cap']:
             return 'capacity %d vs %d' % (got['cap'], exp['cap'])

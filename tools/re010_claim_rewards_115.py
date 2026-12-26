@@ -5,6 +5,18 @@ This is a static extractor, not a disassembler, emulator, or node execution.
 The finite instruction sites and ranges were selected during manual analysis.
 """
 
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
+
 import argparse
 import csv
 import hashlib
@@ -425,7 +437,7 @@ class Image:
         sec = matches[0]
         require(sec['size'] % 24 == 0, 'truncated RELA section')
         rows = []
-        for off in range(sec['offset'], sec['offset'] + sec['size'], 24):
+        for off in strict_range(sec['offset'], sec['offset'] + sec['size'], 24):
             slot, info, addend = struct.unpack_from('<QQq', self.data, off)
             rows.append((slot, info, addend, off))
         return rows
@@ -583,7 +595,7 @@ def selected_decode_route(image, c):
     adapter_table = decode_rip(image.read(0x57aebe9, 7, executable=True),
                                0x57aebe9, b'\x48\x8d\x0d')
     hits = []
-    for i in range(n):
+    for i in strict_range(n):
         entry = adapter_table + 4 * i
         raw = image.read(entry, 4)
         target = adapter_table + struct.unpack('<i', raw)[0]
@@ -767,9 +779,9 @@ def generate(image, out):
     for role, start, end, _ in FUNCTIONS:
         row, digest = image.functions[role]
         body = image.read(start, end - start, executable=True)
-        functions.append((role, hex(start), hex(end), hex(image.offset(start, len(body))),
-                          hex(row['fde']), hex(row['cie']),
-                          '' if row['lsda'] is None else hex(row['lsda']),
+        functions.append((role, strict_hex(start), strict_hex(end), strict_hex(image.offset(start, len(body))),
+                          strict_hex(row['fde']), strict_hex(row['cie']),
+                          '' if row['lsda'] is None else strict_hex(row['lsda']),
                           row['index'], len(body), digest, body.hex()))
     write_tsv(out / 'functions.tsv',
               ('role', 'start_va', 'end_va_exclusive', 'file_offset', 'fde_va', 'cie_va',
@@ -779,7 +791,7 @@ def generate(image, out):
     for label, start, end in WINDOWS:
         role, _ = image.owner(start, end)
         raw = image.read(start, end - start, executable=True)
-        slices.append((label, role, hex(start), hex(end), hex(image.offset(start, len(raw))), raw.hex()))
+        slices.append((label, role, strict_hex(start), strict_hex(end), strict_hex(image.offset(start, len(raw))), raw.hex()))
     write_tsv(out / 'windows.tsv', ('label', 'function', 'start_va', 'end_va_exclusive',
                                    'file_offset', 'raw_hex'), slices)
 
@@ -787,8 +799,8 @@ def generate(image, out):
     for label, site in DIRECT_EDGES:
         kind, raw, target = image.direct(site)
         role, _ = image.owner(site, site + len(raw))
-        edges.append((label, role, hex(site), hex(image.offset(site, len(raw))),
-                      raw.hex(), kind, hex(target)))
+        edges.append((label, role, strict_hex(site), strict_hex(image.offset(site, len(raw))),
+                      raw.hex(), kind, strict_hex(target)))
     write_tsv(out / 'direct-edges.tsv', ('label', 'function', 'site_va', 'file_offset',
                                         'raw_hex', 'kind', 'target_va'), edges)
 
@@ -796,9 +808,9 @@ def generate(image, out):
     for label, site in INDIRECT_CALLS:
         raw, (slot, info, addend, record_off) = image.indirect(site)
         role, _ = image.owner(site, site + len(raw))
-        relocs.append((label, role, hex(site), hex(image.offset(site, len(raw))), raw.hex(),
-                       hex(slot), hex(image.offset(slot, 8)), hex(record_off),
-                       image.data[record_off:record_off + 24].hex(), hex(info), hex(addend)))
+        relocs.append((label, role, strict_hex(site), strict_hex(image.offset(site, len(raw))), raw.hex(),
+                       strict_hex(slot), strict_hex(image.offset(slot, 8)), strict_hex(record_off),
+                       image.data[record_off:record_off + 24].hex(), strict_hex(info), strict_hex(addend)))
     write_tsv(out / 'indirect-relocations.tsv',
               ('label', 'function', 'site_va', 'site_file_offset', 'raw_hex', 'slot_va',
                'slot_file_offset', 'rela_file_offset', 'rela_raw_hex', 'r_info', 'addend_va'), relocs)
@@ -808,9 +820,9 @@ def generate(image, out):
         raw, (slot, info, addend, record_off), index, name = image.imported(site)
         expect(name, expected, 'imported symbol')
         role, _ = image.owner(site, site + len(raw))
-        imports.append((label, role, hex(site), hex(image.offset(site, len(raw))), raw.hex(),
-                        hex(slot), hex(image.offset(slot, 8)), hex(record_off),
-                        image.data[record_off:record_off + 24].hex(), hex(info), index, name, addend))
+        imports.append((label, role, strict_hex(site), strict_hex(image.offset(site, len(raw))), raw.hex(),
+                        strict_hex(slot), strict_hex(image.offset(slot, 8)), strict_hex(record_off),
+                        image.data[record_off:record_off + 24].hex(), strict_hex(info), index, name, addend))
     write_tsv(out / 'import-relocations.tsv',
               ('label', 'function', 'site_va', 'site_file_offset', 'raw_hex', 'slot_va',
                'slot_file_offset', 'rela_file_offset', 'rela_raw_hex', 'r_info',
@@ -819,8 +831,8 @@ def generate(image, out):
     write_tsv(out / 'selected-switches.tsv',
               ('function', 'lea_va', 'table_va', 'entry_va', 'entry_file_offset',
                'entry_raw_hex', 'ordinal', 'tag', 'target_va'),
-              ((role, hex(site), hex(base), hex(entry), hex(image.offset(entry, 4)), raw.hex(),
-                c['ordinal'], hex(c['tag_base'] + c['ordinal']), hex(target))
+              ((role, strict_hex(site), strict_hex(base), strict_hex(entry), strict_hex(image.offset(entry, 4)), raw.hex(),
+                c['ordinal'], strict_hex(c['tag_base'] + c['ordinal']), strict_hex(target))
                for role, site, base, entry, raw, target in tables))
 
     literal_specs = (
@@ -836,7 +848,7 @@ def generate(image, out):
     literals = []
     for label, site, prefix, length, expected in literal_specs:
         address, value = literal_at_lea(image, site, prefix, length, expected)
-        literals.append((label, hex(site), hex(address), hex(image.offset(address, length)), length,
+        literals.append((label, strict_hex(site), strict_hex(address), strict_hex(image.offset(address, length)), length,
                          value.hex(), value.decode('ascii')))
     write_tsv(out / 'literals.tsv', ('label', 'reference_va', 'literal_va', 'file_offset',
                                      'length', 'raw_hex', 'ascii'), literals)
@@ -846,9 +858,9 @@ def generate(image, out):
               ('length', 'length_bias', 'maximum_index', 'table_va', 'entry_va',
                'entry_file_offset', 'entry_raw_hex', 'length_arm_va', 'name_raw_hex',
                'name_ascii', 'equal_branch_va', 'equal_target_va', 'packed_result_word'),
-              [(length, bias, max_index, hex(table), hex(entry), hex(image.offset(entry, 4)),
-                raw.hex(), hex(arm), name.hex(), name.decode('ascii'), hex(0x4d681b6),
-                hex(target), hex(packed))])
+              [(length, bias, max_index, strict_hex(table), strict_hex(entry), strict_hex(image.offset(entry, 4)),
+                raw.hex(), strict_hex(arm), name.hex(), name.decode('ascii'), hex(0x4d681b6),
+                strict_hex(target), strict_hex(packed))])
 
     adapter_tag, adapter_table, adapter_entry, adapter_raw, adapter_arm, decoder_table, decoder_entry, decoder_raw, decoder_arm, type_addr, tag = decoded
     write_tsv(out / 'selected-decode-route.tsv',
@@ -856,10 +868,10 @@ def generate(image, out):
                'adapter_raw_hex', 'adapter_arm_va', 'ordinal', 'decoder_table_va',
                'decoder_entry_va', 'decoder_entry_file_offset', 'decoder_raw_hex',
                'decoder_arm_va', 'type_literal_va', 'decoded_tag'),
-              [(adapter_tag, hex(adapter_table), hex(adapter_entry), hex(image.offset(adapter_entry, 4)),
-                adapter_raw.hex(), hex(adapter_arm), c['ordinal'], hex(decoder_table),
-                hex(decoder_entry), hex(image.offset(decoder_entry, 4)), decoder_raw.hex(),
-                hex(decoder_arm), hex(type_addr), hex(tag))])
+              [(adapter_tag, strict_hex(adapter_table), strict_hex(adapter_entry), strict_hex(image.offset(adapter_entry, 4)),
+                adapter_raw.hex(), strict_hex(adapter_arm), c['ordinal'], strict_hex(decoder_table),
+                strict_hex(decoder_entry), strict_hex(image.offset(decoder_entry, 4)), decoder_raw.hex(),
+                strict_hex(decoder_arm), strict_hex(type_addr), strict_hex(tag))])
 
     outer_tag, outer_ordinal, outer_tables, content_child, boxed_child, payload, parent_child = outer
     decoder, dispatch = outer_tables
@@ -869,18 +881,18 @@ def generate(image, out):
                'dispatch_table_va', 'dispatch_entry_va', 'dispatch_entry_file_offset',
                'dispatch_entry_raw_hex', 'dispatch_target_va', 'content_child_offset',
                'boxed_child_offset', 'payload_offset', 'parent_child_offset'),
-              [(hex(outer_tag), outer_ordinal, hex(decoder[0]), hex(decoder[1]),
-                hex(image.offset(decoder[1], 4)), decoder[2].hex(), hex(decoder[3]),
-                hex(dispatch[0]), hex(dispatch[1]), hex(image.offset(dispatch[1], 4)),
-                dispatch[2].hex(), hex(dispatch[3]), hex(content_child), hex(boxed_child),
-                hex(payload), hex(parent_child))])
+              [(strict_hex(outer_tag), outer_ordinal, strict_hex(decoder[0]), strict_hex(decoder[1]),
+                strict_hex(image.offset(decoder[1], 4)), decoder[2].hex(), strict_hex(decoder[3]),
+                strict_hex(dispatch[0]), strict_hex(dispatch[1]), strict_hex(image.offset(dispatch[1], 4)),
+                dispatch[2].hex(), strict_hex(dispatch[3]), strict_hex(content_child), strict_hex(boxed_child),
+                strict_hex(payload), strict_hex(parent_child))])
 
     power_base = decode_rip(image.read(0x54e34ed, 7, executable=True), 0x54e34ed, b'\x48\x8d\x0d')
     powers = []
     for i in range(20):
         va = power_base + 8 * i
         raw = image.read(va, 8)
-        powers.append((i, hex(va), hex(image.offset(va, 8)), raw.hex(), struct.unpack('<d', raw)[0].hex()))
+        powers.append((i, strict_hex(va), strict_hex(image.offset(va, 8)), raw.hex(), struct.unpack('<d', raw)[0].hex()))
     write_tsv(out / 'sampled-f64-powers.tsv', ('index', 'va', 'file_offset', 'raw_hex', 'binary64_hex'), powers)
 
     metadata = {
@@ -894,7 +906,7 @@ def generate(image, out):
         'selected_name_match_count': 1,
         'selected_decode_route_count': 1,
         'selected_nested_handoff_count': 1,
-        'constants': {key: hex(value) for key, value in sorted(c.items())},
+        'constants': {key: strict_hex(value) for key, value in sorted(c.items())},
         'sampling': '20 consecutive binary64 entries; table bounds are not established',
     }
     (out / 'summary.json').write_text(json.dumps(metadata, indent=2, sort_keys=True) + '\n', encoding='utf-8')

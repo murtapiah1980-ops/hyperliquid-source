@@ -11,6 +11,18 @@ every key compare. No disassembler output is parsed and the binary is never exec
     python3 tools/staking_vote_quorum.py --out <dir>
 """
 
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_bin(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_bin() refuses bool packet integers")
+    return bin(value)
+
 import argparse
 import bisect
 import collections
@@ -104,7 +116,7 @@ class Image:
     def relocations(self):
         """Yield (slot, type, addend, symbol index) for .rela.dyn."""
         rela = self.named[".rela.dyn"]
-        for at in range(rela["offset"], rela["offset"] + rela["size"], 24):
+        for at in strict_range(rela["offset"], rela["offset"] + rela["size"], 24):
             slot, info, addend = struct.unpack_from("<QQq", self.blob, at)
             yield slot, info & 0xFFFFFFFF, addend, info >> 32
 
@@ -738,7 +750,7 @@ class Machine:
     def read_code(self, va, count):
         offset = self.image.offset(va)
         data = bytearray(self.image.blob[offset:offset + count])
-        for index in range(count):
+        for index in strict_range(count):
             if va + index in self.patches:
                 data[index] = self.patches[va + index]
         return data
@@ -787,7 +799,7 @@ class Machine:
         self.cf = self.of = False
         self.zf = result & MASK[width] == 0
         self.sf = bool(result & SIGN[width])
-        self.pf = bin(result & 0xFF).count("1") % 2 == 0
+        self.pf = strict_bin(result & 0xFF).count("1") % 2 == 0
 
     def add_sub(self, left, right, carry, width, subtract):
         mask = MASK[width]
@@ -802,7 +814,7 @@ class Machine:
             self.of = bool(~(left ^ right) & (left ^ result) & SIGN[width])
         self.zf = result == 0
         self.sf = bool(result & SIGN[width])
-        self.pf = bin(result & 0xFF).count("1") % 2 == 0
+        self.pf = strict_bin(result & 0xFF).count("1") % 2 == 0
         return result
 
     def push(self, value):
@@ -1134,7 +1146,7 @@ class Machine:
                 self.put(row.a, width, value)
                 self.zf = value == 0
                 self.sf = bool(value & SIGN[width])
-                self.pf = bin(value & 0xFF).count("1") % 2 == 0
+                self.pf = strict_bin(value & 0xFF).count("1") % 2 == 0
                 if count == 1:
                     self.of = bool(high & SIGN[width]) != bool(value & SIGN[width])
             else:  # a zero count still clears the upper half of a 32-bit register
@@ -1367,7 +1379,7 @@ class Machine:
                 size = {"punpckhbw": 1, "punpckhwd": 2, "punpckhdq": 4}[op]
                 count = 8 // size
                 lanes = []
-                for index in range(count):
+                for index in strict_range(count):
                     shift = 64 + 8 * size * index
                     lanes.append((left_vec >> shift) & MASK[size])
                     lanes.append((right_vec >> shift) & MASK[size])
@@ -1382,7 +1394,7 @@ class Machine:
                 high = (1 << (8 * dst_size - 1)) - 1 if op != "packuswb" else 255
                 lanes = []
                 for value in (left_vec, right_vec):
-                    for index in range(16 // src_size):
+                    for index in strict_range(16 // src_size):
                         lane = (value >> (8 * src_size * index)) & MASK[src_size]
                         if lane & SIGN[src_size]:
                             lane -= 1 << (8 * src_size)
@@ -1408,7 +1420,7 @@ class Machine:
                          "pcmpgtd": 4}[op]
                 bits = 8 * size
                 lanes = 0
-                for at in range(0, 128, bits):
+                for at in strict_range(0, 128, bits):
                     lv = (left_vec >> at) & MASK[size]
                     rv = (right_vec >> at) & MASK[size]
                     if op == "pcmpeqw":
@@ -1454,7 +1466,7 @@ class Machine:
         elif op in ("pcmpeqb", "pcmpeqd"):
             size = 1 if op == "pcmpeqb" else 4
             left, right = self.xmm[row.a[1]].to_bytes(16, "little"), self.vector(row.b).to_bytes(16, "little")
-            lanes = (b"\xff" * size if left[at:at + size] == right[at:at + size] else bytes(size) for at in range(0, 16, size))
+            lanes = (b"\xff" * size if left[at:at + size] == right[at:at + size] else bytes(size) for at in strict_range(0, 16, size))
             self.xmm[row.a[1]] = int.from_bytes(b"".join(lanes), "little")
         elif op == "pmovmskb":
             data = self.xmm[row.b[1]].to_bytes(16, "little")
@@ -1474,7 +1486,7 @@ class Machine:
             source = self.get(row.b, row.width)
             self.cf = self.of = self.sf = self.pf = self.af = False
             self.zf = source == 0
-            self.put(row.a, row.width, bin(source).count("1"))
+            self.put(row.a, row.width, strict_bin(source).count("1"))
         elif op == "movhps":
             self.xmm[row.a[1]] = (self.xmm[row.a[1]] & MASK[8]) | self.get(row.b, 8) << 64
         elif op == "movlhps":
@@ -1854,7 +1866,7 @@ class Gate:
         separators = max(1, min(11, (len(keys) - 1) // 6))
         leaves_total = len(keys) - separators
         parts, cursor, chosen = separators + 1, 0, []
-        sizes = [leaves_total // parts + (1 if index < leaves_total % parts else 0) for index in range(parts)]
+        sizes = [leaves_total // parts + (1 if index < leaves_total % parts else 0) for index in strict_range(parts)]
         leaves = []
         for index, size in enumerate(sizes):
             leaves.append(node(keys[cursor:cursor + size], []))
@@ -1960,7 +1972,7 @@ def layout(keys):
     separators = max(1, min(11, (len(keys) - 1) // 6))
     total = len(keys) - separators
     parts = separators + 1
-    sizes = [total // parts + (1 if index < total % parts else 0) for index in range(parts)]
+    sizes = [total // parts + (1 if index < total % parts else 0) for index in strict_range(parts)]
     leaves, picked, cursor = [], [], 0
     for index, size in enumerate(sizes):
         leaves.append((keys[cursor:cursor + size], []))
@@ -2146,7 +2158,7 @@ def lock_keys(mode, signer, base):
 
 def tag_list(table):
     edge = [0, 1, RAW_BASE - 1]
-    return edge + [RAW_BASE + index for index in range(CLASS_COUNT)]
+    return edge + [RAW_BASE + index for index in strict_range(CLASS_COUNT)]
 
 
 def class_sweep_cases(table, listed_other):
@@ -2173,8 +2185,8 @@ def tree_cases(table, listed_other):
     for entry in GATES:
         for size in (3, 11, 12, 20, 41, 100):
             for place in ("first", "middle", "last", "absent", "between"):
-                keys = sorted(set(bytes([0x10]) + bytes(18) + bytes([2 * n + 1 + 0x20 * (n // 100)]) + bytes(0) for n in range(size)))
-                keys = sorted(set(bytes([0x40 + (n >> 4)]) + bytes(17) + bytes([n & 255, 2 * n & 255]) for n in range(size)))
+                keys = sorted(set(bytes([0x10]) + bytes(18) + bytes([2 * n + 1 + 0x20 * (n // 100)]) + bytes(0) for n in strict_range(size)))
+                keys = sorted(set(bytes([0x40 + (n >> 4)]) + bytes(17) + bytes([n & 255, 2 * n & 255]) for n in strict_range(size)))
                 members = keys
                 target = {"first": members[0], "middle": members[len(members) // 2], "last": members[-1],
                           "absent": bytes([0x7F]) * 20, "between": bytes([0x40]) + bytes(17) + bytes([0, 1])}[place]
@@ -2210,7 +2222,7 @@ def user_cases(table):
                 continue
             for rows_mode in ("none", "len0", "len1_hit", "len1_miss", "multi_hit", "multi_miss", "mixed"):
                 for second_mode in ("zero", "zero_stale", "one_hit", "one_miss", "many_hit", "many_miss"):
-                    users = [(other[n], bytes([n + 1]) * 20) for n in range(count)]
+                    users = [(other[n], bytes([n + 1]) * 20) for n in strict_range(count)]
                     if place != "miss":
                         users[{"first": 0, "middle": count // 2, "last": count - 1}[place]] = (signer, value)
                     world = blank_world(tag, signer)
@@ -2229,11 +2241,11 @@ def search_cases():
     for size in (1, 2, 5, 11, 12, 13, 17, 23, 40, 64, 100):
         for style in ("dense", "sparse", "prefix"):
             if style == "dense":
-                keys = [bytes(18) + bytes([n >> 8, n & 255]) for n in range(1, size + 1)]
+                keys = [bytes(18) + bytes([n >> 8, n & 255]) for n in strict_range(1, size + 1)]
             elif style == "sparse":
-                keys = [bytes([n * 2 + 1]) + bytes(18) + bytes([n & 255]) for n in range(size)]
+                keys = [bytes([n * 2 + 1]) + bytes(18) + bytes([n & 255]) for n in strict_range(size)]
             else:
-                keys = [bytes([0x55] * 18) + bytes([(n * 3 + 1) >> 8, (n * 3 + 1) & 255]) for n in range(size)]
+                keys = [bytes([0x55] * 18) + bytes([(n * 3 + 1) >> 8, (n * 3 + 1) & 255]) for n in strict_range(size)]
             ordered = sorted(keys)
             picks = sorted(set([0, size // 3, size // 2, (2 * size) // 3, size - 1]))
             probes = [ordered[index] for index in picks]
@@ -2286,7 +2298,7 @@ def case_label(got):
 def class_sweep(gate, table):
     """The class getter on every raw word of the table plus the niche and the words around its edges."""
     got = []
-    words = list(range(0, RAW_BASE + CLASS_COUNT + 4))
+    words = list(strict_range(0, RAW_BASE + CLASS_COUNT + 4))
     for word in words:
         value = gate.run_class(word)
         if word < RAW_BASE + CLASS_COUNT:
@@ -2304,7 +2316,7 @@ def edits_for(image, rows):
             at = row.size - 5 if row.size >= 6 else 0
             edits.append((row.va, "condition", {row.va + at: data[at] ^ 1}))
         elif row.op in ("cmov", "set"):
-            at = next(i for i in range(row.size) if data[i] == 0x0F) + 1
+            at = next(i for i in strict_range(row.size) if data[i] == 0x0F) + 1
             edits.append((row.va, "condition", {row.va + at: data[at] ^ 1}))
         elif row.imm_at is not None and row.op not in ("call", "jmp"):
             edits.append((row.va, "immediate", {row.va + row.imm_at: data[row.imm_at] ^ 1}))
@@ -2315,7 +2327,7 @@ def spread(items, count):
     if len(items) <= count:
         return items
     step = len(items) / count
-    return [items[int(index * step)] for index in range(count)]
+    return [items[int(index * step)] for index in strict_range(count)]
 
 
 def round_robin(by_kind):
@@ -2524,7 +2536,7 @@ def analyse(image, workers=WORKERS):
         edit_jobs += edits_for(image, rows)
     with multiprocessing.get_context("fork").Pool(workers) as pool:
         mutants = pool.map(mutant_task, edit_jobs, 4)
-        damage = pool.map(damage_task, range(CLASS_COUNT))
+        damage = pool.map(damage_task, strict_range(CLASS_COUNT))
     flaw_rows = []
     for flaw in MODEL_FLAWS:
         detected, where = False, ""

@@ -4,6 +4,12 @@
 Independently authored, MIT. Python 3.10+ standard library plus the repository's
 stdlib ELF/FDE readers. No target execution, disassembler subprocess or network.
 """
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
 import argparse
 from contextlib import contextmanager
 import hashlib
@@ -110,7 +116,7 @@ def decode(code, start):
             delta = signed(4 if op in (0xe8, 0xe9) else 1)
             target = start + pos + delta
             mnemonic = {0x74: 'je', 0x77: 'ja', 0xeb: 'jmp', 0xe8: 'call', 0xe9: 'jmp'}[op]
-            operands = [hex(target)]
+            operands = [strict_hex(target)]
             extra = {'target': target, 'displacement': delta}
         elif op == 0xc3:
             require(not rex, 'Unexpected return prefix')

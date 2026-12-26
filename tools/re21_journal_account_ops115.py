@@ -13,6 +13,10 @@ touch rules, balance borrow/carry rules, journal tags 2/4/7/0xb, the ERC-20 styl
 collision rule and the exact order of side effects before each failure.  Negative controls show that wrong
 reconstructions, corrupted code bytes and out-of-range inputs are detected.
 """
+
+
+def _strict_zip(*iterables):
+    return zip(*iterables, strict=True)
 import argparse
 import hashlib
 import json
@@ -505,7 +509,7 @@ def run_case(m, c, consts, blocks):
     m.reset()
     events = setup(m, c, consts)
     before = {name: bytes(region(m, INPUT_AT[name])) for name in c["inputs"]}
-    for k, v in zip((3, 12, 13, 14, 15, 5), SAVED):
+    for k, v in _strict_zip((3, 12, 13, 14, 15, 5), SAVED):
         m.regs[k] = v
     r, fn = m.regs, c["fn"]
     A, B, V, H = INPUT_AT["a"], INPUT_AT["b"], INPUT_AT["v"], INPUT_AT["h"]

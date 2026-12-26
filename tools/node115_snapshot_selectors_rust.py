@@ -1,4 +1,16 @@
 """Compare node115 selected worker/wrapper/mode/exit routes with real Rust."""
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
 import argparse
 import hashlib
 import json
@@ -113,7 +125,7 @@ def inspect(binary):
 def oracle(binary=TARGET):
  data,image,record,blocker=inspect(binary)
 
- words=sorted(set(range(64))|{(1<<63)+i for i in range(-64,65)}|{((1<<64)-1)-i for i in range(64)})
+ words=sorted(set(range(64))|{(1<<63)+i for i in strict_range(-64, 65)}|{((1<<64)-1)-i for i in range(64)})
  counts=list(range(103))+[(1<<63)-1,1<<63,(1<<64)-1]
  flags=(0,1,0xffffffff,1<<32,1<<63,(1<<64)-1)
  bytes_=(0,1,2,128,255)
@@ -166,14 +178,14 @@ def oracle(binary=TARGET):
   try:native.analyze(changed)
   except ValueError as error:rejected=str(error)
   else:raise ValueError('static binding accepted private mutation')
-  controls.append({'name':name,'va':hex(va),'old':original,'new':byte,'kind':kind,
+  controls.append({'name':name,'va':strict_hex(va),'old':original,'new':byte,'kind':kind,
                    'inputs':args,'before':before,'after':after,'binding_rejected':rejected})
  import capstone
  decoder=capstone.Cs(capstone.CS_ARCH_X86,capstone.CS_MODE_64);instruction_rows=[]
  for va in sorted(seen):
   ins=image.fetch(va);raw=data[ins.off:ins.off+ins.size];other=list(decoder.disasm(raw,va))
   if len(other)!=1 or other[0].size!=ins.size:raise ValueError('independent raw decode differs')
-  instruction_rows.append({'va':hex(va),'size':ins.size,'raw_hex':raw.hex()})
+  instruction_rows.append({'va':strict_hex(va),'size':ins.size,'raw_hex':raw.hex()})
 
  rawin=''.join(inputs).encode();rawout=''.join(expected).encode()
  return {'inputs':rawin,'expected':rawout,'count':len(inputs),'distinct_inputs':len(set(inputs)),

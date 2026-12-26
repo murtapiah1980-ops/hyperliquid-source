@@ -17,6 +17,10 @@ The interpreter below (ELF/FDE views, decoder, Memory, Machine) only reads ELF b
     python3 tools/re004_action_dispatch_115.py --out research/work-items/RE-004-action-dispatch-115
 """
 
+
+def _strict_zip(*iterables):
+    return zip(*iterables, strict=True)
+
 import bisect
 import hashlib
 import math
@@ -2329,7 +2333,7 @@ def compare(m, holder, case):
         theirs = run_machine(m, holder, case)
     except (Halt, EvidenceError) as exc:
         return "halt: %s" % exc
-    for label, a, b in zip(("status", "out", "record", "log"), mine, theirs):
+    for label, a, b in _strict_zip(("status", "out", "record", "log"), mine, theirs):
         if a != b:
             return label
     return None

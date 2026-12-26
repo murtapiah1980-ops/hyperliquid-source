@@ -18,6 +18,24 @@ the binary on a small x86-64 evaluator (the shared evaluator of
 stubs, and compares the two for every generated case.  Nothing is executed
 natively.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
+
+
+def strict_bin(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_bin() refuses bool packet integers")
+    return bin(value)
 import argparse
 import hashlib
 import json
@@ -57,11 +75,11 @@ class Halt(Exception):
 
 
 def rd(mem, at, size):
-    return int.from_bytes(bytes(mem[at + i] for i in range(size)), "little")
+    return int.from_bytes(bytes(mem[at + i] for i in strict_range(size)), "little")
 
 
 def wr(mem, at, size, value):
-    for i in range(size):
+    for i in strict_range(size):
         mem[at + i] = (value >> (8 * i)) & 0xff
 
 
@@ -100,7 +118,7 @@ class Env:
     def _move(self, mem, old, size):
         new = self._new(size)
         if new:
-            for i in range(min(self.blocks.get(old, 0), size)):
+            for i in strict_range(min(self.blocks.get(old, 0), size)):
                 if old + i in mem:
                     mem[new + i] = mem[old + i]
         return new
@@ -123,7 +141,7 @@ class Env:
 
     def memcpy(self, mem, dst, src, count):
         self.log.append(("memcpy", dst, src, count))
-        for i in range(count):
+        for i in strict_range(count):
             if src + i in mem:
                 mem[dst + i] = mem[src + i]
             else:
@@ -462,7 +480,7 @@ class RMachine(core.Machine):
                 carry = bool(pair >> (count - 1) & 1)
             self.write(operand, bits, res)
             of = bool(value >> (bits - 1)) != bool(res >> (bits - 1)) if count == 1 else None
-            self.flags = [carry, res == 0, bool(res >> (bits - 1)), of, bin(res & 0xFF).count("1") % 2 == 0]  # shld/shrd PF: even parity of low byte
+            self.flags = [carry, res == 0, bool(res >> (bits - 1)), of, strict_bin(res & 0xFF).count("1") % 2 == 0]  # shld/shrd PF: even parity of low byte
             return
         if len(key) == 2 and 0xc8 <= key[1] <= 0xcf:
             reg = (key[1] & 7) | ((insn.rex & 1) << 3)
@@ -492,7 +510,7 @@ def build_state(spec):
     env = Env(spec.get("fail_at", ()))
     mem = {}
     cap, length = spec["cap"], spec["len"]
-    content = bytes((i * 7 + 3) & 0xff for i in range(length))
+    content = bytes((i * 7 + 3) & 0xff for i in strict_range(length))
     if cap == 0:
         ptr = 1
     elif spec.get("fake_ptr"):
@@ -587,12 +605,12 @@ def machine_bytes(spec, image):
     run_machine(fix_spec(spec), image, keep)
     mem = keep["mem"]
     ptr, length = rd(mem, VEC + 8, 8), rd(mem, VEC + 0x10, 8)
-    return bytes(mem[ptr + i] for i in range(length))
+    return bytes(mem[ptr + i] for i in strict_range(length))
 
 
 def snapshot(env, mem, how, ret):
     cap, ptr, length = (rd(mem, VEC + o, 8) for o in (0, 8, 0x10))
-    body = bytes(mem.get(ptr + i, 0x100) & 0xff if (ptr + i) in mem else 0xee for i in range(min(length, 1 << 17)))
+    body = bytes(mem.get(ptr + i, 0x100) & 0xff if (ptr + i) in mem else 0xee for i in strict_range(min(length, 1 << 17)))
     out = bytes(mem.get(OUT + i, 0x100) & 0xff for i in range(32))
     return (how, ret, cap, ptr, length, hashlib.sha256(body).hexdigest()[:16], out.hex(), tuple(env.log))
 
@@ -641,7 +659,7 @@ def gen_cases():
                       0x1_0000_0005, 0x1_0000_0100, 1 << 40]:
                 if n > 300 and (cap + length + n) % 5:
                     continue
-                data = bytes((i * 31 + 7) & 0xff for i in range(n)) if n <= 70000 else b""
+                data = bytes((i * 31 + 7) & 0xff for i in strict_range(n)) if n <= 70000 else b""
                 yield {"fn": "str", "cap": cap, "len": length, "fail_at": fail, "arg": (n,), "data": data}
     for cap, length in STATES:
         for fail in FAILS:
@@ -677,14 +695,14 @@ def gen_cases():
             arg = (rng.next(1 + rng.next(2000)),)
         spec = {"fn": fn, "cap": cap, "len": length, "fail_at": fail, "arg": arg}
         if fn == "str":
-            spec["data"] = bytes((i * 17 + 5) & 0xff for i in range(arg[0]))
+            spec["data"] = bytes((i * 17 + 5) & 0xff for i in strict_range(arg[0]))
         yield spec
 
 
 def spec_text(spec):
     return "%s cap=%d len=%d fail=%s arg=%s" % (spec["fn"], spec["cap"], spec["len"],
                                                 ",".join(map(str, spec.get("fail_at", ()))) or "-",
-                                                ",".join(hex(x) for x in spec["arg"]) or "-")
+                                                ",".join(strict_hex(x) for x in spec["arg"]) or "-")
 
 
 def fix_spec(spec):
@@ -768,7 +786,7 @@ def probe_specs():
                 specs.append({"fn": "uint", "cap": cap, "len": length, "fail_at": fail, "arg": (v,)})
             for n in [0, 3, 31, 32, 255, 256, 0xffff, 0x10000]:
                 specs.append({"fn": "str", "cap": cap, "len": length, "fail_at": fail, "arg": (n,),
-                              "data": bytes((i * 3) & 0xff for i in range(n))})
+                              "data": bytes((i * 3) & 0xff for i in strict_range(n))})
             specs.append({"fn": "grow_one32", "cap": cap, "len": length, "fail_at": fail, "arg": ()})
             for align, elem in [(1, 1), (8, 8), (4, 2), (16, 32), (1, 1025), (1, 0), (2, 1024)]:
                 specs.append({"fn": "reserve", "cap": cap, "len": length, "fail_at": fail,

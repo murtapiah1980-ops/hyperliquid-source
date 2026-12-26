@@ -11,6 +11,12 @@ parsed and the binary is never executed. Standard library only.
     python3 tools/vault_serializers_115.py --out <dir>
 """
 
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
 import argparse
 import hashlib
 import json
@@ -244,7 +250,7 @@ class Case:
 
 
 def pattern(size, seed):
-    return bytes((seed + index * 7) & 0xFF for index in range(size))
+    return bytes((seed + index * 7) & 0xFF for index in strict_range(size))
 
 
 def get64(blob, at):
@@ -593,7 +599,7 @@ def prefix_model(image, case, m=frozenset()):
 
 def prefix_cases(count, seed=0x9F1C):
     stream = lcg(seed)
-    for index in range(count):
+    for index in strict_range(count):
         entry = PREFIXES[index % 2]
         obj = bytearray(OBJ_SIZE)
         obj[0:8] = (next(stream) | next(stream) << 40 & MASK64).to_bytes(8, "little")
@@ -630,10 +636,10 @@ DELTAS = (0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 13, 14, 15, 16, 25, 40, 200)
 
 
 def make_case(stream, index, entry):
-    obj = bytearray(next(stream) & 0xFF for _ in range(OBJ_SIZE))
-    for at in range(0, OBJ_SIZE, 8):
+    obj = bytearray(next(stream) & 0xFF for _ in strict_range(OBJ_SIZE))
+    for at in strict_range(0, OBJ_SIZE, 8):
         obj[at:at + 8] = (next(stream) | (next(stream) << 40) & MASK64).to_bytes(8, "little")
-    strs = bytes(32 + next(stream) % 90 for _ in range(STRS_SIZE))
+    strs = bytes(32 + next(stream) % 90 for _ in strict_range(STRS_SIZE))
     for at in (F_NAME, F_DESC):
         start = next(stream) % 0x200
         size = next(stream) % 26 if next(stream) % 9 else 0
@@ -648,12 +654,12 @@ def make_case(stream, index, entry):
 
 def vector_cases(count, seed=0x7A17C0DE):
     stream = lcg(seed)
-    for index in range(count):
+    for index in strict_range(count):
         yield make_case(stream, index, TARGETS[index % 2])
 
 
 def canonical_cases():
-    strs = bytes(range(32, 32 + 64)) * 16
+    strs = bytes(strict_range(32, 32 + 64)) * 16
     for entry in TARGETS:
         for flag in (0, 1):
             obj = bytearray(pattern(OBJ_SIZE, 3))
@@ -730,7 +736,7 @@ def influence_rows(image, harness):
     rows = []
     for case in canonical_cases():
         baseline = harness.run(case)["log"]
-        for offset in range(OBJ_SIZE):
+        for offset in strict_range(OBJ_SIZE):
             if any(word + 1 <= offset < word + 16 and offset not in (word + 8,) for word in TEXT_WORDS):
                 continue
             obj = bytearray(case.obj)
@@ -898,7 +904,7 @@ def analyse(image, count=10400, pool_size=900, prefix_count=800):
     extra_mismatches, branches["prefix_ok"] = run_prefix_cases(image, harness, prefix_count, samples)
     mismatches += extra_mismatches
     count += prefix_count
-    pool = [case for _, case in zip(range(pool_size), vector_cases(pool_size, seed=0x51ED))]
+    pool = [case for _, case in zip(strict_range(pool_size), vector_cases(pool_size, seed=0x51ED))]
     negatives = negative_rows(image, pool)
     detected = sum(row[2] for row in negatives)
     return {

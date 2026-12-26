@@ -9,6 +9,10 @@ checks that deliberately wrong rule lists, damaged instruction bytes and bad add
     python3 tools/risk_position_update115.py --out <dir>
 """
 
+
+def _strict_zip(*iterables):
+    return zip(*iterables, strict=True)
+
 import argparse
 import json
 import bisect
@@ -1700,7 +1704,7 @@ class Rules:
     """The #115 rule list for the update body, written as straight code. `variant` names deliberate mistakes used as negative controls."""
 
     def __init__(self, record, variant=frozenset()):
-        self.rec = dict(zip(FIELDS, record))
+        self.rec = dict(_strict_zip(FIELDS, record))
         self.events = []
         self.v = variant
 

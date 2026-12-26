@@ -3,6 +3,18 @@
 New independently authored tooling. Captured bytes retain their upstream rights.
 An unwind range is not a recovered function identity or a semantic proof.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
 from pathlib import Path
 import argparse
 import hashlib
@@ -49,10 +61,10 @@ class Elf:
         e = self.unpack('<16sHHIQQQIHHHHHH', 0)
         require(e[2] == 62 and e[9] == 56 and e[11] == 64, 'ELF layout')
         self.loads = [self.unpack('<IIQQQQQQ', e[5] + i * 56)
-                      for i in range(e[10])]
+                      for i in strict_range(e[10])]
         self.loads = [s for s in self.loads if s[0] == 1]
         sections = [self.unpack('<IIQQQQIIQQ', e[6] + i * 64)
-                    for i in range(e[12])]
+                    for i in strict_range(e[12])]
         require(e[13] < len(sections), 'section name table')
         s = sections[e[13]]
         names = self.bytes(s[4], s[5])
@@ -84,7 +96,7 @@ class Elf:
         s = self.sections['.rela.dyn']
         require(s[9] == 24 and s[5] % 24 == 0, 'RELA layout')
         return [(at, *self.unpack('<QQq', at))
-                for at in range(s[4], s[4] + s[5], 24)]
+                for at in strict_range(s[4], s[4] + s[5], 24)]
 
 
 def check_location(elf, relocations):
@@ -98,10 +110,10 @@ def check_location(elf, relocations):
     raw = elf.bytes(loc_offset, 24)
     pointer, length, line, column = struct.unpack('<QQII', raw)
     require((length, line, column) == (len(SOURCE), 131, 20), 'Location fields')
-    return {'va': hex(dest), 'file_offset': hex(loc_offset), 'raw': raw.hex(),
-            'stored_pointer': hex(pointer), 'relocation_file_offset': hex(at),
+    return {'va': strict_hex(dest), 'file_offset': strict_hex(loc_offset), 'raw': raw.hex(),
+            'stored_pointer': strict_hex(pointer), 'relocation_file_offset': strict_hex(at),
             'relocation_raw': elf.bytes(at, 24).hex(), 'info': info,
-            'path_va': hex(addend), 'path_file_offset': hex(path_offset),
+            'path_va': strict_hex(addend), 'path_file_offset': strict_hex(path_offset),
             'path': SOURCE.decode(), 'length': length, 'line': line, 'column': column}
 
 
@@ -135,10 +147,10 @@ def check_native(elf, index, disassembly):
         rendered, text = lines[0]
         require(bytes.fromhex(rendered) == instruction and text.startswith(mnemonic),
                 'native decode bytes and mnemonic')
-    return {'start_va': hex(lo), 'end_va': hex(lo + LENGTH), 'extent_bytes': LENGTH,
+    return {'start_va': strict_hex(lo), 'end_va': strict_hex(lo + LENGTH), 'extent_bytes': LENGTH,
             'body_sha256': hashlib.sha256(elf.bytes(elf.offset(lo, LENGTH), LENGTH)).hexdigest(),
-            'reference_va': hex(ref), 'reference_file_offset': hex(offset),
-            'lea_and_call_bytes': raw.hex(), 'direct_call_target': hex(CALLEE)}
+            'reference_va': strict_hex(ref), 'reference_file_offset': strict_hex(offset),
+            'lea_and_call_bytes': raw.hex(), 'direct_call_target': strict_hex(CALLEE)}
 
 
 def run(target=TARGET):

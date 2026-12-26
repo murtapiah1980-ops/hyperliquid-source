@@ -282,6 +282,16 @@ zero (the binary leaves them uninitialized). ``make verify`` /
 upstream.
 """
 
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_isinstance_int(value):
+    return isinstance(value, int) and not isinstance(value, bool)
+
 import hashlib
 import json
 import os
@@ -756,7 +766,7 @@ _HOST_ID_POOL = [
 
 def _gen_group(rng, group, n):
     rows = []
-    for i in range(n):
+    for i in strict_range(n):
         case_id = "%s-%03d" % (group, i)
         inputs = {"case_id": case_id, "group": group}
         if group == "defaults":
@@ -772,7 +782,7 @@ def _gen_group(rng, group, n):
                     [0, 1, 2, 3, 5, 8, 11, 12, 13, 14, 15, 15, 16, 16, 17,
                      20, 24, 31, 32, 48, 64])
                 alphabet = b"abcdefghijklmnop-_.0123456789"
-                host_id = bytes(rng.choice(alphabet) for _ in range(length))
+                host_id = bytes(rng.choice(alphabet) for _ in strict_range(length))
             inputs.update({
                 "host_id_hex": host_id.hex(),
                 "env_id": rng.choice([0, 0, 0, 0x1000, 0x7F0000000000]),
@@ -783,7 +793,7 @@ def _gen_group(rng, group, n):
                                "env_id": rng.choice([0, 0, 0x1000])})
             else:
                 length = rng.choice([16, 17, 24, 32, 48, 64])
-                host_id = bytes(rng.choice(b"abcdefgh") for _ in range(length))
+                host_id = bytes(rng.choice(b"abcdefgh") for _ in strict_range(length))
                 inputs.update({"host_id_hex": host_id.hex(),
                                "fail_alloc": True,
                                "env_id": rng.choice([0, 0, 0x1000])})
@@ -978,7 +988,7 @@ def _caller_scan(data, secs):
         return False
 
     sites = []
-    for i in range(len(text) - 4):
+    for i in strict_range(len(text) - 4):
         if text[i] in (0xE8, 0xE9):
             rel = int.from_bytes(text[i + 1:i + 5], "little", signed=True)
             if tva + i + 5 + rel == CTOR_START:
@@ -986,7 +996,7 @@ def _caller_scan(data, secs):
                 if validated(tva + i, kind):
                     sites.append((tva + i, kind))
     lea_refs = []
-    for i in range(len(text) - 6):
+    for i in strict_range(len(text) - 6):
         if text[i] in (0x48, 0x4C) and text[i + 1] == 0x8D and \
                 (text[i + 2] & 0xC7) == 0x05:
             rel = int.from_bytes(text[i + 3:i + 7], "little", signed=True)
@@ -1024,7 +1034,7 @@ def _reparse_image(data, secs):
     }
     masked = bytearray(DBOPTIONS_SIZE)
     for off, size in _REPARSE_MASK:
-        for k in range(off, off + size):
+        for k in strict_range(off, off + size):
             masked[k] = 1
     lea_ptrs = {}
     for line in out.splitlines():
@@ -1107,7 +1117,7 @@ def _reparse_image(data, secs):
             off = int(mm.group(1), 16)
             if masked[off]:
                 continue  # runtime address slot (env / string ptr)
-            if isinstance(rax, int):
+            if strict_isinstance_int(rax):
                 _put_u64(image, off, rax)
             continue
         mm = re.match(r"mov\s+%r12,0x([0-9a-f]+)\(%rbx\)", insn)
@@ -1184,9 +1194,9 @@ def live_engine_check():
     reparse = _reparse_image(data, secs)
     masked = bytearray(DBOPTIONS_SIZE)
     for off, size in _REPARSE_MASK:
-        for k in range(off, off + size):
+        for k in strict_range(off, off + size):
             masked[k] = 1
-    diffs = [k for k in range(DBOPTIONS_SIZE)
+    diffs = [k for k in strict_range(DBOPTIONS_SIZE)
              if not masked[k] and reparse[k] != img[k]]
     leg("disassembly_reparse", not diffs,
         "0 diffs" if not diffs else "diffs at %s" % diffs[:8])

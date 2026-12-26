@@ -18,6 +18,12 @@ the artifact first, so a flipped byte fails the specific check that
 covers it; ``generate`` authenticates the artifact, then regenerates
 the packet records byte for byte.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
 import hashlib
 import json
 import re
@@ -317,7 +323,7 @@ def analyze(data):
         if sec['type'] != 4:
             continue
         blob = _section_bytes(data, secs, sec['address'], sec['address'] + sec['size'])
-        for off in range(0, len(blob) - 23, 24):
+        for off in strict_range(0, len(blob) - 23, 24):
             _r_offset, r_info, r_addend = struct.unpack_from('<QQq', blob, off)
             if r_info & 0xFFFFFFFF == 8 and r_addend in BODY_BY_START:
                 rela_hits[BODY_BY_START[r_addend]] += 1

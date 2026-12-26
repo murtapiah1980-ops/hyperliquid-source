@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
 """Reconstruct node 115 reciprocal peer clearing and associated order lookup."""
+
+
+def _strict_zip(*iterables):
+    return zip(*iterables, strict=True)
 # Portions of the test-world builder adapt tools/book_peer_links_115.py,
 # Copyright (c) 2026 Hyperliquid Source contributors, under the MIT License.
 # See LICENSE at the repository root for permission and warranty terms.
@@ -1772,7 +1776,7 @@ class World:
 def compare_value(left, right):
     if left == right:
         return 0
-    for a, b in zip(left, right):
+    for a, b in _strict_zip(left, right):
         if a != b:
             return a - b
     return 0
@@ -1852,7 +1856,7 @@ class Builder:
             self.write_tree(child, user_kind, rng, writer)
             self.put(node.addr + (UT_EDGES if user_kind else OT_EDGES) + 8 * number, 8, child.addr)
         self.put(node.addr + (UT_LEN if user_kind else OT_LEN), 2, len(node.keys))
-        for number, (key, val) in enumerate(zip(node.keys, node.vals)):
+        for number, (key, val) in enumerate(_strict_zip(node.keys, node.vals)):
             if user_kind:
                 self.memory.put_bytes(node.addr + UT_KEYS + KEY_BYTES * number, key)
                 writer(val, node.addr + UT_VALS + UT_VAL_STRIDE * number)

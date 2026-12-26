@@ -4,6 +4,12 @@
 Python 3.10+ stdlib and the repository's stdlib ELF/FDE parsers only. No native
 disassembler, subprocess, target execution, network, or third-party packages.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
 import argparse
 import hashlib
 import json
@@ -229,7 +235,7 @@ def pointer_references(data, secs):
     if rela['type'] != 4 or rela['size'] % 24:
         raise ValueError('unsupported RELA section')
     refs = []
-    for pos in range(rela['offset'], rela['offset'] + rela['size'], 24):
+    for pos in strict_range(rela['offset'], rela['offset'] + rela['size'], 24):
         slot, info, addend = struct.unpack_from('<QQq', data, pos)
         if addend != START:
             continue

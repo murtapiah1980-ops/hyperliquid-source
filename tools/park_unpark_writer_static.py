@@ -140,6 +140,18 @@ Section mapping via the section table
 artifact was not executed.
 """
 
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
+
 import hashlib
 import json
 import re
@@ -439,7 +451,7 @@ def read(data, va, size):
         if start <= va < start + section['size']:
             off = section['offset'] + va - start
             return data[off:off + size]
-    raise KeyError(hex(va))
+    raise KeyError(strict_hex(va))
 
 
 def fde_extents():
@@ -466,14 +478,14 @@ def body_record(data, extents, extent, expect):
                             ).hexdigest()
     if digest != expect:
         raise AssertionError(f'body digest drift at {start:#x}')
-    return {'start': hex(start), 'end': hex(end),
+    return {'start': strict_hex(start), 'end': strict_hex(end),
             'bytes': end - start, 'sha256': digest}
 
 
 def disasm_rows(data, start, end):
     text = subprocess.run(
-        ['objdump', '-d', '--start-address', hex(start),
-         '--stop-address', hex(end), str(TARGET)], check=True,
+        ['objdump', '-d', '--start-address', strict_hex(start),
+         '--stop-address', strict_hex(end), str(TARGET)], check=True,
         capture_output=True, text=True).stdout
     rows = {}
     pattern = re.compile(
@@ -544,8 +556,8 @@ def rel32_census(data, extents, target):
                     found[kind].add(base + idx)
     calls = _verified_sites(data, extents, found['call'], 1)
     jmps = _verified_sites(data, extents, found['jmp'], 2)
-    return {'calls': [hex(v) for v in sorted(calls)],
-            'jmps': [hex(v) for v in sorted(jmps)]}
+    return {'calls': [strict_hex(v) for v in sorted(calls)],
+            'jmps': [strict_hex(v) for v in sorted(jmps)]}
 
 
 _LEA_MAP = None
@@ -604,7 +616,7 @@ def lea_census(data, extents, static_va):
         row = cache[extent].get(va)
         if row is not None and row[1].startswith('lea'):
             out.add(va)
-    return [hex(v) for v in sorted(out)]
+    return [strict_hex(v) for v in sorted(out)]
 
 
 def xchg3_census(data, extents):
@@ -645,7 +657,7 @@ def xchg3_census(data, extents):
         row = cache[extent].get(va)
         if row is not None and 'xchg' in row[1]:
             out.add(va)
-    return [hex(v) for v in sorted(out)]
+    return [strict_hex(v) for v in sorted(out)]
 
 
 def parse_rela(data):
@@ -655,7 +667,7 @@ def parse_rela(data):
         sec = secs.get(name)
         if not sec:
             continue
-        for off in range(sec['offset'], sec['offset']
+        for off in strict_range(sec['offset'], sec['offset']
                          + sec['size'], 24):
             r_off, r_info, r_add = struct.unpack_from(
                 '<QQq', data, off)
@@ -681,10 +693,10 @@ def jump_table(data):
     for i in range(4):
         rel = struct.unpack_from(
             '<i', read(data, JUMP_TABLE_BASE + 4 * i, 4))[0]
-        out.append(hex(JUMP_TABLE_BASE + rel))
+        out.append(strict_hex(JUMP_TABLE_BASE + rel))
     if out != JUMP_TABLE_EXPECT:
         raise AssertionError(f'jump table drift: {out}')
-    return {'base': hex(JUMP_TABLE_BASE), 'targets': out}
+    return {'base': strict_hex(JUMP_TABLE_BASE), 'targets': out}
 
 
 def location_records(data, extents):
@@ -704,11 +716,11 @@ def location_records(data, extents):
             raise AssertionError(
                 f'lea census drift for {role}: {refs}')
         out[role] = {
-            'location_static': hex(static_va),
+            'location_static': strict_hex(static_va),
             'file': PARK_RS_PATH,
             'file_len_via_rela_addend': PARK_RS_LEN,
             'line': line, 'col': col,
-            'path_rela_offsets': [hex(o) for o in addends],
+            'path_rela_offsets': [strict_hex(o) for o in addends],
             'lea_refs': refs,
         }
     return out
@@ -730,7 +742,7 @@ def message_record(data, text_va, expect):
     blob = read(data, text_va, len(expect)).decode()
     if blob != expect:
         raise AssertionError(f'message drift at {text_va:#x}')
-    return {'text_va': hex(text_va), 'len': len(expect),
+    return {'text_va': strict_hex(text_va), 'len': len(expect),
             'text': expect}
 
 
@@ -755,7 +767,7 @@ def analyze(data):
     xchg3 = xchg3_census(data, extents)
     if xchg3 != XCHG3_EXPECT:
         raise AssertionError(f'xchg3 census drift: {xchg3}')
-    rela_hits = [{'offset': hex(off), 'addend': hex(add)}
+    rela_hits = [{'offset': strict_hex(off), 'addend': strict_hex(add)}
                  for off, typ, add in parse_rela(data)
                  if typ == 8 and add == OWNERS['unpark'][0]]
     if rela_hits:
@@ -783,7 +795,7 @@ def analyze(data):
         'rela_refs': {'unpark_relative_addend_hits': [],
                       'unpark_raw_pointer_hits': []},
         'old_value_switch': table,
-        'pins': {hex(va): expect for va, expect in
+        'pins': {strict_hex(va): expect for va, expect in
                  sorted(PINS.items())},
         'findings': FINDINGS,
         'open_edges': OPEN_EDGES,
@@ -793,8 +805,8 @@ def analyze(data):
 def exports(data, start, end):
     return subprocess.run(
         ['objdump', '-d', '-M', 'intel',
-         '--start-address', hex(start),
-         '--stop-address', hex(end), str(TARGET)],
+         '--start-address', strict_hex(start),
+         '--stop-address', strict_hex(end), str(TARGET)],
         check=True, capture_output=True, text=True).stdout
 
 

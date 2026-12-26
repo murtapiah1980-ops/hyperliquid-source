@@ -1,5 +1,17 @@
 #!/usr/bin/env python3
 """Verify four #115 byte-prefix calls and how one containing FDE consumes results."""
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
 import argparse
 import hashlib
 import json
@@ -83,14 +95,14 @@ def extract(data):
 
     _, fdes = eh_frame_records(data, secs)
     candidates = []
-    for pos in range(text['offset'], text['offset'] + text['size'] - 4):
+    for pos in strict_range(text['offset'], text['offset'] + text['size'] - 4):
         if data[pos] != 0xe8:
             continue
         site = text['address'] + pos - text['offset']
         if site + 5 + struct.unpack_from('<i', data, pos + 1)[0] == HELPER:
             candidates.append(site)
     if candidates != [row['site'] for row in CALLS]:
-        raise ValueError(f'direct caller census changed: {[hex(x) for x in candidates]}')
+        raise ValueError(f'direct caller census changed: {[strict_hex(x) for x in candidates]}')
     rows = []
     for item in CALLS:
         site = item['site']

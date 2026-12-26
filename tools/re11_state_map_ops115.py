@@ -16,6 +16,18 @@ counters, checked Arc increments, replacing the account's code pointer).  No ext
 run and the binary is never executed.  Negative controls show that wrong models and corrupted
 code bytes are detected.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_bin(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_bin() refuses bool packet integers")
+    return bin(value)
 import argparse
 import hashlib
 import json
@@ -105,7 +117,7 @@ class Mach(al.Machine):
         hb = size - 1
         self.of = (a >> hb) == (b >> hb) and (res >> hb) != (a >> hb)
         self.zf, self.sf = res == 0, bool(res >> hb)
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
         return res
 
     def flags_sub(self, a, b, size):
@@ -114,7 +126,7 @@ class Mach(al.Machine):
         hb = size - 1
         self.of = (a >> hb) != (b >> hb) and (res >> hb) != (a >> hb)
         self.zf, self.sf = res == 0, bool(res >> hb)
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
         return res
 
     def cond(self, code, va):
@@ -206,7 +218,7 @@ def insert_slot(ctrl, mask, h, mut=frozenset()):
     if type(ctrl) not in (bytes, bytearray) or type(mask) is not int or type(h) is not int or type(mut) is not frozenset:
         raise ValueError('insert_slot requires exact bytes/bytearray ctrl, exact int mask/h and exact frozenset mut')
     pos, st = h & mask, 0
-    for _ in range(4 * mask + 8):
+    for _ in strict_range(4 * mask + 8):
         bits = [i for i in range(16) if ctrl[pos + i] & 0x80]
         if bits:
             idx = (pos + bits[0]) & mask
@@ -226,7 +238,7 @@ def probe(ctrl, tbl, nb, keylen, stride, key, h, mut=frozenset()):
     mask = nb - 1
     pos, st = h & mask, 0
     cmp_len = keylen if "cmp_short" not in mut else keylen - 1
-    for _ in range(4 * mask + 8):
+    for _ in strict_range(4 * mask + 8):
         grp = ctrl[pos:pos + 16]
         for b in range(16):
             if grp[b] == h2:
@@ -274,7 +286,7 @@ def build_table(s, keylen, stride, nb, nitems, seed, g):
     ctrl = bytearray(b"\xff" * (nb + 16))
     buckets = bytearray(s.take(nb * stride))
     placed = []
-    for _ in range(nitems):
+    for _ in strict_range(nitems):
         key = s.take(keylen)
         h = hash_key(key, seed, g)
         i = insert_slot(ctrl, mask, h)
@@ -297,7 +309,7 @@ def long_table(s, keylen, stride, key, seed, g, mode):
     empty = (p + (32 if mode == "miss" else 34)) & mask
     hit = (p + (16 if mode == "g1" else 48)) & mask
     placed = []
-    for i in range(nb):
+    for i in strict_range(nb):
         if i == empty:
             continue
         v = s.below(0x80)
@@ -783,7 +795,7 @@ def corruptions(image, lo, hi, seen):
 def detect_corruption_map(image, spec, patch, n_cases):
     s = Stream(f"cases-{spec[0]:x}")
     m = Mach(image, {patch[2]: patch[3]})
-    for n in range(n_cases):
+    for n in strict_range(n_cases):
         c = make_map_case(s, spec, n)
         try:
             got = run_map(image, spec, c, shared=m)
@@ -797,7 +809,7 @@ def detect_corruption_map(image, spec, patch, n_cases):
 def detect_corruption_install(image, patch, n_cases):
     s = Stream("cases-install")
     m = Mach(image, {patch[2]: patch[3]})
-    for n in range(n_cases):
+    for n in strict_range(n_cases):
         c = make_install_case(s, n, image)
         try:
             got = run_install(image, c, shared=m)
@@ -857,7 +869,7 @@ def generate(out_dir):
         bad, steps = 0, 0
         muts = MAP_MUT[kind] + (["k3_plain"] if keylen == 32 else [])
         caught = {}
-        for n in range(total):
+        for n in strict_range(total):
             c = make_map_case(s, spec, n)
             res = run_map(image, spec, c, shared=m)
             ok = compare_map(spec, c, res)
@@ -884,7 +896,7 @@ def generate(out_dir):
     m = Mach(image)
     s = Stream("cases-install")
     bad, steps, caught = 0, 0, {}
-    for n in range(CASES_INSTALL):
+    for n in strict_range(CASES_INSTALL):
         c = make_install_case(s, n, image)
         res = run_install(image, c, shared=m)
         ok = compare_install(image, c, res)

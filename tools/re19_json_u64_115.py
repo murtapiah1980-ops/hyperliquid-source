@@ -12,6 +12,10 @@ callees stubbed at their call interface, and every case is compared with the pur
 ordered call trace.  The binary is never executed.  Names (reader, number parser, error constructors) are inferences
 from the code shape, not from strings.
 """
+
+
+def _strict_zip(*iterables):
+    return zip(*iterables, strict=True)
 import argparse
 import hashlib
 import json
@@ -400,7 +404,7 @@ def setup(m, case):
     m.add_region(DE_AT, 0x60, bytes(de))
     m.add_region(ARENA_AT, 0x40 * 64)
     m.add_region(DATA_AT, len(data) + 16, data + bytes([GUARD]) * 16)
-    for r, v in zip(SAVED_REGS, SAVED):
+    for r, v in _strict_zip(SAVED_REGS, SAVED):
         m.regs[r] = v
     return env
 

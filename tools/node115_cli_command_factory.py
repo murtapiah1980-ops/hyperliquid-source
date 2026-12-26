@@ -1,5 +1,17 @@
 #!/usr/bin/env python3
 """RE-012: static Node115 declaration/validator producer record; never run the ELF."""
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
 import argparse
 import hashlib
 import json
@@ -58,8 +70,8 @@ def derive_declarations(blob, secs, spec):
         slot = int(d['registration'], 16) + 6 + struct.unpack('<i', raw[2:])[0]
         require(slot == 0x64e1cf0, 'registration slot')
         result.append({'command': d['command']['name'], 'argument': name.decode('ascii'),
-                       'registration': d['registration'], 'namePointer': hex(pointer),
-                       'nameLength': length, 'rawFlags': hex(flags),
+                       'registration': d['registration'], 'namePointer': strict_hex(pointer),
+                       'nameLength': length, 'rawFlags': strict_hex(flags),
                        'requiredNameAppendBit': bool(flags & 1),
                        'globalBit': bool(flags & 8)})
     require(len(result) == 24, 'declaration count')
@@ -84,7 +96,7 @@ def derive_commands(blob, secs, spec):
             offset = w['offset']
             require(0 <= offset <= len(data) - width, 'literal store extent')
             data[offset:offset + width] = value
-            covered.update(range(offset, offset + width))
+            covered.update(strict_range(offset, offset + width))
         require(len(covered) == len(data) and data == c['text'].encode('ascii'), 'command literal')
         result.append({'name': data.decode('ascii'), 'length': len(data),
                        'allocationCall': c['allocationCall'], 'writes': c['writes']})
@@ -99,7 +111,7 @@ def derive_validators(blob, secs, spec):
         if sec['type'] != 4:
             continue
         require(sec['size'] % 24 == 0, 'RELA extent')
-        for p in range(sec['offset'], sec['offset'] + sec['size'], 24):
+        for p in strict_range(sec['offset'], sec['offset'] + sec['size'], 24):
             slot, info, addend = struct.unpack_from('<QQq', blob, p)
             if slot in writers:
                 writers[slot].append((info, addend))
@@ -163,10 +175,10 @@ def lsda_table(blob, secs, function):
         a, length, landing, action = uleb(), uleb(), uleb(), uleb()
         require(pos <= table_end and base + a + length <= limit, 'LSDA call-site range')
         require(not landing or base <= base + landing < limit, 'LSDA landing range')
-        sites.append({'start': hex(base + a), 'end': hex(base + a + length),
-                      'landing': hex(base + landing) if landing else None, 'action': action})
+        sites.append({'start': strict_hex(base + a), 'end': strict_hex(base + a + length),
+                      'landing': strict_hex(base + landing) if landing else None, 'action': action})
     require(pos == table_end, 'LSDA table end')
-    return {'va': function['lsda'], 'callSiteEncodingVA': hex(encoding_va),
+    return {'va': function['lsda'], 'callSiteEncodingVA': strict_hex(encoding_va),
             'typeEncoding': type_encoding, 'typeOffset': type_offset,
             'headerAndCallSiteBytes': pos - start,
             'sha256': hashlib.sha256(blob[start:pos]).hexdigest(), 'sites': sites,
@@ -194,7 +206,7 @@ def collect(blob, spec):
             'commands': derive_commands(blob, secs, spec),
             'arguments': derive_declarations(blob, secs, spec),
             'validators': derive_validators(blob, secs, spec),
-            'literalData': [{'va': hex(va), 'length': size, 'bytes': read_va(blob, secs, va, size).hex(), 'text': read_va(blob, secs, va, size).decode('ascii')} for va, size in [(0x479018,38),(0x47903e,29),(0x47905b,38),(0x478fe8,41),(0x453ab0,16)]],
+            'literalData': [{'va': strict_hex(va), 'length': size, 'bytes': read_va(blob, secs, va, size).hex(), 'text': read_va(blob, secs, va, size).decode('ascii')} for va, size in [(0x479018,38),(0x47903e,29),(0x47905b,38),(0x478fe8,41),(0x453ab0,16)]],
             'limits': 'Static producer record. Construction-order command association is supported by retained call-site dataflow; full parser/default/help behavior, address/IP grammar, allocation/formatter/error trait closure, arbitrary aliases, Rust ABI/build and node equivalence remain open. No gate changes; no target execution or emulation.'}
 
 def main():

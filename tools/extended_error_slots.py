@@ -69,6 +69,12 @@ research/work-items/RE-005-node115-extended-error-slots/.
 
 from __future__ import annotations
 
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
 import hashlib
 import json
 import re
@@ -157,7 +163,7 @@ def relocations(data: bytes) -> dict:
     for name in (".rela.dyn", ".rela.plt"):
         rela = secs[name]
         blob = data[rela["offset"]:rela["offset"] + rela["size"]]
-        for off in range(0, len(blob), 24):
+        for off in strict_range(0, len(blob), 24):
             addr, info, addend = struct.unpack_from("<QQq", blob, off)
             if info & 0xFFFFFFFF == 8:  # RELATIVE
                 mapping[addr] = addend

@@ -11,6 +11,24 @@ executed; this only reads the ELF bytes. Standard library plus the shared elf_in
     python3 tools/re008_listener_chan_115.py --out <dir>
 """
 
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
+
+
+def strict_bin(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_bin() refuses bool packet integers")
+    return bin(value)
+
 import bisect
 import hashlib
 import math
@@ -101,7 +119,7 @@ class Image:
     def relocations(self):
         """Yield (slot, type, addend, symbol index) for .rela.dyn."""
         rela = self.named[".rela.dyn"]
-        for at in range(rela["offset"], rela["offset"] + rela["size"], 24):
+        for at in strict_range(rela["offset"], rela["offset"] + rela["size"], 24):
             slot, info, addend = struct.unpack_from("<QQq", self.blob, at)
             yield slot, info & 0xFFFFFFFF, addend, info >> 32
 
@@ -804,7 +822,7 @@ class Machine:
     def read_code(self, va, count):
         offset = self.image.offset(va)
         data = bytearray(self.image.blob[offset:offset + count])
-        for index in range(count):
+        for index in strict_range(count):
             if va + index in self.patches:
                 data[index] = self.patches[va + index]
         return data
@@ -853,7 +871,7 @@ class Machine:
         self.cf = self.of = False
         self.zf = result & MASK[width] == 0
         self.sf = bool(result & SIGN[width])
-        self.pf = bin(result & 0xFF).count("1") % 2 == 0
+        self.pf = strict_bin(result & 0xFF).count("1") % 2 == 0
 
     def add_sub(self, left, right, carry, width, subtract):
         mask = MASK[width]
@@ -868,7 +886,7 @@ class Machine:
             self.of = bool(~(left ^ right) & (left ^ result) & SIGN[width])
         self.zf = result == 0
         self.sf = bool(result & SIGN[width])
-        self.pf = bin(result & 0xFF).count("1") % 2 == 0
+        self.pf = strict_bin(result & 0xFF).count("1") % 2 == 0
         return result
 
     def push(self, value, width=8):
@@ -1210,7 +1228,7 @@ class Machine:
                 self.put(row.a, width, value)
                 self.zf = value == 0
                 self.sf = bool(value & SIGN[width])
-                self.pf = bin(value & 0xFF).count("1") % 2 == 0
+                self.pf = strict_bin(value & 0xFF).count("1") % 2 == 0
                 if count == 1:
                     self.of = bool(high & SIGN[width]) != bool(value & SIGN[width])
             else:  # a zero count still clears the upper half of a 32-bit register
@@ -1378,7 +1396,7 @@ class Machine:
                 size = {"punpckhbw": 1, "punpckhwd": 2, "punpckhdq": 4}[op]
                 count = 8 // size
                 lanes = []
-                for index in range(count):
+                for index in strict_range(count):
                     shift = 64 + 8 * size * index
                     lanes.append((left_vec >> shift) & MASK[size])
                     lanes.append((right_vec >> shift) & MASK[size])
@@ -1393,7 +1411,7 @@ class Machine:
                 high = (1 << (8 * dst_size - 1)) - 1 if op != "packuswb" else 255
                 lanes = []
                 for value in (left_vec, right_vec):
-                    for index in range(16 // src_size):
+                    for index in strict_range(16 // src_size):
                         lane = (value >> (8 * src_size * index)) & MASK[src_size]
                         if lane & SIGN[src_size]:
                             lane -= 1 << (8 * src_size)
@@ -1419,7 +1437,7 @@ class Machine:
                          "pcmpgtd": 4}[op]
                 bits = 8 * size
                 lanes = 0
-                for at in range(0, 128, bits):
+                for at in strict_range(0, 128, bits):
                     lv = (left_vec >> at) & MASK[size]
                     rv = (right_vec >> at) & MASK[size]
                     if op == "pcmpeqw":
@@ -1465,7 +1483,7 @@ class Machine:
         elif op in ("pcmpeqb", "pcmpeqd"):
             size = 1 if op == "pcmpeqb" else 4
             left, right = self.xmm[row.a[1]].to_bytes(16, "little"), self.vector(row.b).to_bytes(16, "little")
-            lanes = (b"\xff" * size if left[at:at + size] == right[at:at + size] else bytes(size) for at in range(0, 16, size))
+            lanes = (b"\xff" * size if left[at:at + size] == right[at:at + size] else bytes(size) for at in strict_range(0, 16, size))
             self.xmm[row.a[1]] = int.from_bytes(b"".join(lanes), "little")
         elif op == "pmovmskb":
             data = self.xmm[row.b[1]].to_bytes(16, "little")
@@ -1485,7 +1503,7 @@ class Machine:
             source = self.get(row.b, row.width)
             self.cf = self.of = self.sf = self.pf = self.af = False
             self.zf = source == 0
-            self.put(row.a, row.width, bin(source).count("1"))
+            self.put(row.a, row.width, strict_bin(source).count("1"))
         elif op == "movhps":
             self.xmm[row.a[1]] = (self.xmm[row.a[1]] & MASK[8]) | self.get(row.b, 8) << 64
         elif op == "movlhps":
@@ -1930,7 +1948,7 @@ def random_state(rng, data):
     init_channel(data, rng)
     count = 1 + rng.below(5)
     base = rng.pick((0, 32, 64, 32 * rng.below(5000), (1 << 64) - 32 * (1 + rng.below(count + 2))))
-    blocks = [BLOCKS + BLOCK_STRIDE * i for i in range(count)]
+    blocks = [BLOCKS + BLOCK_STRIDE * i for i in strict_range(count)]
     for i, block in enumerate(blocks):
         put64(data, block + 0x800, base + 32 * i)
         put64(data, block + 0x808, blocks[i + 1] if i + 1 < count else 0)
@@ -1941,7 +1959,7 @@ def random_state(rng, data):
             ready |= 1 << 33
         put64(data, block + 0x810, ready)
         put64(data, block + 0x818, base + rng.below(32 * (count + 2)))
-        for at in range(0, 32 * 64, 8):
+        for at in strict_range(0, 32 * 64, 8):
             put64(data, block + at, rng.next() if rng.chance(1, 2) else rng.pick((0, 1, NICHE4, NICHE4 + 1, NICHE4 - 1)))
     tail_block = rng.below(count)
     put64(data, TX, blocks[tail_block])
@@ -1995,7 +2013,7 @@ def compare_run(rig, op, data, brk, message=None):
 
 def run_random_cases(rig, rng, count, rows=None):
     agreed = 0
-    for n in range(count):
+    for n in strict_range(count):
         data = blank_image()
         brk = random_state(rng, data)
         op = "send" if rng.chance(1, 2) else "pop"
@@ -2012,11 +2030,11 @@ def run_random_cases(rig, rng, count, rows=None):
 def run_sequences(rig, rng, count, ops, rows=None):
     """Fresh channels driven by send, pop, receiver-close and transmitter-close; FIFO order is checked as well."""
     agreed = total = fifo_bad = 0
-    for n in range(count):
+    for n in strict_range(count):
         data = blank_image()
         brk = init_channel(data, rng)
         queue, seq = [], 0
-        for step in range(ops):
+        for step in strict_range(ops):
             kind = rng.below(12)
             if kind == 10:
                 put64(data, CHAN + 0x1C0, get64(data, CHAN + 0x1C0) | 1)
@@ -2122,8 +2140,8 @@ def build(out):
         begin, end = image.fde(start)
         body = decode_range(image, begin, end)
         missed = [row.va for row in body if row.va not in seen]
-        lines.append("\t".join((name, hex(begin), hex(end), str(len(body)), str(len(body) - len(missed)),
-                                ",".join(hex(va) for va in missed) or "-")))
+        lines.append("\t".join((name, strict_hex(begin), strict_hex(end), str(len(body)), str(len(body) - len(missed)),
+                                ",".join(strict_hex(va) for va in missed) or "-")))
     (out / "functions.tsv").write_text("\n".join(lines) + "\n")
     lines = ["function\tinstruction\tkind\tpatched_byte\tnew_value\tdetected"]
     equivalent = ["function\tinstruction\tkind\tpatched_byte\tnew_value\treason"]
@@ -2133,13 +2151,13 @@ def build(out):
         name, va, kind, at, value = mutant
         hit = mutant_detected(image, mutant)
         detected += hit
-        lines.append("\t".join((name, hex(va), kind, hex(at), hex(value), str(int(hit)))))
+        lines.append("\t".join((name, strict_hex(va), kind, strict_hex(at), strict_hex(value), str(int(hit)))))
         if not hit:
             start = dict(FUNCTIONS)[name]
             reason = EQUIVALENT.get((start, va))
             if reason is None:
                 raise EvidenceError("undetected mutant without a reason: %s %#x" % (name, va))
-            equivalent.append("\t".join((name, hex(va), kind, hex(at), hex(value), reason)))
+            equivalent.append("\t".join((name, strict_hex(va), kind, strict_hex(at), strict_hex(value), reason)))
     (out / "controls.tsv").write_text("\n".join(lines) + "\n")
     (out / "equivalent-mutants.tsv").write_text("\n".join(equivalent) + "\n")
     measure = {

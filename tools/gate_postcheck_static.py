@@ -33,6 +33,18 @@ the 1,820 B builder and the 1,136 B phase callee) are
 exported in full.
 """
 
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
+
 import hashlib
 import json
 import re
@@ -393,7 +405,7 @@ def read(va, data, size=None):
             end = (section['offset'] + section['size'] if size is None
                    else offset + size)
             return offset, bytes(data[offset:end])
-    raise ValueError(hex(va))
+    raise ValueError(strict_hex(va))
 
 
 def read_string(va, data, size):
@@ -406,7 +418,7 @@ def section_name(va, data):
         if (section['address'] <= va and
                 va < section['address'] + section['size']):
             return section['name']
-    raise ValueError(hex(va))
+    raise ValueError(strict_hex(va))
 
 
 def check(condition, message):
@@ -441,8 +453,8 @@ def owners(data):
                   read(fva, data, size)[1].hex() == want['bytes_hex'],
                   f'frame mismatch {role} {kind}')
         records[role] = {
-            'start': hex(start), 'end': hex(end),
-            'file_offset': hex(offset), 'bytes': end - start,
+            'start': strict_hex(start), 'end': strict_hex(end),
+            'file_offset': strict_hex(offset), 'bytes': end - start,
             'sha256': digest}
     return records
 
@@ -559,7 +571,7 @@ def classify_accesses(text, regs):
 
 
 def _hexsites(table):
-    return {reg: {off.lstrip('+'): [hex(va) for va in vas]
+    return {reg: {off.lstrip('+'): [strict_hex(va) for va in vas]
                   for off, vas in sorted(offs.items())}
             for reg, offs in sorted(table.items())}
 
@@ -590,11 +602,11 @@ def rip_map(data, role):
                 kind = 'lea'
             else:
                 kind = 'use'
-            rip[hex(va)] = (kind, hex(int(rm.group(1), 16)))
+            rip[strict_hex(va)] = (kind, strict_hex(int(rm.group(1), 16)))
             continue
         dm = _DIRECT.match(ins)
         if dm:
-            direct[hex(va)] = hex(int(dm.group(1), 16))
+            direct[strict_hex(va)] = strict_hex(int(dm.group(1), 16))
     return rip, direct
 
 
@@ -603,8 +615,7 @@ def rela_entries(data):
     for section in sections(data):
         if section['name'] != '.rela.dyn':
             continue
-        for i in range(section['offset'],
-                       section['offset'] + section['size'], 24):
+        for i in strict_range(section['offset'], section['offset'] + section['size'], 24):
             off, info, addend = struct.unpack_from('<QQq', data, i)
             entries[off] = (info & 0xFFFFFFFF, info >> 32, addend)
     return entries
@@ -2208,23 +2219,23 @@ def slot_census(data):
         got = entries.get(slot)
         check(got is not None and got[0] == rtype and
               got[2] == addend, f'slot {slot:#x} mismatch')
-        records[name] = {'slot': hex(slot),
+        records[name] = {'slot': strict_hex(slot),
                          'relocation': 'R_X86_64_RELATIVE',
-                         'callee': hex(addend)}
+                         'callee': strict_hex(addend)}
     got = entries.get(COPY_SLOT)
     check(got is not None and got[0] == 6 and got[2] == 0,
           'copy slot relocation mismatch')
     symbol = dynsym_name(data, got[1])
     check(symbol == 'memcpy', f'copy slot symbol: {symbol}')
-    records['copy_slot'] = {'slot': hex(COPY_SLOT),
+    records['copy_slot'] = {'slot': strict_hex(COPY_SLOT),
                             'relocation': 'R_X86_64_GLOB_DAT',
                             'symbol': symbol}
     got = entries.get(STATE_SLOT)
     check(got is not None, 'state slot missing')
     records['state_slot'] = {
-        'slot': hex(STATE_SLOT),
+        'slot': strict_hex(STATE_SLOT),
         'relocation_type': got[0],
-        'addend': hex(got[2])}
+        'addend': strict_hex(got[2])}
     return records
 
 
@@ -2237,13 +2248,13 @@ def tables_census(data):
         for name, ts in spec.items():
             raw = read(ts['base'], data, ts['count'] * 4)[1]
             entries = {}
-            for i in range(ts['count']):
+            for i in strict_range(ts['count']):
                 disp = struct.unpack_from('<i', raw, i * 4)[0]
                 target = ts['base'] + disp
                 check(lo <= target < hi,
                       f'{role} {name} entry {i} escapes body')
-                entries[hex(i)] = hex(target)
-            per[name] = {'base': hex(ts['base']),
+                entries[strict_hex(i)] = strict_hex(target)
+            per[name] = {'base': strict_hex(ts['base']),
                          'byte': ts['byte'],
                          'entries': entries}
         records[role] = per
@@ -2267,11 +2278,11 @@ def funnel_census(data, role):
         if jm:
             target = int(jm.group(2), 16)
             if lo_e <= target <= ret:
-                jumps.append({'site': hex(va),
-                              'target': hex(target),
+                jumps.append({'site': strict_hex(va),
+                              'target': strict_hex(target),
                               'kind': jm.group(1)})
     check(rets == [ret], f'{role} ret census: {rets}')
-    records = {'ret': hex(ret), 'entries': jumps}
+    records = {'ret': strict_hex(ret), 'entries': jumps}
     tail = SHARED_TAIL.get(role)
     if tail is not None:
         extra = []
@@ -2282,8 +2293,8 @@ def funnel_census(data, role):
             va, ins = int(m.group(1), 16), m.group(2).strip()
             jm = _JUMP.match(ins)
             if jm and int(jm.group(2), 16) == tail:
-                extra.append({'site': hex(va),
-                              'target': hex(tail),
+                extra.append({'site': strict_hex(va),
+                              'target': strict_hex(tail),
                               'kind': jm.group(1)})
         records['shared_tail_entries'] = extra
     return records
@@ -2295,7 +2306,7 @@ def pins_census(data):
         per = {}
         for va, size in sites:
             _, body = read(va, data, size)
-            per[hex(va)] = body.hex()
+            per[strict_hex(va)] = body.hex()
         records[role] = per
     return records
 
@@ -2332,7 +2343,7 @@ def strings_census(data):
     for name, (va, size, want) in STRINGS.items():
         got = read_string(va, data, size)
         check(got == want, f'string mismatch {name}: {got!r}')
-        records[name] = {'va': hex(va),
+        records[name] = {'va': strict_hex(va),
                          'section': section_name(va, data),
                          'bytes': size, 'value': got}
     return records

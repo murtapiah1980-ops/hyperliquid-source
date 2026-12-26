@@ -11,6 +11,10 @@ immediate and field offset of the three bodies is edited. No objdump or readelf 
 """
 
 
+def _strict_zip(*iterables):
+    return zip(*iterables, strict=True)
+
+
 import argparse
 import bisect
 import collections
@@ -2105,7 +2109,7 @@ def location_rows(image, locs):
     for name, slot in (("size panic", locs.size), ("saturating add", locs.add), ("saturating subtract", locs.sub), ("row index", locs.index)):
         path, line, column = image.location(slot, relative)
         rows.append((name, "%#x" % slot, path, line, column))
-    for name, slot in zip(("fmt rdi", "fmt length", "fmt rcx", "fmt r8"), locs.fmt):
+    for name, slot in _strict_zip(("fmt rdi", "fmt length", "fmt rcx", "fmt r8"), locs.fmt):
         rows.append((name, "%#x" % slot, "-", "-", "-"))
     return rows
 

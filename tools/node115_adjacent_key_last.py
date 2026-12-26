@@ -5,6 +5,18 @@ Independently authored under the repository MIT license. No native target code
 is executed. The decoder intentionally accepts only the encodings used by this
 packet; it is not a general disassembler. Public input always authenticates first.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
 import argparse
 import bisect
 import hashlib
@@ -201,12 +213,12 @@ def byte_walk_model(records):
     """
     require(all(isinstance(r, bytes) and len(r) == 32 for r in records), 'Expected 32-byte records')
     rows, n = list(records), len(records)
-    first = next((i for i in range(n - 1) if rows[i][:20] == rows[i + 1][:20]), None)
+    first = next((i for i in strict_range(n - 1) if rows[i][:20] == rows[i + 1][:20]), None)
     if first is None:
         return rows, n
     rows[first], rows[first + 1] = rows[first + 1], rows[first]
     write = first + 1
-    for read in range(first + 2, n):
+    for read in strict_range(first + 2, n):
         if rows[read][:20] == rows[write - 1][:20]:
             rows[read], rows[write - 1] = rows[write - 1], rows[read]
         else:
@@ -364,7 +376,7 @@ def _analyze(data):
     relsec = next(s for s in secs if s['name'] == '.rela.dyn')
     require(relsec['size'] % 24 == 0, 'Truncated relocation table')
     rels = []
-    for off in range(relsec['offset'], relsec['offset'] + relsec['size'], 24):
+    for off in strict_range(relsec['offset'], relsec['offset'] + relsec['size'], 24):
         slot, info, addend = struct.unpack_from('<QQq', data, off)
         if slot == LOCATION:
             rels.append({'file_offset': off, 'slot': slot, 'type': info & 0xffffffff,
@@ -445,7 +457,7 @@ def instruction_text(record):
         for r in rows:
             operands = ', '.join(operand_text(a) for a in r['operands'])
             if 'target' in r:
-                operands = hex(r['target'])
+                operands = strict_hex(r['target'])
             out.append(f"{r['address']:#x}  {r['bytes']:<30}  {r['mnemonic']} {operands}".rstrip())
         out.append('')
     return '\n'.join(out)
@@ -717,7 +729,7 @@ def main():
     except (ValueError, OSError, StopIteration, struct.error) as error:
         print(f'{NAME}: {error}', file=sys.stderr)
         return 1
-    print(json.dumps({'target_sha256': SHA, 'start': hex(START), **r['metrics']}, sort_keys=True))
+    print(json.dumps({'target_sha256': SHA, 'start': strict_hex(START), **r['metrics']}, sort_keys=True))
     return 0
 
 

@@ -25,6 +25,12 @@ bytes and out-of-range inputs must all be caught.
 Only the standard library and the repository's shared ELF/unwind parsers and
 interpreter are used.  The capture is never executed; no external program runs.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
 import argparse
 import hashlib
 import json
@@ -178,7 +184,7 @@ class Machine(B.Machine):
         self.regs[4] = B.STACK_TOP - 8
         self.store(self.regs[4], B.RETURN_SENTINEL, 8)
         pc = entry
-        for _ in range(limit):
+        for _ in strict_range(limit):
             ins = decode(self.image, pc)
             self.trace.append(pc)
             nxt = pc + ins.length
@@ -476,7 +482,7 @@ def norm(v):
 
 
 def text_at(m, ptr, n):
-    return bytes(m.load(ptr + k, 1) for k in range(n))
+    return bytes(m.load(ptr + k, 1) for k in strict_range(n))
 
 
 def make_stubs(roles_by_target, run):
@@ -596,9 +602,9 @@ def assign_roles(seq, var=(False, False)):
 def execute(image, entry, roles, flag, st, serbytes, fail_k, shape, limit=2000):
     run = Run(fail_k, shape)
     m = Machine(image, make_stubs(roles, run))
-    for i in range(0, STATE_SIZE, 8):
+    for i in strict_range(0, STATE_SIZE, 8):
         m.store(STATE_ADDR + i, st['raw'][i // 8], 8)
-    for i in range(SER_SIZE):
+    for i in strict_range(SER_SIZE):
         m.store(SER_ADDR + i, serbytes[i], 1)
     m.store(SER_ADDR + 0xb, flag, 1)
     for i, v in enumerate(CANARY):
@@ -610,7 +616,7 @@ def execute(image, entry, roles, flag, st, serbytes, fail_k, shape, limit=2000):
 
 
 def make_state(rng, kind):
-    raw = [rng.getrandbits(64) for _ in range(STATE_SIZE // 8)]
+    raw = [rng.getrandbits(64) for _ in strict_range(STATE_SIZE // 8)]
     st = {'raw': raw}
     for disp in (0x160, 0x168, 0x170, 0x178, 0x1c0, 0x1c8, 0x1d0, 0x1e4):
         st[disp] = raw[disp // 8] if disp != 0x1e4 else (raw[0x1e0 // 8] >> 32) & 0xffffffff
@@ -671,7 +677,7 @@ class PatchedImage(B.Image):
 
     def read(self, va, n):
         raw = bytearray(super().read(va, n))
-        for k in range(n):
+        for k in strict_range(n):
             if va + k in self.patches:
                 raw[k] = self.patches[va + k]
         return bytes(raw)
@@ -729,8 +735,8 @@ def case_stream(bodies_inline, every=1, offset=0):
             for ri, ring in enumerate(rings):
                 st = make_state(rng, ring[0])
                 set_ring(st, ring[1], ring[2], ring[3], ring[4])
-                ser = bytes(rng.getrandbits(8) for _ in range(SER_SIZE))
-                for k in range(-1, len(roles)):
+                ser = bytes(rng.getrandbits(8) for _ in strict_range(SER_SIZE))
+                for k in strict_range(-1, len(roles)):
                     if k < 0:
                         picks = [None]
                     else:
@@ -942,9 +948,9 @@ def build(data):
                         return fn(mm, args)
                     return stub
                 orig[target] = wrap()
-        for i in range(0, STATE_SIZE, 8):
+        for i in strict_range(0, STATE_SIZE, 8):
             m.store(STATE_ADDR + i, st['raw'][i // 8], 8)
-        for i in range(SER_SIZE):
+        for i in strict_range(SER_SIZE):
             m.store(SER_ADDR + i, 0x11, 1)
         m.store(SER_ADDR + 0xb, 1, 1)
         for i, v in enumerate(CANARY):

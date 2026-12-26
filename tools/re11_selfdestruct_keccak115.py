@@ -16,6 +16,10 @@ compares the final bytes of every modelled region, the return byte, the stub eve
 case with one pure-Python reconstruction.  Negative controls show that wrong reconstructions and corrupted code
 bytes are detected.  The binary is never executed.
 """
+
+
+def _strict_zip(*iterables):
+    return zip(*iterables, strict=True)
 import argparse
 import hashlib
 import json
@@ -874,7 +878,7 @@ def run_machine(m, entry, c, regs, k):
     m.add_region(m.image.word(SEED_GOT), 8, c["seed"].to_bytes(8, "little") if "seed" in c else bytes(8))
     events = []
     m.stubs = make_stubs(c, k, events)
-    for r, v in zip((3, 12, 13, 14, 15, 5), base.SAVED):
+    for r, v in _strict_zip((3, 12, 13, 14, 15, 5), base.SAVED):
         m.regs[r] = v
     m.regs[7], m.regs[6] = INTERP_AT, HOST_AT
     got = {"events": events}

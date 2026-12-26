@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
 """Statically bind one #115 leaf; never execute the captured ELF."""
+
+
+def _strict_zip(*iterables):
+    return zip(*iterables, strict=True)
 import argparse
 import hashlib
 import json
@@ -185,7 +189,7 @@ def checked_records(data):
     if (length, caller_fde+4-delta, caller_fde+8+rel, size) != (44, CIE, 0x6367e60, 0xfdf):
         raise ValueError('invalid caller FDE geometry')
     # Validate immediate call-site context without claiming the enclosing owner.
-    for hit, before in zip(hits, (bytes.fromhex('4c89e7488985b0feffff'), bytes.fromhex('4c89f7488985b0feffff'))):
+    for hit, before in _strict_zip(hits, (bytes.fromhex('4c89e7488985b0feffff'), bytes.fromhex('4c89f7488985b0feffff'))):
         off = hit['site']-0x1000
         if data[off-len(before):off] != before:
             raise ValueError('unexpected caller context')

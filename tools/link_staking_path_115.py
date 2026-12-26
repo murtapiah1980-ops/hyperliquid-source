@@ -6,6 +6,10 @@ This reader is deliberately not an x86 disassembler. It recognizes only the
 pinned branch, instruction and relocation forms listed here. All addresses are
 linked ELF virtual addresses; end addresses are exclusive. No target is run.
 """
+
+
+def _strict_zip(*iterables):
+    return zip(*iterables, strict=True)
 import argparse
 import csv
 import hashlib
@@ -596,7 +600,7 @@ def collect(data):
             or selector[selected_index][4] != 0x4e100cd):
         raise ValueError('selected switch arms differ')
     switches = []
-    for fr, sr, dr in zip(fmt, selector, dispatch):
+    for fr, sr, dr in _strict_zip(fmt, selector, dispatch):
         i, fe, fo, fb, ft = fr
         _, se, so, sb, st = sr
         _, de, do, db, dt = dr

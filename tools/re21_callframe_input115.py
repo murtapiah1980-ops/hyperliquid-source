@@ -1,5 +1,17 @@
 #!/usr/bin/env python3
 """Regenerate selected node 115 CALL input and frame handoff evidence from ELF bytes."""
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
 import argparse
 import csv
 import hashlib
@@ -306,7 +318,7 @@ def check_pin(data, sec, va, expected):
     expected = bytes.fromhex(expected)
     got = read_va(data, sec, va, len(expected), True)
     if got != expected:
-        raise ValueError('instruction window mismatch at ' + hex(va))
+        raise ValueError('instruction window mismatch at ' + strict_hex(va))
     return got
 
 
@@ -319,7 +331,7 @@ def relative_branch(data, sec, va):
     elif 0x70 <= first[0] <= 0x7f or first[0] == 0xeb:
         size, disp_off, fmt = 2, 1, '<b'
     else:
-        raise ValueError('unsupported relative branch at ' + hex(va))
+        raise ValueError('unsupported relative branch at ' + strict_hex(va))
     raw = read_va(data, sec, va, size, True)
     return raw, va + size + struct.unpack_from(fmt, raw, disp_off)[0]
 
@@ -346,7 +358,7 @@ def relocation_rows(data, sec, requests):
     if len(wanted) != len(requests):
         raise ValueError('duplicate relocation request')
     hits = {}
-    for off in range(section['offset'], section['offset'] + section['size'], 24):
+    for off in strict_range(section['offset'], section['offset'] + section['size'], 24):
         va, info, addend = struct.unpack_from('<QQq', data, off)
         if va in wanted:
             if va in hits:
@@ -395,7 +407,7 @@ def relocation_rows(data, sec, requests):
                 raise ValueError('dynamic symbol mismatch')
         else:
             raise ValueError('unsupported relocation')
-        out.append([label, hex(va), hex(off), hex(info), str(addend),
+        out.append([label, strict_hex(va), strict_hex(off), strict_hex(info), str(addend),
                     symbol, data[off:off + 24].hex()])
     return out
 
@@ -425,9 +437,9 @@ def source_locations(data, sec):
             raise ValueError('unsupported source descriptor')
         path_va = int(relocation[4])
         suffix = sanitize_source_path(read_va(data, sec, path_va, length))
-        rows.append([name, hex(ref_va), hex(file_offset(sec, ref_va, len(ref), True)[1]),
-                     ref.hex(), hex(desc_va), hex(file_offset(sec, desc_va, 24)[1]),
-                     desc.hex(), relocation[2], relocation[6], hex(path_va), suffix, str(line), str(column)])
+        rows.append([name, strict_hex(ref_va), strict_hex(file_offset(sec, ref_va, len(ref), True)[1]),
+                     ref.hex(), strict_hex(desc_va), strict_hex(file_offset(sec, desc_va, 24)[1]),
+                     desc.hex(), relocation[2], relocation[6], strict_hex(path_va), suffix, str(line), str(column)])
     return rows
 
 
@@ -451,11 +463,11 @@ def select_fdes(data, sec):
             raise ValueError('empty FDE')
         _, off = file_offset(sec, start, fde['end'] - start, True)
         body = data[off:off + fde['end'] - start]
-        rows.append([label, hex(start), hex(fde['end']), hex(fde['fde']),
-                     hex(fde['cie']), '' if fde['lsda'] is None else hex(fde['lsda']),
-                     hex(off), str(len(body)), hashlib.sha256(body).hexdigest()])
-        bodies.append({'label': label, 'start_va': hex(start), 'end_va': hex(fde['end']),
-                       'file_offset': hex(off), 'hex': body.hex()})
+        rows.append([label, strict_hex(start), strict_hex(fde['end']), strict_hex(fde['fde']),
+                     strict_hex(fde['cie']), '' if fde['lsda'] is None else strict_hex(fde['lsda']),
+                     strict_hex(off), str(len(body)), hashlib.sha256(body).hexdigest()])
+        bodies.append({'label': label, 'start_va': strict_hex(start), 'end_va': strict_hex(fde['end']),
+                       'file_offset': strict_hex(off), 'hex': body.hex()})
         if fde['lsda'] is not None:
             exceptions.extend(lsda_sites(data, sec, label, fde))
     return rows, bodies, exceptions
@@ -500,9 +512,9 @@ def lsda_sites(data, sec, label, fde):
             raise ValueError('call site outside FDE')
         if landing and landing >= fde['end'] - fde['start']:
             raise ValueError('landing outside FDE')
-        rows.append([label, hex(va), hex(begin), hex(fde['start'] + site),
-                     hex(fde['start'] + site + size),
-                     '' if landing == 0 else hex(fde['start'] + landing),
+        rows.append([label, strict_hex(va), strict_hex(begin), strict_hex(fde['start'] + site),
+                     strict_hex(fde['start'] + site + size),
+                     '' if landing == 0 else strict_hex(fde['start'] + landing),
                      str(action), data[begin:pos].hex()])
     return rows
 
@@ -518,7 +530,7 @@ def lineage(data, sec):
         value = int.from_bytes(raw[len(prefix):], 'little')
         _, off = file_offset(sec, va, len(raw), True)
         fields[label] = value
-        rows.append({'label': label, 'va': hex(va), 'file_offset': hex(off),
+        rows.append({'label': label, 'va': strict_hex(va), 'file_offset': strict_hex(off),
                      'hex': raw.hex(), 'displacement': value})
     f = fields
     base = f['frame_copy_rsp']
@@ -683,20 +695,20 @@ def generate(data, out):
     for name, va, expected in PINS:
         raw = check_pin(data, sec, va, expected)
         section, offset = file_offset(sec, va, len(raw), True)
-        windows.append([name, hex(va), hex(offset), section['name'], str(len(raw)), raw.hex()])
+        windows.append([name, strict_hex(va), strict_hex(offset), section['name'], str(len(raw)), raw.hex()])
     edges = []
     for name, va, expected in EDGES:
         raw, target = relative_branch(data, sec, va)
         if target != expected:
             raise ValueError('branch target mismatch: ' + name)
         _, off = file_offset(sec, va, len(raw), True)
-        edges.append([name, hex(va), hex(off), raw.hex(), hex(target)])
+        edges.append([name, strict_hex(va), strict_hex(off), raw.hex(), strict_hex(target)])
     for name, va, expected in CALL_SLOTS:
         raw, target = indirect_slot(data, sec, va)
         if target != expected:
             raise ValueError('indirect slot mismatch: ' + name)
         _, off = file_offset(sec, va, len(raw), True)
-        edges.append([name, hex(va), hex(off), raw.hex(), hex(target)])
+        edges.append([name, strict_hex(va), strict_hex(off), raw.hex(), strict_hex(target)])
     for name, va, prefix, expected in [
         ('table_source', 0x29a1535, b'\x48\x8d\x35', 0x6441f00),
         ('copy_cost_source', 0x29a1601, b'\x0f\x10\x05', 0x601aac),
@@ -705,7 +717,7 @@ def generate(data, out):
         if target != expected:
             raise ValueError('data reference mismatch')
         _, off = file_offset(sec, va, len(raw), True)
-        edges.append([name, hex(va), hex(off), raw.hex(), hex(target)])
+        edges.append([name, strict_hex(va), strict_hex(off), raw.hex(), strict_hex(target)])
     requests = [(name, va, 8, target) for name, va, target in RELATIVE_SLOTS]
     requests += [(name, va, 6, name) for name, va in SYMBOL_SLOTS]
     relocs = relocation_rows(data, sec, requests)
@@ -720,13 +732,13 @@ def generate(data, out):
     for label, va, chunk in [('address_09_key', 0x64c0750, address),
                               ('base_cost_vector', 0x601aac, literal)]:
         _, off = file_offset(sec, va, len(chunk))
-        literal_rows.append([label, hex(va), hex(off), chunk.hex(), ''])
-    literal_rows.append(['opcode_37_base_cost', hex(0x601aac + 10),
-                         hex(file_offset(sec, 0x601aac + 10, 2)[1]),
+        literal_rows.append([label, strict_hex(va), strict_hex(off), chunk.hex(), ''])
+    literal_rows.append(['opcode_37_base_cost', strict_hex(0x601aac + 10),
+                         strict_hex(file_offset(sec, 0x601aac + 10, 2)[1]),
                          literal[10:12].hex(), str(struct.unpack_from('<H', literal, 10)[0])])
     size_bytes = read_va(data, sec, 0x5c16660, 4, True)
     literal_rows.append(['adapter_input_size_boundary', hex(0x5c16660),
-                         hex(file_offset(sec, 0x5c16660, 4, True)[1]),
+                         strict_hex(file_offset(sec, 0x5c16660, 4, True)[1]),
                          size_bytes.hex(), str(struct.unpack('<I', size_bytes)[0])])
     for label, va, expected in PINS:
         if label.startswith('schedule_'):
@@ -734,7 +746,7 @@ def generate(data, out):
             imm_offset = 7 if label == 'schedule_stipend' else 4
             immediate = struct.unpack_from('<i', raw, imm_offset)[0]
             _, off = file_offset(sec, va + imm_offset, 4, True)
-            literal_rows.append([label, hex(va + imm_offset), hex(off),
+            literal_rows.append([label, strict_hex(va + imm_offset), strict_hex(off),
                                  raw[imm_offset:imm_offset + 4].hex(), str(immediate)])
     out.mkdir(parents=True, exist_ok=True)
     write_tsv(out / 'windows.tsv', ['label', 'va', 'file_offset', 'section', 'size', 'hex'], windows)
@@ -789,14 +801,14 @@ def check_legacy(path, target):
         raise ValueError('cross-release input sizes differ')
     return {'legacy_release': '94', 'legacy_sha256': LEGACY_SHA256,
             'legacy_key_va': hex(0x574f0c0), 'target_key_va': hex(0x64c0750),
-            'legacy_key_file_offset': hex(file_offset(sec, 0x574f0c0, 20)[1]),
-            'target_key_file_offset': hex(file_offset(target_sec, 0x64c0750, 20)[1]),
+            'legacy_key_file_offset': strict_hex(file_offset(sec, 0x574f0c0, 20)[1]),
+            'target_key_file_offset': strict_hex(file_offset(target_sec, 0x64c0750, 20)[1]),
             'key_hex': legacy_address.hex(), 'legacy_relocations': rows,
             'legacy_compression_call_va': hex(0x4e9d3bd), 'legacy_call_hex': old_call.hex(),
-            'legacy_compression_call_file_offset': hex(file_offset(sec, 0x4e9d3bd, len(old_call), True)[1]),
+            'legacy_compression_call_file_offset': strict_hex(file_offset(sec, 0x4e9d3bd, len(old_call), True)[1]),
             'legacy_size_va': hex(0x4e9d2aa), 'target_size_va': hex(0x5c1665d),
-            'legacy_size_file_offset': hex(file_offset(sec, 0x4e9d2aa, len(old_gate), True)[1]),
-            'target_size_file_offset': hex(file_offset(target_sec, 0x5c1665d, len(new_gate), True)[1]),
+            'legacy_size_file_offset': strict_hex(file_offset(sec, 0x4e9d2aa, len(old_gate), True)[1]),
+            'target_size_file_offset': strict_hex(file_offset(target_sec, 0x5c1665d, len(new_gate), True)[1]),
             'legacy_size_instruction': old_gate.hex(), 'target_size_instruction': new_gate.hex(),
             'matching_length': new_length}
 

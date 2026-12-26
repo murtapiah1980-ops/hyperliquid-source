@@ -5,6 +5,22 @@ This is a deliberately bounded extractor, not a disassembler or a node emulator.
 It never executes the target. Instruction sites were selected by static inspection;
 the file, FDE bodies, opcodes, transfers and selected constants are checked again.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
+
+
+def strict_isinstance_int(value):
+    return isinstance(value, int) and not isinstance(value, bool)
 import argparse
 import csv
 import hashlib
@@ -446,7 +462,7 @@ def relocs(data, secs):
         raise ValueError('missing or invalid dynamic relocation section')
     s = matches[0]
     result = {}
-    for pos in range(s['offset'], s['offset'] + s['size'], 24):
+    for pos in strict_range(s['offset'], s['offset'] + s['size'], 24):
         slot, info, addend = struct.unpack_from('<QQq', data, pos)
         if slot in result:
             raise ValueError('duplicate dynamic relocation target')
@@ -501,7 +517,7 @@ def within_function(site, size, selected):
 def divide_magic(value, multiplier):
     if type(value) is not int or type(multiplier) is not int:
         raise ValueError('divide_magic requires exact int value/multiplier')
-    if not isinstance(value, int) or not 0 <= value <= 0xffffffff:
+    if not strict_isinstance_int(value) or not 0 <= value <= 0xffffffff:
         raise ValueError('selected quotient model requires a u32')
     return (value * multiplier) >> 75
 
@@ -510,7 +526,7 @@ def candidate_partition(value, low, middle, high):
     if type(value) is not int or type(low) is not int or type(middle) is not int or type(high) is not int:
         raise ValueError('candidate_partition requires exact int value/low/middle/high')
     """Model the four range branches before state-dependent lookup."""
-    if not isinstance(value, int) or not 0 <= value <= 0xffffffff:
+    if not strict_isinstance_int(value) or not 0 <= value <= 0xffffffff:
         raise ValueError('candidate input is not a u32')
     if value < low:
         return 0, value
@@ -531,7 +547,7 @@ def item_check_model(status, kind, candidate, expected_group, success, forbidden
         return forbidden, None
     if kind != 0:
         raise ValueError('classifier kind outside selected normal outcomes')
-    if not isinstance(expected_group, int) or not 0 <= expected_group < 1 << 64:
+    if not strict_isinstance_int(expected_group) or not 0 <= expected_group < 1 << 64:
         raise ValueError('expected group is not a u64')
     if divide_magic(candidate, magic) != expected_group:
         return wrong_group, None
@@ -542,7 +558,7 @@ def preflight_model(length, items, limit, success, forbidden, magic):
     if type(length) is not int or type(items) not in (tuple, list) or type(limit) is not int or type(success) is not int or type(forbidden) is not int or type(magic) is not int:
         raise ValueError('preflight_model requires exact int operands and tuple/list items')
     """Abstract normal-return model, with classifier outputs supplied by caller."""
-    if not isinstance(length, int) or length < 0:
+    if not strict_isinstance_int(length) or length < 0:
         raise ValueError('invalid length')
     if length >= limit:
         return 0x158, ()
@@ -585,7 +601,7 @@ def clear_model(found_first, first_word, found_second, second_word):
     if type(found_first) is not bool or type(first_word) is not int or type(found_second) is not bool or type(second_word) is not int:
         raise ValueError('clear_model requires exact bool flags and int words')
     """Model two selected normal-return stores, with lookups supplied as inputs."""
-    if not isinstance(first_word, int) or not isinstance(second_word, int):
+    if not strict_isinstance_int(first_word) or not strict_isinstance_int(second_word):
         raise ValueError('link word is not an integer')
     if not (0 <= first_word < 1 << 64 and 0 <= second_word < 1 << 64):
         raise ValueError('link word is not a u64')
@@ -600,7 +616,7 @@ def guarded_state_word_model(before, after_callback):
         raise ValueError('guarded_state_word_model requires exact int before/after_callback')
     """Model the two selected stores with the intervening callback word supplied."""
     maximum = (1 << 64) - 1
-    if any(not isinstance(v, int) or not 0 <= v <= maximum for v in (before, after_callback)):
+    if any(not strict_isinstance_int(v) or not 0 <= v <= maximum for v in (before, after_callback)):
         raise ValueError('state word is not a u64')
     return min(maximum, before + 1), max(0, after_callback - 1)
 
@@ -610,7 +626,7 @@ def counter_model(length, old_batch, old_success, successful, limit, success):
         raise ValueError('counter_model requires exact int operands')
     """Abstract normal-return counter model; item statuses are caller inputs."""
     maximum = (1 << 64) - 1
-    if any(not isinstance(v, int) or v < 0 for v in (length, old_batch, old_success, successful)):
+    if any(not strict_isinstance_int(v) or v < 0 for v in (length, old_batch, old_success, successful)):
         raise ValueError('invalid counter input')
     if old_batch > maximum or old_success > maximum or successful > length:
         raise ValueError('counter input outside model domain')
@@ -671,35 +687,35 @@ def build(data):
     function_rows, body_rows = [], []
     for name, f in selected.items():
         raw = at(data, secs, f['start'], f['end'] - f['start'])
-        function_rows.append((name, hex(f['start']), hex(f['end']), len(raw), hex(f['fde']),
-                              hex(f['cie']), '' if f['lsda'] is None else hex(f['lsda']),
-                              hex(file_offset(secs, f['start'], len(raw))), hashlib.sha256(raw).hexdigest()))
-        body_rows.append((name, hex(f['start']), raw.hex()))
+        function_rows.append((name, strict_hex(f['start']), strict_hex(f['end']), len(raw), strict_hex(f['fde']),
+                              strict_hex(f['cie']), '' if f['lsda'] is None else strict_hex(f['lsda']),
+                              strict_hex(file_offset(secs, f['start'], len(raw))), hashlib.sha256(raw).hexdigest()))
+        body_rows.append((name, strict_hex(f['start']), raw.hex()))
 
     window_rows = []
     for label, site, size in WINDOWS:
         owner = within_function(site, size, selected)
         raw = at(data, secs, site, size)
-        window_rows.append((label, owner, hex(site), hex(file_offset(secs, site, size)), size, raw.hex()))
+        window_rows.append((label, owner, strict_hex(site), strict_hex(file_offset(secs, site, size)), size, raw.hex()))
 
     branch_rows = []
     for label, site, expected in BRANCHES:
         kind, dest, raw = branch(data, secs, site, expected)
         owner = within_function(site, len(raw), selected)
-        branch_rows.append((label, owner, hex(site), hex(file_offset(secs, site, len(raw))), raw.hex(), kind, hex(dest)))
+        branch_rows.append((label, owner, strict_hex(site), strict_hex(file_offset(secs, site, len(raw))), raw.hex(), kind, strict_hex(dest)))
 
     call_rows, slots = [], set()
     for label, site, expected in CALLS:
         kind, dest, slot, raw = call(data, secs, relocation_map, site, expected)
         owner = within_function(site, len(raw), selected)
-        call_rows.append((label, owner, hex(site), hex(file_offset(secs, site, len(raw))), raw.hex(), kind,
-                          '' if slot is None else hex(slot), hex(dest)))
+        call_rows.append((label, owner, strict_hex(site), strict_hex(file_offset(secs, site, len(raw))), raw.hex(), kind,
+                          '' if slot is None else strict_hex(slot), strict_hex(dest)))
         if slot is not None:
             slots.add(slot)
     relocation_rows = []
     for slot in sorted(slots):
         info, addend, pos = relocation_map[slot]
-        relocation_rows.append((hex(slot), hex(info), hex(addend), hex(pos), data[pos:pos + 24].hex()))
+        relocation_rows.append((strict_hex(slot), strict_hex(info), strict_hex(addend), strict_hex(pos), data[pos:pos + 24].hex()))
 
     constant_rows = []
     for label, site, prefix_hex, width, signed in CONSTANTS:
@@ -709,7 +725,7 @@ def build(data):
             raise ValueError('selected immediate opcode mismatch')
         owner = within_function(site, len(whole), selected)
         value = int.from_bytes(whole[len(prefix):], 'little', signed=signed)
-        constant_rows.append((label, owner, hex(site), hex(file_offset(secs, site, len(whole))),
+        constant_rows.append((label, owner, strict_hex(site), strict_hex(file_offset(secs, site, len(whole))),
                               whole.hex(), str(signed).lower(), value))
 
     table_rows = []
@@ -719,16 +735,16 @@ def build(data):
         target = table_target(data, secs, table, ordinal)
         if within_function(target, 1, selected) != 'subaction_dispatch':
             raise ValueError('selected table target not in expected FDE')
-        table_rows.append((label, hex(table), ordinal, hex(entry), hex(file_offset(secs, entry, 4)),
-                           at(data, secs, entry, 4).hex(), hex(target)))
+        table_rows.append((label, strict_hex(table), ordinal, strict_hex(entry), strict_hex(file_offset(secs, entry, 4)),
+                           at(data, secs, entry, 4).hex(), strict_hex(target)))
     for ordinal in (0, 3):
         nested_entry = nested_table + 4 * ordinal
         nested_target = table_target(data, secs, nested_table, ordinal)
         if within_function(nested_target, 1, selected) != 'tag17_handler':
             raise ValueError('nested target not in expected FDE')
-        table_rows.append(('nested_index_' + str(ordinal), hex(nested_table), ordinal, hex(nested_entry),
-                           hex(file_offset(secs, nested_entry, 4)),
-                           at(data, secs, nested_entry, 4).hex(), hex(nested_target)))
+        table_rows.append(('nested_index_' + str(ordinal), strict_hex(nested_table), ordinal, strict_hex(nested_entry),
+                           strict_hex(file_offset(secs, nested_entry, 4)),
+                           at(data, secs, nested_entry, 4).hex(), strict_hex(nested_target)))
     dispatch_vectors = [(length, str(length <= first_limit).lower(),
                          str(length < second_limit).lower())
                         for length in (0, 1, first_limit - 1, first_limit,
@@ -757,7 +773,7 @@ def build(data):
             if 0 <= value <= 0xffffffff:
                 values.add(value)
     values = sorted(values)
-    quotient_rows = [(v, hex(magic), divide_magic(v, magic), v // 10000) for v in values]
+    quotient_rows = [(v, strict_hex(magic), divide_magic(v, magic), v // 10000) for v in values]
     for v, _, actual, reference in quotient_rows:
         if actual != reference:
             raise ValueError('selected quotient vectors disagree with integer division')
@@ -771,7 +787,7 @@ def build(data):
     for status, kind, candidate, expected_group in check_cases:
         out_status, out_candidate = item_check_model(status, kind, candidate, expected_group,
                                                       success, forbidden, check_wrong_group, magic)
-        check_rows.append((hex(status), kind, candidate, expected_group, hex(out_status),
+        check_rows.append((strict_hex(status), kind, candidate, expected_group, strict_hex(out_status),
                            '' if out_candidate is None else out_candidate))
     preflight_cases = [
         ('empty', []),
@@ -786,14 +802,14 @@ def build(data):
     for label, items in preflight_cases:
         status, keys = preflight_model(len(items), items, limit, success, forbidden, magic)
         preflight_rows.append((label, len(items), json.dumps(items, separators=(',', ':')),
-                               hex(status), ','.join(str(x) for x in keys)))
+                               strict_hex(status), ','.join(str(x) for x in keys)))
     boundary_rows = []
     repeat_item = (success, 0, 10000)
     for count in (0, limit - 1, limit, limit + 1):
         # For the rejected sizes the first guard does not inspect the supplied items.
         items = [repeat_item] * min(count, limit - 1)
         status, keys = preflight_model(count, items, limit, success, forbidden, magic)
-        boundary_rows.append((count, str(repeat_item), hex(status), ','.join(str(k) for k in keys)))
+        boundary_rows.append((count, str(repeat_item), strict_hex(status), ','.join(str(k) for k in keys)))
     clear_rows = []
     for found_first in (False, True):
         for first in (0, 1, 2, (1 << 32) + 1):
@@ -825,7 +841,7 @@ def build(data):
         for before in (0, maximum - 1, maximum):
             for successful in sorted({0, min(count, 2)}):
                 status, total, done = counter_model(count, before, before, successful, limit, success)
-                counter_rows.append((count, before, before, successful, hex(status), total, done))
+                counter_rows.append((count, before, before, successful, strict_hex(status), total, done))
     summary = {
         'artifact_sha256': digest,
         'coordinate_system': 'linked ELF virtual address; file offsets are zero based',
@@ -841,7 +857,7 @@ def build(data):
         'dispatch_limit_vector_count': len(dispatch_vectors),
         'batch_limit_exclusive': limit, 'success_word': success,
         'preflight_kind_one_word': forbidden, 'batch_too_large_word': too_large,
-        'quotient_multiplier': hex(magic),
+        'quotient_multiplier': strict_hex(magic),
         'quotient_vector_count': len(quotient_rows),
         'asset_partition_vector_count': len(partition_rows),
         'item_check_vector_count': len(check_rows),

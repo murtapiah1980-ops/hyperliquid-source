@@ -53,6 +53,12 @@ No binary is executed by this tool; the models below are checked
 against each other and against the binary's bytes.
 """
 
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
 import argparse
 import hashlib
 import json
@@ -438,14 +444,14 @@ def decode_session_id(data):
         return False, None, None, DECODE_ERRORS["long"]
     # High part: the first n-12 characters, folded left to right.
     high = 0
-    for i in range(n - 12):
+    for i in strict_range(n - 12):
         d = _digit_value(data[i])
         if d is None:
             return False, None, None, DECODE_ERRORS["digit"]
         high = high * 36 + d
     # Low part: the last 12 characters, folded left to right.
     low = 0
-    for i in range(n - 12, n):
+    for i in strict_range(n - 12, n):
         d = _digit_value(data[i])
         if d is None:
             return False, None, None, DECODE_ERRORS["digit"]
@@ -913,11 +919,11 @@ def _rng():
 
 def _rand_base36(rng, length):
     _require_fields('BASE36')
-    return bytes(rng.choice(BASE36) for _ in range(length))
+    return bytes(rng.choice(BASE36) for _ in strict_range(length))
 
 
 def _rand_bytes(rng, length):
-    return bytes(rng.randrange(256) for _ in range(length))
+    return bytes(rng.randrange(256) for _ in strict_range(length))
 
 
 def _rand_db_id(rng, style):

@@ -13,6 +13,24 @@ the body is edited. No objdump or readelf output is parsed and the binary is nev
 """
 
 
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_bin(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_bin() refuses bool packet integers")
+    return bin(value)
+
+
+def strict_abs(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_abs() refuses bool packet integers")
+    return abs(value)
+
+
 import argparse
 import bisect
 import collections
@@ -110,7 +128,7 @@ class Image:
         rela = self.named[".rela.dyn"]
         if rela["size"] % 24:
             raise EvidenceError("truncated RELA section")
-        for at in range(rela["offset"], rela["offset"] + rela["size"], 24):
+        for at in strict_range(rela["offset"], rela["offset"] + rela["size"], 24):
             slot, info, addend = struct.unpack_from("<QQq", self.blob, at)
             yield slot, info & 0xFFFFFFFF, addend, info >> 32
 
@@ -727,7 +745,7 @@ class Machine:
     def read_code(self, va, count):
         offset = self.image.offset(va)
         data = bytearray(self.image.blob[offset:offset + count])
-        for index in range(count):
+        for index in strict_range(count):
             if va + index in self.patches:
                 data[index] = self.patches[va + index]
         return data
@@ -771,7 +789,7 @@ class Machine:
         self.cf = self.of = False
         self.zf = result & MASK[width] == 0
         self.sf = bool(result & SIGN[width])
-        self.pf = bin(result & 0xFF).count("1") % 2 == 0
+        self.pf = strict_bin(result & 0xFF).count("1") % 2 == 0
 
     def add_sub(self, left, right, carry, width, subtract):
         mask = MASK[width]
@@ -786,7 +804,7 @@ class Machine:
             self.of = bool(~(left ^ right) & (left ^ result) & SIGN[width])
         self.zf = result == 0
         self.sf = bool(result & SIGN[width])
-        self.pf = bin(result & 0xFF).count("1") % 2 == 0
+        self.pf = strict_bin(result & 0xFF).count("1") % 2 == 0
         return result
 
     def push(self, value, width=8):
@@ -1086,7 +1104,7 @@ class Machine:
             source = self.get(row.b, width)
             self.cf = self.of = self.sf = self.pf = False
             self.zf = source == 0
-            self.put(row.a, width, bin(source).count("1"))
+            self.put(row.a, width, strict_bin(source).count("1"))
         elif op == "xchg":
             first, second = self.get(row.a, width), self.get(row.b, width)
             self.put(row.a, width, second)
@@ -1120,7 +1138,7 @@ class Machine:
                 self.put(row.a, width, value)
                 self.zf = value == 0
                 self.sf = bool(value & SIGN[width])
-                self.pf = bin(value & 0xFF).count("1") % 2 == 0
+                self.pf = strict_bin(value & 0xFF).count("1") % 2 == 0
                 if count == 1:
                     self.of = bool(high & SIGN[width]) != bool(value & SIGN[width])
             else:  # a zero count still clears the upper half of a 32-bit register
@@ -1186,7 +1204,7 @@ class Machine:
             else:
                 dividend = (self.regs[RDX] & MASK[width]) << (8 * width) | (self.regs[RAX] & MASK[width])
                 dividend -= (dividend >> (16 * width - 1)) << (16 * width)
-            quotient = abs(dividend) // abs(divisor)
+            quotient = strict_abs(dividend) // strict_abs(divisor)
             if (dividend < 0) != (divisor < 0):
                 quotient = -quotient
             remainder = dividend - quotient * divisor
@@ -1403,7 +1421,7 @@ class Machine:
                 size = {"punpckhbw": 1, "punpckhwd": 2, "punpckhdq": 4}[op]
                 count = 8 // size
                 lanes = []
-                for index in range(count):
+                for index in strict_range(count):
                     shift = 64 + 8 * size * index
                     lanes.append((left_vec >> shift) & MASK[size])
                     lanes.append((right_vec >> shift) & MASK[size])
@@ -1418,7 +1436,7 @@ class Machine:
                 high = (1 << (8 * dst_size - 1)) - 1 if op != "packuswb" else 255
                 lanes = []
                 for value in (left_vec, right_vec):
-                    for index in range(16 // src_size):
+                    for index in strict_range(16 // src_size):
                         lane = (value >> (8 * src_size * index)) & MASK[src_size]
                         if lane & SIGN[src_size]:
                             lane -= 1 << (8 * src_size)
@@ -1444,7 +1462,7 @@ class Machine:
                          "pcmpgtd": 4}[op]
                 bits = 8 * size
                 lanes = 0
-                for at in range(0, 128, bits):
+                for at in strict_range(0, 128, bits):
                     lv = (left_vec >> at) & MASK[size]
                     rv = (right_vec >> at) & MASK[size]
                     if op == "pcmpeqw":
@@ -1490,7 +1508,7 @@ class Machine:
         elif op in ("pcmpeqb", "pcmpeqd"):
             size = 1 if op == "pcmpeqb" else 4
             left, right = self.xmm[row.a[1]].to_bytes(16, "little"), self.vector(row.b).to_bytes(16, "little")
-            lanes = (b"\xff" * size if left[at:at + size] == right[at:at + size] else bytes(size) for at in range(0, 16, size))
+            lanes = (b"\xff" * size if left[at:at + size] == right[at:at + size] else bytes(size) for at in strict_range(0, 16, size))
             self.xmm[row.a[1]] = int.from_bytes(b"".join(lanes), "little")
         elif op == "pmovmskb":
             data = self.xmm[row.b[1]].to_bytes(16, "little")
@@ -1762,7 +1780,7 @@ def spec_premium(case, k, flags=frozenset()):
         premium = (up - down) / oracle
     else:
         limit = to_float(int.from_bytes(k["finite_limit"][:8], "little"))
-        if abs(first_f) <= limit and abs(second_f) <= limit:
+        if strict_abs(first_f) <= limit and strict_abs(second_f) <= limit:
             mid = (first_f + second_f) * one(k, "half")
         else:
             mid = first_f * one(k, "half") + second_f * one(k, "half")
@@ -1796,7 +1814,7 @@ def spec_premium(case, k, flags=frozenset()):
 def clamp_value(value, low, high, off):
     if type(value) is not float or type(low) is not float or type(high) is not float or type(off) is not bool:
         raise ValueError('clamp_value requires exact float value/low/high and bool off')
-    if off or value != value or abs(value) == math.inf:
+    if off or value != value or strict_abs(value) == math.inf:
         return value
     if low > value:
         value = low
@@ -1834,7 +1852,7 @@ def split_tree(sorted_items, height, chunks):
     parts = max(2, min(len(sorted_items) + 1, chunks.pop(0) if chunks else 3))
     size = max(1, (len(sorted_items) - (parts - 1)) // parts)
     children, seps, at = [], [], 0
-    for index in range(parts):
+    for index in strict_range(parts):
         last = index == parts - 1
         take = len(sorted_items) - at if last else min(size, max(0, len(sorted_items) - at - (parts - 1 - index)))
         children.append(split_tree(sorted_items[at:at + take], height - 1, chunks))
@@ -1944,8 +1962,8 @@ class Harness:
         machine.xmm = [POISON | POISON << 64] * 16
         memory.statics[ONCE_WORD] = case.once_word
         memory.put_bytes(HEAP_BASE, bytes((index * 29 + 5) & 0xFF for index in range(0x1000)))
-        memory.put_bytes(SELF, bytes((0x37 + 3 * index) & 0xFF for index in range(SELF_SIZE)))
-        memory.put_bytes(META, bytes((0x91 + 5 * index) & 0xFF for index in range(META_SIZE)))
+        memory.put_bytes(SELF, bytes((0x37 + 3 * index) & 0xFF for index in strict_range(SELF_SIZE)))
+        memory.put_bytes(META, bytes((0x91 + 5 * index) & 0xFF for index in strict_range(META_SIZE)))
         for index, value in enumerate(OUT_SENTINEL):
             memory.write(OUT + 8 * index, 8, value)
         self.case, self.log = case, []
@@ -1974,8 +1992,8 @@ class Harness:
         local = case.asset % 10000
         rows = arena.alloc(ROW_STRIDE * min(max(case.count, 1), 40) + 32)
         memory.write(META + M_ROWS, 8, rows)
-        for index in range(min(case.count, 40)):
-            memory.put_bytes(rows + ROW_STRIDE * index, bytes((0x40 + index + 7 * j) & 0x7F for j in range(ROW_STRIDE)))
+        for index in strict_range(min(case.count, 40)):
+            memory.put_bytes(rows + ROW_STRIDE * index, bytes((0x40 + index + 7 * j) & 0x7F for j in strict_range(ROW_STRIDE)))
         if local < min(case.count, 40):
             memory.write(rows + ROW_STRIDE * local + ROW_DECIMALS, 1, case.decimals)
         elif local == 0 and case.count == 0:
@@ -2065,7 +2083,7 @@ def named_cases():
 
 def random_cases(count, seed=0xA11CE5ED):
     stream = lcg(seed)
-    for index in range(count):
+    for index in strict_range(count):
         r = lambda n: next(stream) % n
         dex = draw_u64(stream, 3) % (1 << 40) if r(4) == 0 else r(30)
         total = 1 + r(24) if r(8) else 0
@@ -2192,9 +2210,9 @@ def mutants_of(image, reached):
         if row.imm_at is not None and row.imm_size in (1, 4) and row.op not in ("call", "jmp"):
             out.append((row.va, "immediate", row.va + row.imm_at, data[row.imm_at], data[row.imm_at] ^ 1))
         for operand in (row.a, row.b):
-            if operand and operand[0] == "m" and operand[1] is not None and 0x10 <= abs(operand[4]) < 0x200:
+            if operand and operand[0] == "m" and operand[1] is not None and 0x10 <= strict_abs(operand[4]) < 0x200:
                 disp = operand[4]
-                packed = struct.pack("<i", disp) if abs(disp) >= 128 else struct.pack("<b", disp)
+                packed = struct.pack("<i", disp) if strict_abs(disp) >= 128 else struct.pack("<b", disp)
                 spot = bytes(data).find(packed)
                 if spot >= 0 and bytes(data).count(packed) == 1:
                     out.append((row.va, "displacement", row.va + spot, data[spot], data[spot] ^ 8))
@@ -2320,7 +2338,7 @@ def direct_callers(image, targets):
     rows = []
     start_text, text = image.text_bytes()
     for target in targets:
-        for at in range(len(text) - 5):
+        for at in strict_range(len(text) - 5):
             if text[at] in (0xE8, 0xE9) and start_text + at + 5 + struct.unpack_from("<i", text, at + 1)[0] == target:
                 owner = bisect.bisect_right(image.starts, start_text + at) - 1
                 rows.append(("%#x" % (start_text + at), "call" if text[at] == 0xE8 else "jmp", "%#x" % target, "%#x" % image.starts[owner]))

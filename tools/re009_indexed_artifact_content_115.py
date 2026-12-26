@@ -29,6 +29,12 @@ wrong reconstructions run through the same comparison and must be caught.
 Only the standard library and the repository's shared ELF/unwind parsers are
 used.  The capture is never executed; no external program is invoked.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
 import argparse
 import hashlib
 import json
@@ -452,7 +458,7 @@ class Image:
         wanted = frozenset(_u64(va, 'relocation slot') for va in wanted)
         out = {}
         base, size = self.rela['offset'], self.rela['size']
-        for pos in range(base, base + size - size % 24, 24):
+        for pos in strict_range(base, base + size - size % 24, 24):
             r_off, r_info, r_add = struct.unpack_from('<QQq', self.data, pos)
             if r_off in wanted and (r_info & 0xffffffff) == 8:
                 if r_off in out:
@@ -763,7 +769,7 @@ class Machine:
         if n not in _SIZES or type(n) is not int or addr + n > (1 << 64):
             raise Reject('load width is not 1/2/4/8/16 in range: %r' % (n,))
         out = bytearray()
-        for k in range(n):
+        for k in strict_range(n):
             a = addr + k
             if a in self.mem:
                 out.append(self.mem[a])
@@ -878,7 +884,7 @@ class Machine:
         self.regs[4] = STACK_TOP - 8
         self.store(self.regs[4], RETURN_SENTINEL, 8)
         pc = entry
-        for _ in range(limit):
+        for _ in strict_range(limit):
             ins = decode(self.image, pc)
             self.trace.append(pc)
             nxt = pc + ins.length
@@ -1117,7 +1123,7 @@ _validate_tables()
 def pattern(seed, n):
     seed = _int(seed, 'pattern seed', 0, 255)
     n = _int(n, 'pattern length', 0, 1 << 24)
-    return bytes(((seed * 37 + k * 11 + 3) & 0xff) for k in range(n))
+    return bytes(((seed * 37 + k * 11 + 3) & 0xff) for k in strict_range(n))
 
 
 def arm_result(idx, outcome):
@@ -1148,7 +1154,7 @@ class Log:
     def text(self, ptr, n):
         ptr = _u64(ptr, 'text pointer')
         n = _int(n, 'text length', 0, 1 << 31)
-        return bytes(self.m.load(ptr + k, 1) for k in range(n))
+        return bytes(self.m.load(ptr + k, 1) for k in strict_range(n))
 
 
 def make_stubs(fam, log, case):
@@ -1188,7 +1194,7 @@ def make_stubs(fam, log, case):
         return ERR_INVALID
 
     def memcpy(m, a):
-        for k in range(a[2]):
+        for k in strict_range(a[2]):
             m.store(a[0] + k, m.load(a[1] + k, 1), 1)
         log.rows.append(('memcpy', a[2]))
         return a[0]
@@ -1367,7 +1373,7 @@ def new_machine(image, fam, case, inline):
     m = Machine(image, None, inline)
     log = Log(m)
     m.stubs = make_stubs(fam, log, case)
-    for k in range(OUT_SIZE):
+    for k in strict_range(OUT_SIZE):
         m.store(OUT_BASE + k, OUT_FILL, 1)
     return m, log
 
@@ -1449,7 +1455,7 @@ def run_enum(image, fam, text, cap, value_word, outcome):
     put_access(m, VALUE_BASE, text, cap, value_word)
     m.regs[7], m.regs[6] = OUT_BASE, VALUE_BASE
     m.run(f['enum'])
-    return bytes(m.load(OUT_BASE + k, 1) for k in range(OUT_SIZE)), log.rows, m
+    return bytes(m.load(OUT_BASE + k, 1) for k in strict_range(OUT_SIZE)), log.rows, m
 
 
 def run_entry(image, fam, word, text):
@@ -1491,7 +1497,7 @@ def run_entry(image, fam, word, text):
         m.run(f['entry'], limit=1600)
     except Panic:
         pass
-    return bytes(m.load(OUT_BASE + k, 1) for k in range(OUT_SIZE)), log.rows, m
+    return bytes(m.load(OUT_BASE + k, 1) for k in strict_range(OUT_SIZE)), log.rows, m
 
 
 def norm(rows):
@@ -1519,14 +1525,14 @@ def name_inputs():
         add(n.lower())
         add(n.upper())
         add(n[1:])
-        for k in range(len(n)):
+        for k in strict_range(len(n)):
             for b in (n[k] ^ 0x20, n[k] ^ 0x01, 0x00):
                 t = bytearray(n)
                 t[k] = b
                 add(bytes(t))
     for length in range(0, 31):
         add(b'A' * length)
-        add(bytes(MUTATIONS[length % len(MUTATIONS)] for _ in range(length)))
+        add(bytes(MUTATIONS[length % len(MUTATIONS)] for _ in strict_range(length)))
         for n in NAMES:
             add((n * 2)[:length])
     return out
@@ -1643,7 +1649,7 @@ def decode_pool(image, pool, count):
     count = _int(count, 'pool count', 1, 1024)
     if pool + 16 * count > MASK:
         raise Reject('pool leaves the address space')
-    va = list(range(pool, pool + 16 * count, 16))
+    va = list(strict_range(pool, pool + 16 * count, 16))
     rel = image.relative_addends(set(va))
     out = []
     for a in va:
@@ -1664,7 +1670,7 @@ def jump_table(image, rows):
     for prev, cur in zip(rows, rows[1:]):
         if prev.va + prev.length != cur.va:
             raise Reject('instruction rows are not consecutive at 0x%x' % cur.va)
-    for k in range(len(rows) - 3):
+    for k in strict_range(len(rows) - 3):
         a, b, c, d = rows[k:k + 4]
         if (a.op == 'lea' and a.rm is not None and a.rm[0] == 'mem' and a.rm[5]
                 and b.op == 'movsxd' and c.op == 'add' and d.op == 'jmpind'):
@@ -1699,7 +1705,7 @@ def build(data):
             if role in ('enum', 'ident'):
                 t = jump_table(image, rows)
                 n = 5 if role == 'enum' else 12
-                for k in range(n):
+                for k in strict_range(n):
                     rel = struct.unpack('<i', image.read(t + 4 * k, 4))[0]
                     tables.append((fam, role, '0x%x' % t, k, '0x%x' % (t + rel)))
         for k, (slot, target, text) in enumerate(decode_pool(image, f['pool'], 5)):

@@ -14,6 +14,10 @@ This tool:
 4. proves full instruction coverage, a one-to-one name -> success-store map and
    that wrong reconstructions (mutants) are rejected.
 """
+
+
+def _strict_zip(*iterables):
+    return zip(*iterables, strict=True)
 import argparse
 import hashlib
 import json
@@ -503,9 +507,9 @@ class Machine:
                 raise Fault(f'unaligned {op} m128 at {ins.va:#x}')
             o = self.xget(ins.b, nxt)
             if op == 'pcmpeqb':
-                self.x[ins.a] = bytes(0xff if p == q else 0 for p, q in zip(self.x[ins.a], o))
+                self.x[ins.a] = bytes(0xff if p == q else 0 for p, q in _strict_zip(self.x[ins.a], o))
             else:
-                self.x[ins.a] = bytes(p & q for p, q in zip(self.x[ins.a], o))
+                self.x[ins.a] = bytes(p & q for p, q in _strict_zip(self.x[ins.a], o))
         elif op == 'pmovmskb':
             v = self.x[ins.b[1]]
             self.r[ins.a] = sum(1 << i for i, c in enumerate(v) if c & 0x80)

@@ -16,6 +16,24 @@ unreached.tsv and addresses.tsv.  Section and FDE parsing come from tools/elf_in
 tools/fde_extents.py.  Only the standard library is used: no disassembler or other external
 program runs, so the results cannot depend on a binutils version.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
+
+
+def strict_bin(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_bin() refuses bool packet integers")
+    return bin(value)
 import argparse
 import bisect
 import hashlib
@@ -453,7 +471,7 @@ def show_op(o):
     if o[0] == 'x':
         return f'xmm{o[1]}'
     if o[0] in ('i', 't'):
-        return hex(o[1]) if o[1] >= 0 else f'-{-o[1]:#x}'
+        return strict_hex(o[1]) if o[1] >= 0 else f'-{-o[1]:#x}'
     _, base, index, scale, disp, _, bits = o
     terms = []
     if base is not None:
@@ -612,7 +630,7 @@ class Machine:
         res &= (1 << bits) - 1
         self.zf = res == 0
         self.sf = bool(res >> (bits - 1))
-        self.pf = bin(res & 0xff).count('1') % 2 == 0
+        self.pf = strict_bin(res & 0xff).count('1') % 2 == 0
 
     def cond(self, name):
         t = {'o': self.of, 'b': self.cf, 'e': self.zf, 'be': self.cf or self.zf, 's': self.sf, 'p': self.pf,
@@ -808,7 +826,7 @@ class Machine:
 
     def run(self, entry, limit=60000):
         rip = entry
-        for _ in range(limit):
+        for _ in strict_range(limit):
             ins = self.code.get(rip)
             if ins is None:
                 raise Unmodelled(f'no instruction at {rip:#x}')
@@ -1119,7 +1137,7 @@ def build_map(m, base, which, entries, kind, h, bad=None):
         m.store(ctrl + i, 1, 0xff)
     pos = h & 15
     h2 = h >> 57
-    for j in range(n):
+    for j in strict_range(n):
         slot = (pos + j) & 15
         m.store(ctrl + slot, 1, h2)
         if slot < 16:
@@ -1291,7 +1309,7 @@ def evaluate(ctx, copy, v, code=None):
         return run
 
     def panic():
-        raise Panic(hex(m.regs[R['rdi']]))
+        raise Panic(strict_hex(m.regs[R['rdi']]))
 
     m.stubs = {SLOT_ONCE: once, SLOT_RECORD: record, HASH_COUNT: hasher('c'), HASH_BOOK: hasher('b'),
                SLOT_BOUNDS: panic, SLOT_PANIC: panic}
@@ -1383,7 +1401,7 @@ def vector(rng, ctx, shape):
         count = max(0, count)
     ckind = rng.pick(('empty', 'hit', 'hit', 'single_miss', 'multi_hit', 'multi_miss', 'multi_hit', 'multi_first'))
     v['count_bad'] = ckind in ('multi_hit', 'multi_first') and shape == 'bad'
-    decoys = lambda n: [(rng.key(), {0x28: rng.below(100)}) for _ in range(n)]
+    decoys = lambda n: [(rng.key(), {0x28: rng.below(100)}) for _ in strict_range(n)]
     row = {0x28: count}
     if ckind == 'empty':
         v['count_entries'] = []
@@ -1407,7 +1425,7 @@ def vector(rng, ctx, shape):
     v['books'] = []
     big = rng.below(8) == 0
     remaining = target
-    for i in range(nb):
+    for i in strict_range(nb):
         bkind = rng.pick(('empty', 'hit', 'hit', 'miss', 'multi_hit', 'multi_miss', 'single_miss'))
         share = remaining // (nb - i) if not big else U64 - rng.below(3) * 7
         a = share if rng.below(3) else rng.below(1 << 40)
@@ -1421,9 +1439,9 @@ def vector(rng, ctx, shape):
         elif bkind in ('miss', 'single_miss'):
             ents = [(rng.key(), words)]
         elif bkind == 'multi_miss':
-            ents = [(rng.key(), words) for _ in range(2 + rng.below(3))]
+            ents = [(rng.key(), words) for _ in strict_range(2 + rng.below(3))]
         else:
-            ents = [(rng.key(), {0x50: 5, 0x58: 6}) for _ in range(1 + rng.below(3))] + [(key, words)]
+            ents = [(rng.key(), {0x50: 5, 0x58: 6}) for _ in strict_range(1 + rng.below(3))] + [(key, words)]
         v['books'].append(ents)
     skind = rng.pick(('empty', 'hit', 'hit', 'miss', 'multi_hit', 'multi_miss'))
     sa = remaining if rng.below(2) else rng.below(1 << 40)
@@ -1436,9 +1454,9 @@ def vector(rng, ctx, shape):
     elif skind == 'miss':
         v['second_entries'] = [(rng.key(), swords)]
     elif skind == 'multi_miss':
-        v['second_entries'] = [(rng.key(), swords) for _ in range(2 + rng.below(3))]
+        v['second_entries'] = [(rng.key(), swords) for _ in strict_range(2 + rng.below(3))]
     else:
-        v['second_entries'] = [(rng.key(), {0x40: 3, 0x48: 4}) for _ in range(1 + rng.below(3))] + [(key, swords)]
+        v['second_entries'] = [(rng.key(), {0x40: 3, 0x48: 4}) for _ in strict_range(1 + rng.below(3))] + [(key, swords)]
     if rng.below(2) and any(k == key for k, _ in v['count_entries']):
         # put the count on the edge of the limit this very input produces
         saved = row[0x28]
@@ -1450,7 +1468,7 @@ def vector(rng, ctx, shape):
 
 def vectors(ctx, copy_index, n):
     rng = Rng(0x115 * 1000003 + copy_index)
-    for i in range(n):
+    for i in strict_range(n):
         yield vector(rng, ctx, 'bad' if i % 97 == 0 else 'ok')
 
 
@@ -1478,7 +1496,7 @@ def map_shape(entries, key):
 def head_name(head):
     if type(head) not in (int, str):
         raise ValueError('head_name requires exact int/str head')
-    return head if head == 'panic' else {HEAD_PASS: 'pass', HEAD_REJECT: 'reject'}.get(head, hex(head))
+    return head if head == 'panic' else {HEAD_PASS: 'pass', HEAD_REJECT: 'reject'}.get(head, strict_hex(head))
 
 
 def sweep(ctx, vector_rows):
@@ -1531,7 +1549,7 @@ def unreached(ctx, stats):
 
 def killed_by(ctx, copy, vecs, code, hot, ref=None, spec=SPEC):
     """Vectors that killed before go first, then the rest in order; `hot` keeps the search deterministic."""
-    for n in hot + [n for n in range(len(vecs)) if n not in hot]:
+    for n in hot + [n for n in strict_range(len(vecs)) if n not in hot]:
         why = mismatch(ctx, copy, vecs[n], code, ref, spec)
         if why:
             if n not in hot:
@@ -1665,7 +1683,7 @@ def instructions_rows(ctx):
     rows = []
     for fn in [c['entry'] for c in COPIES] + list(HELPERS):
         for ins in ctx.lists[fn]:
-            rows.append((hex(fn), hex(ins.va), ins.raw.hex(), show(ins)))
+            rows.append((strict_hex(fn), strict_hex(ins.va), ins.raw.hex(), show(ins)))
     return rows
 
 
@@ -1683,7 +1701,7 @@ def copy_diff_rows(ctx):
         if x.op != y.op or x.size != y.size:
             raise EvidenceError('copies differ in shape')
         if norm(x, COPIES[0]['entry']) != norm(y, COPIES[1]['entry']):
-            rows.append((hex(x.va), hex(y.va), x.raw.hex(), y.raw.hex(), show(x), show(y)))
+            rows.append((strict_hex(x.va), strict_hex(y.va), x.raw.hex(), y.raw.hex(), show(x), show(y)))
     return rows
 
 
@@ -1761,7 +1779,7 @@ def generate(data, out_dir):
 
     controls = []
     for c, fn, va, label, text, hit in survey_rows + survey_b:
-        controls.append(('instruction', f'{c} {hex(fn)} {hex(va)} {label}', text, hit))
+        controls.append(('instruction', f'{c} {strict_hex(fn)} {strict_hex(va)} {label}', text, hit))
     for name, hit in spec_rows:
         controls.append(('wrong reading', name, '-', hit))
     for name, hit in data_rows:
@@ -1787,14 +1805,14 @@ def generate(data, out_dir):
         binary=BINARY, sha256=sha, cases=stats['cases'], cases_per_copy=CASES_PER_COPY, mismatches=stats['mismatches'],
         outcomes={f'{k[0]}:{k[1]}': v for k, v in sorted(stats['heads'].items())},
         events={k: v for k, v in sorted(stats['events'].items())},
-        copies=[dict(name=c['name'], entry=hex(c['entry']), fde_end=hex(ctx.ranges[c['entry']][1]),
-                     instructions=len(ctx.lists[c['entry']]), state_map=hex(c['map_off']), books_ptr=hex(c['vec_ptr']),
-                     books_len=hex(c['vec_len'])) for c in COPIES],
-        helpers={hex(fn): dict(fde_end=hex(ctx.ranges[fn][1]), instructions=len(ctx.lists[fn])) for fn in HELPERS},
-        lazies={n: dict(static=hex(l['static']), init=hex(l['init']), once_word=hex(l['once']),
-                        words={hex(a): w for a, w in l['words']}) for n, l in sorted(ctx.lazies.items())},
+        copies=[dict(name=c['name'], entry=strict_hex(c['entry']), fde_end=strict_hex(ctx.ranges[c['entry']][1]),
+                     instructions=len(ctx.lists[c['entry']]), state_map=strict_hex(c['map_off']), books_ptr=strict_hex(c['vec_ptr']),
+                     books_len=strict_hex(c['vec_len'])) for c in COPIES],
+        helpers={strict_hex(fn): dict(fde_end=strict_hex(ctx.ranges[fn][1]), instructions=len(ctx.lists[fn])) for fn in HELPERS},
+        lazies={n: dict(static=strict_hex(l['static']), init=strict_hex(l['init']), once_word=strict_hex(l['once']),
+                        words={strict_hex(a): w for a, w in l['words']}) for n, l in sorted(ctx.lazies.items())},
         predicate_addresses=[a.hex() for a in ctx.addresses],
-        division_proof=proof, unreached_in_copies=[f'{r[0]} {hex(r[2])} {r[3]}' for r in dead],
+        division_proof=proof, unreached_in_copies=[f'{r[0]} {strict_hex(r[2])} {r[3]}' for r in dead],
         controls=dict(counted=n_ctl, listed=len(mut_rows), survived=len(mut_rows) - n_ctl),
     )
     (out / 'evidence.json').write_text(json.dumps(evidence, indent=1, sort_keys=True) + '\n')
@@ -1805,7 +1823,7 @@ def generate(data, out_dir):
     write_tsv(out / 'instructions.tsv', ('function', 'va', 'bytes', 'decoded'), instructions_rows(ctx))
     write_tsv(out / 'copy-diff.tsv', ('va_a', 'va_b', 'bytes_a', 'bytes_b', 'decoded_a', 'decoded_b'), diffs)
     write_tsv(out / 'unreached.tsv', ('copy', 'function', 'va', 'decoded'),
-              [(r[0], hex(r[1]), hex(r[2]), r[3]) for r in un])
+              [(r[0], strict_hex(r[1]), strict_hex(r[2]), r[3]) for r in un])
     write_tsv(out / 'addresses.tsv', ('index', 'address'), [(i, '0x' + a.hex()) for i, a in enumerate(ctx.addresses)])
     return measure, evidence
 

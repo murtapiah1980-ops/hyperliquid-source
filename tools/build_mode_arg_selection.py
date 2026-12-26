@@ -80,6 +80,24 @@ static or its getter occurs in the artifact: the only naming
 evidence is the module path `base/src/build_mode.rs` and the
 assertion's local name `arg`.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
+
+
+def strict_chr(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_chr() refuses bool packet integers")
+    return chr(value)
 import hashlib
 import json
 import struct
@@ -248,7 +266,7 @@ CENSUS_TARGETS = [0x4676f2, 0x4676f3, 0x4676f8,
 # Rust str::trim uses Unicode White_Space. Python's default strip also
 # removes U+001C through U+001F, which this implementation preserves.
 WHITE_SPACE = ('\t\n\v\f\r \x85\xa0\u1680'
-               + ''.join(chr(i) for i in range(0x2000, 0x200b))
+               + ''.join(strict_chr(i) for i in range(0x2000, 0x200b))
                + '\u2028\u2029\u202f\u205f\u3000')
 PANIC_28 = 'panic:assertion@build_mode.rs:28:13'
 
@@ -318,7 +336,7 @@ def relocation_addends(data, secs):
                 raise ValueError(
                     'exact in-file .rela.dyn offset/size required')
             blob = data[s['offset']:s['offset'] + s['size']]
-            for i in range(0, len(blob) - 23, 24):
+            for i in strict_range(0, len(blob) - 23, 24):
                 off, info, add = struct.unpack_from('<QQq', blob, i)
                 out[off] = (info & 0xffffffff, add)
             return out
@@ -353,7 +371,7 @@ def extent_of(extents, va):
 def body_record(data, secs, extent):
     lo, hi = extent
     b = va_bytes(data, secs, lo, hi - lo)
-    return {'start': hex(lo), 'end': hex(hi), 'size': hi - lo,
+    return {'start': strict_hex(lo), 'end': strict_hex(hi), 'size': hi - lo,
             'sha256': hashlib.sha256(b).hexdigest()}
 
 
@@ -366,7 +384,7 @@ def decode_location(data, secs, relocs, record):
     line, col = struct.unpack(
         '<II', va_bytes(data, secs, record + 16, 8))
     text = va_bytes(data, secs, add, ln).decode('utf-8')
-    return {'record': hex(record), 'file': text, 'file_va': hex(add),
+    return {'record': strict_hex(record), 'file': text, 'file_va': strict_hex(add),
             'line': line, 'column': col}
 
 
@@ -440,7 +458,7 @@ def rip_ref_census(data, secs):
     hits = {t: [] for t in CENSUS_TARGETS}
     chunk = 1 << 22
     arr = np.frombuffer(blob, dtype=np.uint8)
-    for start in range(0, len(blob) - 3, chunk):
+    for start in strict_range(0, len(blob) - 3, chunk):
         seg = arr[start:start + chunk + 3].astype(np.int64)
         if len(seg) < 4:
             break
@@ -450,8 +468,8 @@ def rip_ref_census(data, secs):
         js = np.arange(start, start + len(w), dtype=np.int64)
         for t in CENSUS_TARGETS:
             m = np.nonzero(w + js + base_va + 4 == t)[0]
-            hits[t] += [hex(base_va + start + int(x)) for x in m]
-    return {hex(t): {'count': len(v), 'disp_field_vas': v}
+            hits[t] += [strict_hex(base_va + start + int(x)) for x in m]
+    return {strict_hex(t): {'count': len(v), 'disp_field_vas': v}
             for t, v in hits.items()}
 
 
@@ -480,11 +498,11 @@ def analyze(data):
                         ('enum_body', ENUM_BODY),
                         ('run_client_key_body', KEY_BODY)]:
         bodies[name] = body_record(data, secs, extent_of(extents, probe))
-    if bodies['initializer']['end'] != hex(INIT_FN[1]):
+    if bodies['initializer']['end'] != strict_hex(INIT_FN[1]):
         raise ValueError('initializer extent drift')
-    if bodies['transform']['end'] != hex(TRANSFORM_FN[1]):
+    if bodies['transform']['end'] != strict_hex(TRANSFORM_FN[1]):
         raise ValueError('transform extent drift')
-    if bodies['accessor']['end'] != hex(ACCESSOR[1]):
+    if bodies['accessor']['end'] != strict_hex(ACCESSOR[1]):
         raise ValueError('accessor extent drift')
 
     slots = {}
@@ -492,7 +510,7 @@ def analyze(data):
         typ, add = relocs[slot]
         if typ != 8:
             raise ValueError(f'slot {name} not RELATIVE')
-        slots[name] = {'slot': hex(slot), 'target': hex(add),
+        slots[name] = {'slot': strict_hex(slot), 'target': strict_hex(add),
                        'relocation': 'R_X86_64_RELATIVE'}
 
     # The two loads in str::trim_matches share a two-page bitmap.
@@ -513,14 +531,14 @@ def analyze(data):
         if got != want:
             raise ValueError(
                 f'byte pin drift at {va:#x}: {got} != {want}')
-        pins[hex(va)] = want
+        pins[strict_hex(va)] = want
 
     literals = []
     for va, ln, text in LITERALS:
         got = va_bytes(data, secs, va, ln).decode('utf-8')
         if got != text:
             raise ValueError(f'literal drift at {va:#x}')
-        literals.append({'va': hex(va), 'len': ln, 'text': text})
+        literals.append({'va': strict_hex(va), 'len': ln, 'text': text})
 
     for va, ln, text in [UNWRAP_MSG, FMT_PANIC_MSG]:
         got = va_bytes(data, secs, va, ln).decode('utf-8')
@@ -533,7 +551,7 @@ def analyze(data):
         if got != want:
             raise ValueError(
                 f'packed format drift at {va:#x}: {got!r} != {want!r}')
-        packed[name] = {'va': hex(va), 'decoded': got}
+        packed[name] = {'va': strict_hex(va), 'decoded': got}
 
     vectors = []
     for argv, want in VECTORS:
@@ -569,10 +587,10 @@ def analyze(data):
                 data, secs, relocs, LOC_ENV_UNWRAP),
         },
         'messages': {
-            'args_unwrap': {'va': hex(UNWRAP_MSG[0]),
+            'args_unwrap': {'va': strict_hex(UNWRAP_MSG[0]),
                             'len': UNWRAP_MSG[1],
                             'text': UNWRAP_MSG[2]},
-            'fmt_panic': {'va': hex(FMT_PANIC_MSG[0]),
+            'fmt_panic': {'va': strict_hex(FMT_PANIC_MSG[0]),
                           'len': FMT_PANIC_MSG[1],
                           'text': FMT_PANIC_MSG[2]},
         },
@@ -608,8 +626,8 @@ def analyze(data):
 
 def objdump_body(lo, hi):
     out = subprocess.run(
-        ['objdump', '-d', '--start-address', hex(lo),
-         '--stop-address', hex(hi), str(TARGET)],
+        ['objdump', '-d', '--start-address', strict_hex(lo),
+         '--stop-address', strict_hex(hi), str(TARGET)],
         capture_output=True, text=True).stdout
     return out
 
@@ -624,8 +642,8 @@ def frames(payload):
     import re
     for line in out.splitlines():
         m = re.search(r'pc=0*([0-9a-f]+)\.\.0*([0-9a-f]+)', line)
-        if m and (hex(int(m.group(1), 16)),
-                  hex(int(m.group(2), 16))) in wanted:
+        if m and (strict_hex(int(m.group(1), 16)),
+                  strict_hex(int(m.group(2), 16))) in wanted:
             lines.append(line)
     return '\n'.join(lines) + '\n'
 

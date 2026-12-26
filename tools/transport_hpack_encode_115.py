@@ -9,6 +9,24 @@ format for every generated case; code mutants, table mutants and a tampered imag
     python3 tools/transport_hpack_encode_115.py --out research/work-items/transport-hpack-encode-115
 """
 
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_bin(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_bin() refuses bool packet integers")
+    return bin(value)
+
+
+def strict_abs(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_abs() refuses bool packet integers")
+    return abs(value)
+
 import bisect
 import hashlib
 import math
@@ -97,7 +115,7 @@ class Image:
     def relocations(self):
         """Yield (slot, type, addend, symbol index) for .rela.dyn."""
         rela = self.named[".rela.dyn"]
-        for at in range(rela["offset"], rela["offset"] + rela["size"], 24):
+        for at in strict_range(rela["offset"], rela["offset"] + rela["size"], 24):
             slot, info, addend = struct.unpack_from("<QQq", self.blob, at)
             yield slot, info & 0xFFFFFFFF, addend, info >> 32
 
@@ -792,7 +810,7 @@ class Machine:
     def read_code(self, va, count):
         offset = self.image.offset(va)
         data = bytearray(self.image.blob[offset:offset + count])
-        for index in range(count):
+        for index in strict_range(count):
             if va + index in self.patches:
                 data[index] = self.patches[va + index]
         return data
@@ -843,7 +861,7 @@ class Machine:
         self.cf = self.of = False
         self.zf = result & MASK[width] == 0
         self.sf = bool(result & SIGN[width])
-        self.pf = bin(result & 0xFF).count("1") % 2 == 0
+        self.pf = strict_bin(result & 0xFF).count("1") % 2 == 0
 
     def add_sub(self, left, right, carry, width, subtract):
         mask = MASK[width]
@@ -858,7 +876,7 @@ class Machine:
             self.of = bool(~(left ^ right) & (left ^ result) & SIGN[width])
         self.zf = result == 0
         self.sf = bool(result & SIGN[width])
-        self.pf = bin(result & 0xFF).count("1") % 2 == 0
+        self.pf = strict_bin(result & 0xFF).count("1") % 2 == 0
         return result
 
     def push(self, value):
@@ -1222,7 +1240,7 @@ class Machine:
                 self.put(row.a, width, value)
                 self.zf = value == 0
                 self.sf = bool(value & SIGN[width])
-                self.pf = bin(value & 0xFF).count("1") % 2 == 0
+                self.pf = strict_bin(value & 0xFF).count("1") % 2 == 0
                 if count == 1:
                     self.of = bool(high & SIGN[width]) != bool(value & SIGN[width])
             else:  # a zero count still clears the upper half of a 32-bit register
@@ -1390,7 +1408,7 @@ class Machine:
                 size = {"punpckhbw": 1, "punpckhwd": 2, "punpckhdq": 4}[op]
                 count = 8 // size
                 lanes = []
-                for index in range(count):
+                for index in strict_range(count):
                     shift = 64 + 8 * size * index
                     lanes.append((left_vec >> shift) & MASK[size])
                     lanes.append((right_vec >> shift) & MASK[size])
@@ -1405,7 +1423,7 @@ class Machine:
                 high = (1 << (8 * dst_size - 1)) - 1 if op != "packuswb" else 255
                 lanes = []
                 for value in (left_vec, right_vec):
-                    for index in range(16 // src_size):
+                    for index in strict_range(16 // src_size):
                         lane = (value >> (8 * src_size * index)) & MASK[src_size]
                         if lane & SIGN[src_size]:
                             lane -= 1 << (8 * src_size)
@@ -1431,7 +1449,7 @@ class Machine:
                          "pcmpgtd": 4}[op]
                 bits = 8 * size
                 lanes = 0
-                for at in range(0, 128, bits):
+                for at in strict_range(0, 128, bits):
                     lv = (left_vec >> at) & MASK[size]
                     rv = (right_vec >> at) & MASK[size]
                     if op == "pcmpeqw":
@@ -1482,7 +1500,7 @@ class Machine:
         elif op in ("pcmpeqb", "pcmpeqd"):
             size = 1 if op == "pcmpeqb" else 4
             left, right = self.xmm[row.a[1]].to_bytes(16, "little"), self.vector(row.b).to_bytes(16, "little")
-            lanes = (b"\xff" * size if left[at:at + size] == right[at:at + size] else bytes(size) for at in range(0, 16, size))
+            lanes = (b"\xff" * size if left[at:at + size] == right[at:at + size] else bytes(size) for at in strict_range(0, 16, size))
             self.xmm[row.a[1]] = int.from_bytes(b"".join(lanes), "little")
         elif op == "pmovmskb":
             data = self.xmm[row.b[1]].to_bytes(16, "little")
@@ -1502,7 +1520,7 @@ class Machine:
             source = self.get(row.b, row.width)
             self.cf = self.of = self.sf = self.pf = self.af = False
             self.zf = source == 0
-            self.put(row.a, row.width, bin(source).count("1"))
+            self.put(row.a, row.width, strict_bin(source).count("1"))
         elif op == "movhps":
             self.xmm[row.a[1]] = (self.xmm[row.a[1]] & MASK[8]) | self.get(row.b, 8) << 64
         elif op == "movlhps":
@@ -1697,7 +1715,7 @@ class Panic(Exception):
 
 def read_table(image):
     base = image.offset(TABLE_VA)
-    return [struct.unpack_from("<QQ", image.blob, base + 16 * index) for index in range(TABLE_SYMBOLS)]
+    return [struct.unpack_from("<QQ", image.blob, base + 16 * index) for index in strict_range(TABLE_SYMBOLS)]
 
 
 def huffman_ref(table, data):
@@ -1855,11 +1873,11 @@ def make_case(kind, data, index=0, sensitive=False, prefix=b"", spare=4096):
 
 def random_data(rng, limit):
     alphabet = ALPHABETS[rng.randrange(len(ALPHABETS))]
-    return bytes(alphabet[rng.randrange(len(alphabet))] for _ in range(rng.randrange(limit + 1)))
+    return bytes(alphabet[rng.randrange(len(alphabet))] for _ in strict_range(rng.randrange(limit + 1)))
 
 
 def random_dst(rng):
-    prefix = bytes(rng.randrange(256) for _ in range(rng.choice((0, 0, 1, 2, 5, 9))))
+    prefix = bytes(rng.randrange(256) for _ in strict_range(rng.choice((0, 0, 1, 2, 5, 9))))
     return prefix, rng.choice((0, 0, 1, 2, 7, 33, 4096))
 
 
@@ -1868,10 +1886,10 @@ def cases(table):
     rng = random.Random(1155)
     for symbol in range(256):
         yield make_case("huffman-single", bytes([symbol]), spare=symbol % 3)
-    for _ in range(dict(CASE_PLAN)["huffman-random"]):
+    for _ in strict_range(dict(CASE_PLAN)["huffman-random"]):
         prefix, spare = random_dst(rng)
         yield make_case("huffman-random", random_data(rng, 30), prefix=prefix, spare=spare)
-    for length in range(dict(CASE_PLAN)["string-sweep"]):
+    for length in strict_range(dict(CASE_PLAN)["string-sweep"]):
         yield make_case("string-sweep", b"0" * length, spare=(length * 7) % 5)
     boundaries = []
     for target in (125, 126, 127, 128, 129, 253, 254, 255, 256, 257):
@@ -1883,19 +1901,19 @@ def cases(table):
         yield make_case("string-boundary", b"0" * count)
     for count in boundaries[:20]:
         yield make_case("string-boundary", b"e" * (count + 3), prefix=b"\xaa\xbb", spare=0)
-    for _ in range(dict(CASE_PLAN)["string-random"]):
+    for _ in strict_range(dict(CASE_PLAN)["string-random"]):
         prefix, spare = random_dst(rng)
         yield make_case("string-random", random_data(rng, 50), prefix=prefix, spare=spare)
     for index in range(150):
         for sensitive in (False, True):
-            for value in (b"", b"www.example.com", bytes(range(index % 200, index % 200 + 4))):
+            for value in (b"", b"www.example.com", bytes(strict_range(index % 200, index % 200 + 4))):
                 yield make_case("literal-sweep", value, index=index, sensitive=sensitive, spare=index % 4)
     for index in (14, 15, 16, 142, 143, 144, 145, 16398, 16399, 16400, 2097166, 2097167, 2097168, 1 << 28, (1 << 28) + 15,
                   (1 << 35) + 14, (1 << 35) + 15, (1 << 42) + 16, (1 << 49) + 15, (1 << 56) + 15):
         for sensitive in (False, True):
             for value in (b"", b"no-cache", b"custom-value-" + bytes([index & 0x7F])):
                 yield make_case("literal-boundary", value, index=index, sensitive=sensitive, spare=0)
-    for _ in range(dict(CASE_PLAN)["literal-random"]):
+    for _ in strict_range(dict(CASE_PLAN)["literal-random"]):
         prefix, spare = random_dst(rng)
         index = rng.choice((rng.randrange(0, 20), rng.randrange(0, 5000), rng.randrange(1 << 30)))
         yield make_case("literal-random", random_data(rng, 40), index=index, sensitive=bool(rng.randrange(2)), prefix=prefix, spare=spare)
@@ -1968,7 +1986,7 @@ def wide_compare(row, image):
     if row.op != "cmp" or row.imm_size is None:
         return False
     value = int.from_bytes(image.blob[image.offset(row.va + row.imm_at):image.offset(row.va + row.imm_at) + row.imm_size], "little", signed=True)
-    return abs(value) >= 0x10000
+    return strict_abs(value) >= 0x10000
 
 
 def stack_frame_row(row):

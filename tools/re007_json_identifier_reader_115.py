@@ -19,6 +19,12 @@ must be caught.
 Only the standard library, the repository's shared ELF/unwind parsers and the
 merged margin-mode tool are used.  The capture is never executed.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
 import argparse
 import hashlib
 import json
@@ -130,7 +136,7 @@ class PatchedImage(base.Image):
 
     def read(self, va, n):
         out = bytearray(super().read(va, n))
-        for k in range(n):
+        for k in strict_range(n):
             if va + k in self.patches:
                 out[k] = self.patches[va + k]
         return bytes(out)
@@ -172,7 +178,7 @@ class Machine(base.Machine):
         regs[4] = STACK_TOP - 8
         self.store(regs[4], RETURN_SENTINEL, 8)
         pc = entry
-        for _ in range(limit):
+        for _ in strict_range(limit):
             ins = decode(self.image, pc)
             self.trace.append(pc)
             nxt = pc + ins.length
@@ -340,7 +346,7 @@ def stub_invalid(machine, args):
 
 
 def stub_unknown(machine, args):
-    text = bytes(machine.load(args[0] + k, 1) for k in range(args[1]))
+    text = bytes(machine.load(args[0] + k, 1) for k in strict_range(args[1]))
     machine.events.append(('unknown', text, args[2], args[3]))
     return ERR_UNK | args[1]
 
@@ -355,7 +361,7 @@ def stub_parse(machine, args):
     if args[1] != reader + 0x18:
         raise Reject('parse callee gets a different reader view')
     buf_ptr, n, pos = (machine.load(reader + 0x18, 8), machine.load(reader + 0x20, 8), machine.load(reader + 0x28, 8))
-    buf = bytes(machine.load(buf_ptr + k, 1) for k in range(n))
+    buf = bytes(machine.load(buf_ptr + k, 1) for k in strict_range(n))
     machine.events.append(('parse', machine.load(reader + 0x10, 8)))
     res = json_str(buf, pos)
     if res[0] == 'err':
@@ -566,7 +572,7 @@ def case_inputs(kind):
             add(b' \n"' + name + b'"' + tail)
     for name in NAMES:
         full = b' "' + name + b'" \t:'
-        for pos in range(len(full) + 3):
+        for pos in strict_range(len(full) + 3):
             add(full, pos)
     for lit in (b'"\\u006eormal"', b'"no\\/Cross"', b'"normal\\"', b'"\\u00zz"', b'"\\n"', b'"\\x"', b'"\\u0100"',
                 b'"a\x01b"', b'"strict\\u0049solated"', b'"\\u004eormal"', b'"\\\\"', b'"\\', b'"\\u00', b'"no\\tCross"',
@@ -593,7 +599,7 @@ def family_scan(image, recs):
         scanned += 1
         body = image.read(r['start'], size)
         got = set()
-        for o in range(len(body) - 6):
+        for o in strict_range(len(body) - 6):
             if body[o] in (0x33, 0x31, 0x3b) and body[o + 1] & 0xc7 == 0x05:
                 tgt = r['start'] + o + 6 + struct.unpack_from('<i', body, o + 2)[0]
                 try:
@@ -732,9 +738,9 @@ def build(data, step=4):
         plan.append((va, kind, pool, stubs, rows))
     # variant name pools from RELATIVE relocations
     for pool in sorted(set(p[2] for p in plan)):
-        relocs = image.relative_addends({pool + 16 * k for k in range(len(NAMES))})
+        relocs = image.relative_addends({pool + 16 * k for k in strict_range(len(NAMES))})
         texts = []
-        for k in range(len(NAMES)):
+        for k in strict_range(len(NAMES)):
             slot = pool + 16 * k
             if slot not in relocs:
                 raise Reject('no RELATIVE relocation for variant slot 0x%x' % slot)

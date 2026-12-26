@@ -11,6 +11,30 @@ The reconstruction is `write_uint_b`, `helper`, `reserve_model` and `finish_grow
 the real bytes on generated vector states and compares the result record, the final {cap, ptr, len}, the whole
 buffer and the ordered allocator calls. The binary is never executed.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
+
+
+def strict_bin(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_bin() refuses bool packet integers")
+    return bin(value)
+
+
+def strict_abs(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_abs() refuses bool packet integers")
+    return abs(value)
 import itertools
 import argparse
 import hashlib
@@ -80,7 +104,7 @@ class Image:
                        if s["type"] != 8 and s["address"] and s["size"]]
         rela = next(s for s in self.secs if s["name"] == ".rela.dyn")
         self.relative, self.imports = {}, {}
-        for pos in range(rela["offset"], rela["offset"] + rela["size"], 24):
+        for pos in strict_range(rela["offset"], rela["offset"] + rela["size"], 24):
             where, info, addend = struct.unpack_from("<QQq", data, pos)
             if info & 0xffffffff == 8:
                 self.relative[where] = addend & M64
@@ -426,7 +450,7 @@ class Machine:
     def flags_logic(self, res, size):
         res &= (1 << size) - 1
         self.zf, self.sf, self.cf, self.of = res == 0, bool(res >> (size - 1)), False, False
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
         return res
 
     def flags_add(self, a, b, size):
@@ -436,7 +460,7 @@ class Machine:
         hb = size - 1
         self.of = (a >> hb) == (b >> hb) and (res >> hb) != (a >> hb)
         self.zf, self.sf = res == 0, bool(res >> (size - 1))
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
         return res
 
     def flags_adc(self, a, b, size):
@@ -446,7 +470,7 @@ class Machine:
         hb = size - 1
         self.of = ((a >> hb) & 1) == ((b >> hb) & 1) and (res >> hb) != ((a >> hb) & 1)
         self.zf, self.sf = res == 0, bool(res >> hb)
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
         return res
 
     def flags_sbb(self, a, b, size):
@@ -456,7 +480,7 @@ class Machine:
         hb = size - 1
         self.of = ((a >> hb) & 1) != ((b >> hb) & 1) and (res >> hb) != ((a >> hb) & 1)
         self.zf, self.sf = res == 0, bool(res >> hb)
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
         return res
 
     def flags_sub(self, a, b, size):
@@ -465,7 +489,7 @@ class Machine:
         hb = size - 1
         self.of = (a >> hb) != (b >> hb) and (res >> hb) != (a >> hb)
         self.zf, self.sf = res == 0, bool(res >> (size - 1))
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
         return res
 
     def cond(self, code, va):
@@ -689,7 +713,7 @@ class Machine:
                 num = self.regs[0] & 0xFFFF
                 num -= (num >> 15) << 16
                 den = a - ((a >> 7) << 8)
-                q = abs(num) // abs(den)
+                q = strict_abs(num) // strict_abs(den)
                 if (num < 0) != (den < 0):
                     q = -q
                 if not (-128 <= q < 128):
@@ -1190,7 +1214,7 @@ def facts(image, ext):
         helpers = {r: info[r] for r in ("u8", "u16", "u32", "u64") if info[r] is not None}
         want = set(helpers.values()) | {info["grow"], info["reserve"]}
         if set(wu_calls) != want:
-            fail(f"{fam} write_uint calls {sorted(hex(x) for x in set(wu_calls))}, expected {sorted(hex(x) for x in want)}")
+            fail(f"{fam} write_uint calls {sorted(strict_hex(x) for x in set(wu_calls))}, expected {sorted(strict_hex(x) for x in want)}")
         for role, va in helpers.items():
             if set(call_targets(image, ext, va)) != {info["grow"], info["reserve"]}:
                 fail(f"{fam} helper {role} {va:#x} does not call exactly grow and reserve")
@@ -1201,7 +1225,7 @@ def facts(image, ext):
         if call_targets(image, ext, info["grow"]):
             fail(f"{fam} finish_grow {info['grow']:#x} has direct calls")
         if got_slots(image, ext, info["grow"]) != sorted(ALLOC_GOTS.values()):
-            fail(f"{fam} finish_grow GOT slots {[hex(g) for g in got_slots(image, ext, info['grow'])]}")
+            fail(f"{fam} finish_grow GOT slots {[strict_hex(g) for g in got_slots(image, ext, info['grow'])]}")
         if got_slots(image, ext, info["reserve"]) != [ALLOC_ERROR_GOT]:
             fail(f"{fam} reserve GOT slots differ")
         inline = tag_immediates(image, ext, info["wu"])
@@ -1418,7 +1442,7 @@ def exhaustive_cases(fam, k0=0):
     stream = Stream(f"exh-{fam}")
     out, k = [], k0
     for cap in range(13):
-        for ln in range(cap + 1):
+        for ln in strict_range(cap + 1):
             for v in VALS:
                 for fail_at in (None, 0, 1):
                     out.append(dict(state_case(stream, fam, "wu", k, cap, ln, v, fail_at), exhaustive=True))
@@ -1429,7 +1453,7 @@ def exhaustive_cases(fam, k0=0):
 def random_cases(fam, n, k0=0):
     stream = Stream(f"rnd-{fam}")
     out = []
-    for i in range(n):
+    for i in strict_range(n):
         shape = i % 6
         if shape == 0:
             cap = stream.below(40)
@@ -1460,7 +1484,7 @@ def helper_cases(fam, n, k0=0):
     stream = Stream(f"hlp-{fam}")
     out = []
     roles = [r for r in ("u8", "u16", "u32", "u64") if FAMILIES[fam][r] is not None]
-    for i in range(n):
+    for i in strict_range(n):
         role = roles[i % len(roles)]
         width = WIDTH[role]
         cap = stream.below(24)
@@ -1505,7 +1529,7 @@ GROW_ELEMS = (1, 2, 3, 4, 8, 24, 0x100, 0x401)
 def grow_cases(fam, n, k0=0):
     stream = Stream(f"grow-{fam}")
     out = []
-    for i in range(n):
+    for i in strict_range(n):
         oldcap = stream.pick((0, 0, 1, 7, 8, 100, 4096))
         newcap = stream.pick((0, 1, 8, 9, 100, 1000, 4096, 0x7fff, 0x10000, 1 << 62, 1 << 63, M64, stream.below(70000)))
         align = stream.pick(GROW_ALIGNS)
@@ -1518,7 +1542,7 @@ def grow_cases(fam, n, k0=0):
 def reserve_cases(fam, n, k0=0):
     stream = Stream(f"res-{fam}")
     out = []
-    for i in range(n):
+    for i in strict_range(n):
         cap = stream.pick((0, 1, 7, 8, 9, 100, 4096))
         ln = stream.below(cap + 1) if cap < 100 else stream.pick((0, cap, cap - 1))
         add = stream.pick((1, 2, 3, 8, 9, 100, 5000, 0x10000, 1 << 63, M64 - ln if ln else M64))
@@ -1590,7 +1614,7 @@ def install(m, image, c):
         m.events.append(("realloc", size, old))
         new = take(m, size)
         if new:
-            for i in range(min(old, size)):
+            for i in strict_range(min(old, size)):
                 m.store(new + i, 1, m.load(ptr + i, 1))
         m.regs[0] = new
 
@@ -1607,7 +1631,7 @@ def install(m, image, c):
         m.events.append(("arealloc", size, old, tz))
         new = take(m, size)
         if new:
-            for i in range(min(old, size)):
+            for i in strict_range(min(old, size)):
                 m.store(new + i, 1, m.load(ptr + i, 1))
         m.regs[0] = new
 

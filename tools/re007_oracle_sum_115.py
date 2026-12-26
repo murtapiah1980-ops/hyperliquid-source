@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
 """Offline byte interpreter and independent models for a node #115 oracle accumulator."""
 
+
+def _strict_zip(*iterables):
+    return zip(*iterables, strict=True)
+
 import argparse
 import bisect
 import collections
@@ -2983,7 +2987,7 @@ def sibling_comparison(image, bodies, left, right):
     masks = []
     normal_a = bytearray()
     normal_b = bytearray()
-    for a, b in zip(first, second):
+    for a, b in _strict_zip(first, second):
         if a.size != b.size or a.op != b.op:
             raise EvidenceError("sibling instruction layouts differ")
         bytes_a = bytearray(a.data)

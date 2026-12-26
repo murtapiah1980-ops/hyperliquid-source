@@ -31,6 +31,22 @@ This tool:
 4. proves instruction and branch coverage and that wrong reconstructions and
    corrupted images are rejected.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_bin(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_bin() refuses bool packet integers")
+    return bin(value)
+
+
+def strict_isinstance_int(value):
+    return isinstance(value, int) and not isinstance(value, bool)
 import argparse
 import hashlib
 import json
@@ -102,7 +118,7 @@ class Image:
         self.by_name = {s['name']: s for s in self.secs}
         self.relative = {}
         rd = self.by_name['.rela.dyn']
-        for i in range(rd['size'] // 24):
+        for i in strict_range(rd['size'] // 24):
             off, info, add = struct.unpack_from('<QQq', data, rd['offset'] + i * 24)
             if info & 0xffffffff == 8:
                 self.relative[off] = add
@@ -125,7 +141,7 @@ class Image:
             raise Fault(f'{va:#x} is not a PLT jmp stub')
         slot = va + 6 + struct.unpack('<i', stub[2:])[0]
         rp = self.by_name['.rela.plt']
-        for i in range(rp['size'] // 24):
+        for i in strict_range(rp['size'] // 24):
             off, info, _ = struct.unpack_from('<QQq', self.data, rp['offset'] + i * 24)
             if off == slot and info & 0xffffffff == 7:
                 all_secs = sections(self.data)
@@ -173,7 +189,7 @@ class Image:
         return rows
 
     def table(self, va, n):
-        return [va + struct.unpack('<i', self.read(va + 4 * i, 4))[0] for i in range(n)]
+        return [va + struct.unpack('<i', self.read(va + 4 * i, 4))[0] for i in strict_range(n)]
 
 
 def fde_of(data, start):
@@ -420,7 +436,7 @@ def sweep(img, start, end):
 def reloc_name(img, slot):
     """('glob_dat', symbol) or ('relative', target) for a GOT slot, from .rela.dyn bytes."""
     rd = img.by_name['.rela.dyn']
-    for i in range(rd['size'] // 24):
+    for i in strict_range(rd['size'] // 24):
         off, info, add = struct.unpack_from('<QQq', img.data, rd['offset'] + i * 24)
         if off != slot:
             continue
@@ -660,7 +676,7 @@ class Machine:
         r = res & m
         self.flags['z'] = int(r == 0)
         self.flags['s'] = r >> (w - 1) & 1
-        self.flags['p'] = int(bin(r & 0xFF).count('1') % 2 == 0)
+        self.flags['p'] = int(strict_bin(r & 0xFF).count('1') % 2 == 0)
         if kind == 'logic':
             self.flags['c'] = self.flags['o'] = 0
         elif kind == 'sub':
@@ -1205,7 +1221,7 @@ def base_cases():
                     out.append(case(hdr + list(pl) + [0x99], name=name, flag=flag))
             hdr = [m] + list(len(pl).to_bytes(lb, 'big'))
             out.append(case(hdr + list(pl)[:-1] if pl else hdr[:-1]))
-        for k in range(lb):
+        for k in strict_range(lb):
             out.append(case([m] + [0] * k))
     for pl in PAYLOADS:
         if len(pl) < 32:
@@ -1440,7 +1456,7 @@ def generate(out_dir, data=None):
                                + [hx(f.tables['marker'][0]), hx(f.tables['ext'][0])]))
     (out_dir / 'functions.tsv').write_text('\n'.join(lines) + '\n')
     # call_sites.tsv
-    lines = ['offset\trole\t' + '\t'.join('target_%d' % k for k in range(len(fns))) + '\tlanding_pad\taction']
+    lines = ['offset\trole\t' + '\t'.join('target_%d' % k for k in strict_range(len(fns))) + '\tlanding_pad\taction']
     for va in sorted(anchor.role):
         o = va - anchor.start
         site = anchor.site_of(va)
@@ -1497,7 +1513,7 @@ def generate(out_dir, data=None):
     for mt in IMAGE_MUTANTS:
         n = run_mutant(img, anchor, mt, mbase)
         killed += bool(n)
-        lines.append('\t'.join(['image', '%s %s' % (hx(mt[0]) if isinstance(mt[0], int) else mt[0], mt[3]), str(n)]))
+        lines.append('\t'.join(['image', '%s %s' % (hx(mt[0]) if strict_isinstance_int(mt[0]) else mt[0], mt[3]), str(n)]))
     (out_dir / 'mutants.tsv').write_text('\n'.join(lines) + '\n')
     summary['mutants'] = {'model': len(MODEL_VARIANTS), 'image': len(IMAGE_MUTANTS), 'killed': killed}
     (out_dir / 'summary.json').write_text(json.dumps(summary, indent=1, sort_keys=True) + '\n')

@@ -13,6 +13,18 @@ The tool reads every relocation, FDE extent and code byte from the ELF file, run
 concrete x86-64 evaluator (no external programs, the binary is never executed), compares each case with one
 pure-Python reconstruction and shows that wrong reconstructions and corrupted code bytes are detected.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_bin(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_bin() refuses bool packet integers")
+    return bin(value)
 import argparse
 import hashlib
 import json
@@ -79,7 +91,7 @@ class Image:
                        if s["type"] != 8 and s["address"] and s["size"]]
         rela = next(s for s in self.secs if s["name"] == ".rela.dyn")
         self.relative, self.imports = {}, {}
-        for pos in range(rela["offset"], rela["offset"] + rela["size"], 24):
+        for pos in strict_range(rela["offset"], rela["offset"] + rela["size"], 24):
             where, info, addend = struct.unpack_from("<QQq", data, pos)
             if info & 0xffffffff == 8:
                 self.relative[where] = addend & M64
@@ -424,7 +436,7 @@ class Machine:
     def flags_logic(self, res, size):
         res &= (1 << size) - 1
         self.zf, self.sf, self.cf, self.of = res == 0, bool(res >> (size - 1)), False, False
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
         return res
 
     def flags_add(self, a, b, size):
@@ -434,7 +446,7 @@ class Machine:
         hb = size - 1
         self.of = (a >> hb) == (b >> hb) and (res >> hb) != (a >> hb)
         self.zf, self.sf = res == 0, bool(res >> (size - 1))
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
         return res
 
     def flags_adc(self, a, b, size):
@@ -444,7 +456,7 @@ class Machine:
         hb = size - 1
         self.of = ((a >> hb) & 1) == ((b >> hb) & 1) and (res >> hb) != ((a >> hb) & 1)
         self.zf, self.sf = res == 0, bool(res >> hb)
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
         return res
 
     def flags_sbb(self, a, b, size):
@@ -454,7 +466,7 @@ class Machine:
         hb = size - 1
         self.of = ((a >> hb) & 1) != ((b >> hb) & 1) and (res >> hb) != ((a >> hb) & 1)
         self.zf, self.sf = res == 0, bool(res >> hb)
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
         return res
 
     def flags_sub(self, a, b, size):
@@ -463,7 +475,7 @@ class Machine:
         hb = size - 1
         self.of = (a >> hb) != (b >> hb) and (res >> hb) != (a >> hb)
         self.zf, self.sf = res == 0, bool(res >> (size - 1))
-        self.pf = bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
+        self.pf = strict_bin(res & 0xFF).count("1") % 2 == 0  # PF: even parity of low byte
         return res
 
     def cond(self, code, va):
@@ -1295,8 +1307,8 @@ def setup(m, c, fill=STACK_FILL):
 
     def memcpy(mc):
         dst, src, size = mc.regs[7], mc.regs[6], mc.regs[2]
-        data = bytes(mc.load(src + i, 1) for i in range(size))
-        for i in range(size):
+        data = bytes(mc.load(src + i, 1) for i in strict_range(size))
+        for i in strict_range(size):
             mc.store(dst + i, 1, data[i])
         events.append(("memcpy", size))
         cap["box"] = data
@@ -1353,7 +1365,7 @@ def compare(want, got):
     if (want["box"] is None) != (got["box"] is None):
         return False
     if want["box"] is not None:
-        for i in range(FRAME):
+        for i in strict_range(FRAME):
             if want["box"][i] is not None and want["box"][i] != got["box"][i]:
                 return False
     return True
@@ -1398,7 +1410,7 @@ def make_case(s, fam, tbl, k):
     n = (0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 7, 9)[s.below(12)]
     if mode >= 4:
         n = 7 + s.below(3) if FAMILY[fam]["pops"] == 3 else 6 + s.below(4)
-    stack = [rand_range_word(s) for _ in range(n)]
+    stack = [rand_range_word(s) for _ in strict_range(n)]
     if n >= 1:
         stack[n - 1] = rand_word(s, ("small", "u64", "big", "rand")[s.below(4)])  # gas word
     if n >= 2:
@@ -1447,7 +1459,7 @@ def all_cases():
     for fam in FAMILY:
         for tbl in ("alt", "ord"):
             s = Stream(f"calls-{fam}-{tbl}")
-            for k in range(PER_BODY):
+            for k in strict_range(PER_BODY):
                 yield make_case(s, fam, tbl, k)
 
 
@@ -1676,7 +1688,7 @@ def hole_check(image, count=600):
             continue
         a = run_case(m, c, 0xa5)
         b = run_case(m, c, 0x5a)
-        for i in range(FRAME):
+        for i in strict_range(FRAME):
             if a["box"][i] != b["box"][i]:
                 seen.add(i)
         used += 1

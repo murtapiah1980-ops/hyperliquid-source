@@ -83,6 +83,12 @@ references; their direct callers are two (bulk a), two
 (twin a), one (bulk b) and two (twin b) sites, recorded in
 records.json.
 """
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
 import argparse
 import hashlib
 import json
@@ -433,8 +439,8 @@ def tag_conditions(data, role):
                                signed=True) & mask
         conditions.append({'case': case, 'operand_bits': bits,
                            'register': 'rcx' if bits == 64 else 'ecx',
-                           'mask': hex(mask), 'equal': equal,
-                           'site': hex(base + offset),
+                           'mask': strict_hex(mask), 'equal': equal,
+                           'site': strict_hex(base + offset),
                            'source_field': '+0'})
     return conditions
 
@@ -533,7 +539,7 @@ def census(data):
         if t in targets:
             c = containing(va)
             calls[targets[t]].append(
-             {'site': hex(va),
+             {'site': strict_hex(va),
               'containing_fde': (f'{c[0]:#x}..{c[1]:#x}'
                                  if c else None)})
         i = body.find(b'\xe8', i + 1)
@@ -545,7 +551,7 @@ def census(data):
                 tgt = base + j + 7 + struct.unpack_from(
                     '<i', body, j + 3)[0]
                 if tgt in targets:
-                    lea_refs[targets[tgt]].append(hex(base + j))
+                    lea_refs[targets[tgt]].append(strict_hex(base + j))
             j = body.find(pat, j + 1)
     lea_refs = {k: sorted(set(v)) for k, v in lea_refs.items()}
     return calls, lea_refs
@@ -614,12 +620,12 @@ def analyze(data):
         for kind in ('fde', 'cie'):
             va = fdes[(a, b)][kind]
             n = struct.unpack('<I', read(data, va, 4)[1])[0] + 4
-            records[kind] = {'va': hex(va),
+            records[kind] = {'va': strict_hex(va),
                              'bytes_hex': read(data, va, n)[1].hex()}
         require(records == FRAMES[role],
                 f'{role} frame records changed')
-        owners.append({'role': role, 'start': hex(a),
-                       'end': hex(b), 'file_offset': hex(offset),
+        owners.append({'role': role, 'start': strict_hex(a),
+                       'end': strict_hex(b), 'file_offset': strict_hex(offset),
                        'bytes': b - a, 'sha256': sha,
                        'frames': records})
     tail = []
@@ -628,8 +634,8 @@ def analyze(data):
         got = table + struct.unpack('<i', raw)[0]
         require(got == target,
                 f'tail slot {table:#x}[{index}] changed')
-        tail.append({'table': hex(table), 'index': index,
-                     'target': hex(target)})
+        tail.append({'table': strict_hex(table), 'index': index,
+                     'target': strict_hex(target)})
     census_records = {}
     for name in EXPECTED_CALLERS:
         census_records[name] = {

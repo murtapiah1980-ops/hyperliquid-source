@@ -14,6 +14,30 @@ migration) on #115 bytes and records where #115 differs. No objdump or readelf o
 the binary is never executed. Standard library only.
 """
 
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
+
+
+def strict_bin(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_bin() refuses bool packet integers")
+    return bin(value)
+
+
+def strict_abs(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_abs() refuses bool packet integers")
+    return abs(value)
+
 import argparse
 import bisect
 import collections
@@ -144,7 +168,7 @@ class Image:
     def relocations(self):
         """Yield (slot, type, addend, symbol index) for .rela.dyn."""
         rela = self.named[".rela.dyn"]
-        for at in range(rela["offset"], rela["offset"] + rela["size"], 24):
+        for at in strict_range(rela["offset"], rela["offset"] + rela["size"], 24):
             slot, info, addend = struct.unpack_from("<QQq", self.blob, at)
             yield slot, info & 0xFFFFFFFF, addend, info >> 32
 
@@ -740,7 +764,7 @@ class Machine:
     def read_code(self, va, count):
         offset = self.image.offset(va)
         data = bytearray(self.image.blob[offset:offset + count])
-        for index in range(count):
+        for index in strict_range(count):
             if va + index in self.patches:
                 data[index] = self.patches[va + index]
         return data
@@ -784,7 +808,7 @@ class Machine:
         self.cf = self.of = False
         self.zf = result & MASK[width] == 0
         self.sf = bool(result & SIGN[width])
-        self.pf = bin(result & 0xFF).count("1") % 2 == 0
+        self.pf = strict_bin(result & 0xFF).count("1") % 2 == 0
 
     def add_sub(self, left, right, carry, width, subtract):
         mask = MASK[width]
@@ -799,7 +823,7 @@ class Machine:
             self.of = bool(~(left ^ right) & (left ^ result) & SIGN[width])
         self.zf = result == 0
         self.sf = bool(result & SIGN[width])
-        self.pf = bin(result & 0xFF).count("1") % 2 == 0
+        self.pf = strict_bin(result & 0xFF).count("1") % 2 == 0
         return result
 
     def push(self, value, width=8):
@@ -952,7 +976,7 @@ class Machine:
             # extends into an r64 destination.
             crc = self.get(row.a, 4)
             source = self.get(row.b, row.cc)
-            for index in range(row.cc):
+            for index in strict_range(row.cc):
                 crc ^= source >> (8 * index) & 0xFF
                 for _ in range(8):
                     crc = (crc >> 1) ^ (0x82F63B78 if crc & 1 else 0)
@@ -968,10 +992,10 @@ class Machine:
             left, right = self.xmm[row.a[1]], self.vector(row.b)
             if op == "paddw":
                 self.xmm[row.a[1]] = sum(((((left >> shift) & MASK[size]) + ((right >> shift) & MASK[size])) & MASK[size]) << shift
-                                         for shift in range(0, 128, 8 * size))
+                                         for shift in strict_range(0, 128, 8 * size))
             else:
                 self.xmm[row.a[1]] = sum(((((left >> shift) & MASK[size]) - ((right >> shift) & MASK[size])) & MASK[size]) << shift
-                                         for shift in range(0, 128, 8 * size))
+                                         for shift in strict_range(0, 128, 8 * size))
         elif op == "movzx":
             self.put(row.a, width, self.get(row.b, row.cc))
         elif op == "set":
@@ -1128,7 +1152,7 @@ class Machine:
                 self.put(row.a, width, value)
                 self.zf = value == 0
                 self.sf = bool(value & SIGN[width])
-                self.pf = bin(value & 0xFF).count("1") % 2 == 0
+                self.pf = strict_bin(value & 0xFF).count("1") % 2 == 0
                 if count == 1:
                     self.of = bool(high & SIGN[width]) != bool(value & SIGN[width])
             else:  # a zero count still clears the upper half of a 32-bit register
@@ -1203,7 +1227,7 @@ class Machine:
             else:
                 dividend = (self.regs[RDX] & MASK[width]) << bits | (self.regs[RAX] & MASK[width])
                 dividend -= (dividend >> (2 * bits - 1)) << (2 * bits)
-            quotient = abs(dividend) // abs(divisor)
+            quotient = strict_abs(dividend) // strict_abs(divisor)
             if (dividend < 0) != (divisor < 0):
                 quotient = -quotient
             remainder = dividend - quotient * divisor
@@ -1431,7 +1455,7 @@ class Machine:
                 size = {"punpckhbw": 1, "punpckhwd": 2, "punpckhdq": 4}[op]
                 count = 8 // size
                 lanes = []
-                for index in range(count):
+                for index in strict_range(count):
                     shift = 64 + 8 * size * index
                     lanes.append((left_vec >> shift) & MASK[size])
                     lanes.append((right_vec >> shift) & MASK[size])
@@ -1446,7 +1470,7 @@ class Machine:
                 high = (1 << (8 * dst_size - 1)) - 1 if op != "packuswb" else 255
                 lanes = []
                 for value in (left_vec, right_vec):
-                    for index in range(16 // src_size):
+                    for index in strict_range(16 // src_size):
                         lane = (value >> (8 * src_size * index)) & MASK[src_size]
                         if lane & SIGN[src_size]:
                             lane -= 1 << (8 * src_size)
@@ -1472,7 +1496,7 @@ class Machine:
                          "pcmpgtd": 4}[op]
                 bits = 8 * size
                 lanes = 0
-                for at in range(0, 128, bits):
+                for at in strict_range(0, 128, bits):
                     lv = (left_vec >> at) & MASK[size]
                     rv = (right_vec >> at) & MASK[size]
                     if op == "pcmpeqw":
@@ -1573,7 +1597,7 @@ def spec_round(value):
     if type(value) is not float:
         raise ValueError('spec_round requires exact float operand')
     """Half away from zero, written over exact integer parts."""
-    size = abs(value)
+    size = strict_abs(value)
     if value != value or size >= 2.0 ** 52:
         return value
     whole = math.floor(size)
@@ -1900,7 +1924,7 @@ class Harness:
         self.word(MARKET_ROW + MARKET_ASSETS, ASSET_TABLE)
         self.word(MARKET_ROW + MARKET_ASSET_COUNT, assets)
         self.word(MARKET_ROW + MARKET_DEX, market_dex)
-        for index in range(max(assets, 16) + 2):
+        for index in strict_range(max(assets, 16) + 2):
             self.word(ASSET_TABLE + index * ASSET_STRIDE + ASSET_DECIMALS, decimals, 1)
 
     def install_builder(self, copy, case):
@@ -2122,7 +2146,7 @@ def builder_pins(image):
         tail = next(index for index, row in enumerate(rows) if row.op == "ret")
         calls = [row.target for row in rows[:tail] if row.op == "call"]
         if calls[0] != DROP_ERROR or calls[1] != best or calls[2] != tick or calls[3] != insert:
-            raise EvidenceError("callees at %#x: %s" % (start, [hex(c) for c in calls]))
+            raise EvidenceError("callees at %#x: %s" % (start, [strict_hex(c) for c in calls]))
         slots = [row.a[4] for row in rows[:tail] if row.op == "calli"]
         if slots != [SLOT_ROUND]:
             raise EvidenceError("slot calls at %#x" % start)
@@ -2291,7 +2315,7 @@ def analyse(image, full=True):
     builders = builder_cases()
     case_rows = []
     actual_by = {}
-    for copy in range(len(BUILDER_ROWS)):
+    for copy in strict_range(len(BUILDER_ROWS)):
         for index, case in enumerate(builders):
             failure = compare_builder(harness, copy, case)
             if failure:
@@ -2323,7 +2347,7 @@ def analyse(image, full=True):
     for name, meaning in NEGATIVES:
         caught = 0
         first = ""
-        for copy in range(len(BUILDER_ROWS)):
+        for copy in strict_range(len(BUILDER_ROWS)):
             for index, case in enumerate(builders):
                 if spec_builder(copy, case, name) != actual_by[(copy, index)]:
                     caught += 1

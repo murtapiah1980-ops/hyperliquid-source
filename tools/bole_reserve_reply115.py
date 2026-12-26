@@ -11,6 +11,18 @@ controls. No objdump or readelf output is parsed and the binary is never execute
     python3 tools/bole_reserve_reply115.py --out <dir>
 """
 
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
+
 import argparse
 import hashlib
 import json
@@ -111,7 +123,7 @@ def record_of(case, key):
 
 
 def record_bytes(rec, tag=None):
-    data = bytearray((0x31 + 7 * index) & 0xFF for index in range(VALUE_SIZE))
+    data = bytearray((0x31 + 7 * index) & 0xFF for index in strict_range(VALUE_SIZE))
     if tag is None:
         tag = 2 if rec["ltv"] is None else 1
     struct.pack_into("<Q", data, 0, tag)
@@ -132,7 +144,7 @@ def tree_shape(keys, height, separators):
     if not keys:
         return ([], (tree_shape([], height - 1, separators),))
     rest = len(keys) - count
-    sizes = [rest // (count + 1) + (1 if index < rest % (count + 1) else 0) for index in range(count + 1)]
+    sizes = [rest // (count + 1) + (1 if index < rest % (count + 1) else 0) for index in strict_range(count + 1)]
     own, children, at = [], [], 0
     for index, size in enumerate(sizes):
         children.append(tree_shape(keys[at:at + size], height - 1, separators))
@@ -161,7 +173,7 @@ class Layout:
 
     def __init__(self, case):
         self.case = case
-        self.data = bytearray(((index * 13) ^ (index >> 8)) & 0xFF or 1 for index in range(USED))
+        self.data = bytearray(((index * 13) ^ (index >> 8)) & 0xFF or 1 for index in strict_range(USED))
         self.where = {}
         self.next = STORE
         self.put(CTX + 0x10, HOLD_A)
@@ -209,7 +221,7 @@ class Layout:
             self.blob(at + index * VALUE_SIZE, record_bytes(record_of(self.case, key), self.case.tag if key == self.case.token() else None))
             self.put(at + KEYS_AT + 8 * index, key)
             self.where[key] = at + index * VALUE_SIZE
-        for index in range(len(own), 11):
+        for index in strict_range(len(own), 11):
             self.put(at + KEYS_AT + 8 * index, 0)  # unused key slots hold zero, so a walk that reads past the length goes on instead of stopping
         struct.pack_into("<H", self.data, at + LEN_AT - HEAP_BASE, len(own))
         for index, child in enumerate(children):
@@ -814,12 +826,12 @@ def draw(stream):
 def vector_cases(count, seed=0x5EED0812):
     """(case, needs stubbed callees) pairs drawn from one stream."""
     stream = lcg(seed)
-    for number in range(count):
+    for number in strict_range(count):
         choice = next(stream) % 100
         size = next(stream) % 2100 if choice < 6 else next(stream) % 400
         gas = TOP if choice >= 12 else BASE_GAS + GAS_PER_BYTE * size + next(stream) % (2 * GAS_PER_BYTE * REPLY_SIZE)
         amount = 1 + next(stream) % 27
-        keys = sorted({1 + next(stream) % 5000 for _ in range(amount)})
+        keys = sorted({1 + next(stream) % 5000 for _ in strict_range(amount)})
         present = next(stream) % 10 != 0
         token = keys[next(stream) % len(keys)] if present else next(stream) % 5001
         fields = dict(input_len=size, gas=gas, parse=("ok", token), keys=keys, count=5001 if next(stream) % 20 else token + next(stream) % 2)
@@ -1080,7 +1092,7 @@ def analyse(image, vectors=9000, mutate=True):
         result["mutations"] = run_mutants(image, rows, seen_any, kill)
         unexplained = [row for row in result["mutations"] if row[3] == "UNEXPLAINED"]
         if unexplained:
-            raise EvidenceError("unexplained survivors: %s" % [(hex(row[0]), row[1]) for row in unexplained])
+            raise EvidenceError("unexplained survivors: %s" % [(strict_hex(row[0]), row[1]) for row in unexplained])
     return result
 
 

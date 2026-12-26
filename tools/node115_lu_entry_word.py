@@ -44,6 +44,24 @@ binary is absent, and the eight-entry MANIFEST (count updated
 Importing this module mutates nothing and reads nothing.
 """
 
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
+
+
+def strict_abs(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_abs() refuses bool packet integers")
+    return abs(value)
+
 import hashlib
 import json
 import os
@@ -431,7 +449,7 @@ def _json_value(value, what, exact, seen, depth):
                          "values, not %s" % (what, type(value).__name__))
     elif value is not None and type(value) is not bool and not (
             type(value) is float and value == value
-            and abs(value) != float("inf")):
+            and strict_abs(value) != float("inf")):
         raise ValueError("%s carries a non-JSON value: %r" % (what, value))
     return value
 
@@ -625,7 +643,7 @@ def _elf_sections(data):
     _int(e_shstrndx, "section-name table index", 0, e_shnum - 1)
     if e_shoff + e_shnum * 64 > len(data):
         raise ValueError("ELF section header table is truncated")
-    raw = [header(i) for i in range(e_shnum)]
+    raw = [header(i) for i in strict_range(e_shnum)]
     strtab = raw[e_shstrndx]
     if strtab[1] != 3:
         raise ValueError("section-name table is not a string table")
@@ -908,7 +926,7 @@ def _rela_entries(data):
     if entsize != 24 or size % entsize:
         raise ValueError(".rela.dyn entry identity is not exact")
     return [struct.unpack_from("<QQq", data, off + i * entsize)
-            for i in range(size // entsize)]
+            for i in strict_range(size // entsize)]
 
 
 def _reloc_addends(data):
@@ -1435,15 +1453,15 @@ def _check_packet(packet):
         raise ValueError("records helper sha mismatch")
     records = _validate_records(records)
     strict, cont, ret = EXHIBITS["helper"]
-    _require(records["bodies"]["helper"]["lo"] == hex(HELPER_LO)
-             and records["bodies"]["helper"]["hi"] == hex(HELPER_HI)
+    _require(records["bodies"]["helper"]["lo"] == strict_hex(HELPER_LO)
+             and records["bodies"]["helper"]["hi"] == strict_hex(HELPER_HI)
              and records["bodies"]["helper"]["bytes"] == 329
              and records["bodies"]["helper"]["instructions"]
              == strict + cont
-             and records["bodies"]["helper"]["ret"] == hex(ret),
+             and records["bodies"]["helper"]["ret"] == strict_hex(ret),
              "records helper identity is not exact")
     _require(records["fde"]["helper"]["range"]
-             == [hex(HELPER_LO), hex(HELPER_HI)],
+             == [strict_hex(HELPER_LO), strict_hex(HELPER_HI)],
              "records helper FDE identity is not exact")
     _require([int(site, 16) for site in records["census"]["e8_lookup"]]
              == list(CENSUS_E8)
@@ -1458,7 +1476,7 @@ def _check_packet(packet):
              "records census is not exact")
     _require({int(slot, 16): target
               for slot, target in records["got"].items()}
-             == {**{slot: hex(target)
+             == {**{slot: strict_hex(target)
                     for slot, target in GOT_EXPECTED.items()
                     if slot != 0x64EC148},
                  0x64EC148: "table variable 0x64fff28",
@@ -1472,7 +1490,7 @@ def _check_packet(packet):
         for va, needle, needle_name in NEEDLES:
             _require(claimed[va - lo:va - lo + len(needle)] == needle,
                      "%s.hex missing %s at body offset %s"
-                     % (name, needle_name, hex(va - lo)))
+                     % (name, needle_name, strict_hex(va - lo)))
         _require(hashlib.sha256(claimed).hexdigest() == sha,
                  "%s.hex sha mismatch" % name)
         _require(claimed[0x148] == 0xC3 and claimed[0x147] == 0x5D,
@@ -1494,7 +1512,7 @@ def _check_packet(packet):
         _require(jumps == list(JUMPS[name]),
                  "%s exhibited jumps are not exact" % name)
         _require(rets == ([] if ret is None else [ret]),
-                 "%s ret sites: %s" % (name, [hex(x) for x in rets]))
+                 "%s ret sites: %s" % (name, [strict_hex(x) for x in rets]))
         # Every rip-relative comment target must agree with the
         # disp32 in its own byte column; the exhibited GOT load
         # slots are collected for the relocation check in main().
@@ -1541,7 +1559,7 @@ def _census(text, base_va):
     _va(base_va, ".text base address")
     e8_sites, park_sites, helper_sites = [], [], []
     cleanup = 0
-    for i in range(len(text) - 5):
+    for i in strict_range(len(text) - 5):
         b = text[i]
         if b == 0xE8:
             rel = struct.unpack_from("<i", text, i + 1)[0]
@@ -1660,7 +1678,7 @@ def main():
             if pinned["helper"][site(va):site(va) + len(needle)] \
                     != needle:
                 fail(f"helper.hex missing {name} at body offset "
-                     f"{hex(site(va))}")
+                     f"{strict_hex(site(va))}")
         if pinned["helper"] != helper:
             fail("helper.hex != binary body")
         if helper[0x148] != 0xC3 or helper[0x147] != 0x5D:

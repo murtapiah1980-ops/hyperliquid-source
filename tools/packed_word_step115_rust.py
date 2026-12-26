@@ -1,4 +1,10 @@
 """Qualified packed-word preparation and CAS retry. Captured code stays inert."""
+
+
+def strict_hex(value):
+    if isinstance(value, bool):
+        raise TypeError("strict_hex() refuses bool packet integers")
+    return hex(value)
 from pathlib import Path
 import hashlib
 import itertools
@@ -284,7 +290,7 @@ def verify(rustc, output):
             rejection = str(error)
         else:
             raise ValueError('Changed operand passed below whole-image identity')
-        controls.append(dict(name=name, va=hex(address), expected=expected, changed=actual,
+        controls.append(dict(name=name, va=strict_hex(address), expected=expected, changed=actual,
                              rejection=rejection))
     result = dict(
         native=record,

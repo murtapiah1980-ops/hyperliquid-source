@@ -6,6 +6,12 @@ case, with the original machine code run on the shared concrete evaluator of
 object key writer 0x26077c0, the object closer 0x26079d0 and the struct opener 0x22ebc70.
 The binary is never executed; every number below comes from reading ELF bytes.
 """
+
+
+def strict_range(*args):
+    if any(isinstance(arg, bool) for arg in args):
+        raise TypeError("strict_range() refuses bool packet integers")
+    return range(*args)
 import argparse
 import hashlib
 import json
@@ -345,7 +351,7 @@ class Emu(Machine):
         if target == COPY_SENTINEL:
             dst, src, n = (self.get(r, 64) for r in (core.RDI, core.RSI, core.RDX))
             data = []
-            for i in range(n):
+            for i in strict_range(n):
                 b = self.mem.get(src + i)
                 if b is None:
                     b = img.read_only(src + i)
@@ -401,7 +407,7 @@ def put_writer(m, prefix, cap):
 
 def take_writer(m):
     cap, ptr, length = (m.load(WRITER + 8 * i, 8) for i in range(3))
-    out = bytes(m.mem.get(ptr + i, 0xee) for i in range(length))
+    out = bytes(m.mem.get(ptr + i, 0xee) for i in strict_range(length))
     top = max([a - BUF for a in m.mem if BUF <= a < BUF + 0x100000] or [-1])
     return out, cap, length, top
 
@@ -589,19 +595,19 @@ CAPS = [0, 1, 2, 3, 5, 6, 8, 13, 64, 4096]
 def rand_bytes(rng, top):
     n = rng.choice([0, 0, 1, 2, 3, 5, 8, 13, 21, 40])
     pool = rng.choice([SPECIAL, list(range(32)), list(range(256)), list(range(32, 127))])
-    return bytes(rng.choice(pool) for _ in range(min(n, top)))
+    return bytes(rng.choice(pool) for _ in strict_range(min(n, top)))
 
 
 def gen_cases(group, count):
     rng = random.Random(f"json-pretty-115-{group}")
-    for i in range(count):
-        prefix = bytes(rng.choice(b"abc{") for _ in range(rng.choice([0, 0, 1, 4])))
+    for i in strict_range(count):
+        prefix = bytes(rng.choice(b"abc{") for _ in strict_range(rng.choice([0, 0, 1, 4])))
         cap = len(prefix) + rng.choice(CAPS)
         if group == "escape":
             yield (prefix, rand_bytes(rng, 40), cap)
         elif group == "array":
             data = bytes(rng.choice([rng.randrange(256), rng.choice([0, 9, 10, 99, 100, 101, 199, 200, 255])])
-                         for _ in range(rng.choice([0, 1, 2, 3, 5, 9, 17])))
+                         for _ in strict_range(rng.choice([0, 1, 2, 3, 5, 9, 17])))
             cur = U64 if i % 331 == 330 else rng.choice([0, 0, 1, 2, 3])
             yield (prefix, rng.choice(INDENTS), cur, data, cap)
         elif group == "key":

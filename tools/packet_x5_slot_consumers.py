@@ -19,6 +19,21 @@ answers with a census, not a sample:
   slot 0x64df508, the bool-indexed +0x1f8 pair-entry selection, the
   constant third argument 1, and the (al, rdx) return-pair test.
 """
+
+
+def _next_required(iterator, description):
+    """Return the first item of ``iterator`` or raise a descriptive error.
+
+    A bare ``next(...)`` lookup raises an empty StopIteration when the
+    required entry is absent (and, inside a generator, PEP 479 turns
+    that into a misleading RuntimeError). Naming the lookup makes a
+    missing section/symbol/row diagnosable from the traceback alone.
+    """
+    try:
+        return next(iterator)
+    except StopIteration:
+        raise ValueError(f"missing required {description}") from None
+
 import argparse
 import hashlib
 import json
@@ -87,7 +102,7 @@ def va_offset(segs, va):
 
 
 def relocations(data, secs):
-    sec = next(s for s in secs if s['name'] == '.rela.dyn')
+    sec = _next_required((s for s in secs if s['name'] == '.rela.dyn'), "s matching s['name'] == '.rela.dyn'")
     out = []
     for p in range(sec['offset'], sec['offset'] + sec['size'], 24):
         r_off, r_info, r_add = struct.unpack_from('<QQq', data, p)
@@ -172,7 +187,7 @@ def verify_candidates(data, secs_by_name, candidates, target, md):
 
 
 def absolute_disp_refs(data, secs, targets, md):
-    text = next(s for s in secs if s['name'] == '.text')
+    text = _next_required((s for s in secs if s['name'] == '.text'), "s matching s['name'] == '.text'")
     out = []
     for target in targets:
         needle = struct.pack('<I', target)
@@ -250,7 +265,7 @@ def pair_add_before(data, segs, body, limit_va):
 
 
 def direct_caller_counts(data, secs, wanted):
-    text = next(s for s in secs if s['name'] == '.text')
+    text = _next_required((s for s in secs if s['name'] == '.text'), "s matching s['name'] == '.text'")
     base, off, size = text['address'], text['offset'], text['size']
     counts = {w: 0 for w in wanted}
     for op in (0xE8, 0xE9):
@@ -397,14 +412,14 @@ def analyze(data):
         'clusters': cluster_records,
         'neighbours': {
             hx(NEIGH_L): {
-                'target': hx(next(r['addend'] for r in rels
-                                  if r['offset'] == NEIGH_L)),
+                'target': hx(_next_required((r['addend'] for r in rels
+                                  if r['offset'] == NEIGH_L), "r['addend'] matching r['offset'] == NEIGH_L")),
                 'verified_ref_sites': [hx(h['site'])
                                        for h in verified[
                                            'neighbour_left']]},
             hx(NEIGH_R): {
-                'target': hx(next(r['addend'] for r in rels
-                                  if r['offset'] == NEIGH_R)),
+                'target': hx(_next_required((r['addend'] for r in rels
+                                  if r['offset'] == NEIGH_R), "r['addend'] matching r['offset'] == NEIGH_R")),
                 'verified_ref_sites': [hx(h['site'])
                                        for h in verified[
                                            'neighbour_right']]},
@@ -459,7 +474,7 @@ def frames_lines(data, records):
     _, fdes = eh_frame_records(data, secs)
     wanted = {int(records['slot']['target_body']['start'], 16)}
     wanted |= {int(c['body']['start'], 16) for c in records['consumers']}
-    frame_sec = next(s for s in secs if s['name'] == '.eh_frame')
+    frame_sec = _next_required((s for s in secs if s['name'] == '.eh_frame'), "s matching s['name'] == '.eh_frame'")
     lines = []
     for f in fdes:
         if f['start'] not in wanted:
